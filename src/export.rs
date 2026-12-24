@@ -313,7 +313,7 @@ pub fn export_settings(dir: &Path, out: &Path) -> Result<usize, String> {
         std::fs::read_dir(dir).map_err(|e| format!("Could not read the settings folder: {e}"))?;
     for e in rd.flatten() {
         let p = e.path();
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(&p);
         if not_settings(&name) {
             continue;
         }
@@ -461,7 +461,7 @@ impl ExportJob {
             _ if self.saving.is_some() => "Saving",
             _ => "Writing the file",
         };
-        let name = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(&self.path);
         (f, stage, name, self.started.elapsed().as_secs_f64())
     }
 

@@ -323,6 +323,15 @@ fn docked_regions(l: &Layout) -> Vec<Region> {
     v
 }
 
+/// Every place a group can be: the docked regions, then the windows, then the floating panels
+/// (the panel menu's Move To order).
+fn every_region(l: &Layout) -> Vec<Region> {
+    let mut regions = docked_regions(l);
+    regions.extend((0..l.windows.len()).map(Region::Float));
+    regions.extend((0..l.floats.len()).map(Region::Over));
+    regions
+}
+
 /// Which set of columns (rows) a region belongs to, and its place among that set's non-empty
 /// ones (outermost first; the rows top first).
 fn line_of(l: &Layout, r: Region) -> Option<(Line, usize)> {
@@ -409,10 +418,7 @@ enum Line {
 
 /// Where `p` sits now: its region and its group's index there.
 fn find_panel(l: &Layout, p: PanelId) -> Option<(Region, usize)> {
-    let mut regions = docked_regions(l);
-    regions.extend((0..l.windows.len()).map(Region::Float));
-    regions.extend((0..l.floats.len()).map(Region::Over));
-    regions.into_iter().find_map(|r| groups(l, r).iter().position(|g| g.tabs.contains(&p)).map(|i| (r, i)))
+    every_region(l).into_iter().find_map(|r| groups(l, r).iter().position(|g| g.tabs.contains(&p)).map(|i| (r, i)))
 }
 
 fn groups(l: &Layout, r: Region) -> &Vec<Group> {
@@ -559,11 +565,8 @@ pub fn skip_headers(ctx: &egui::Context) -> bool {
 /// windows, floating), going round: (region key, group index). None when `p` is in no group or
 /// there is no other group (Move Panel to the Next Group, ISSUES #461).
 pub(crate) fn next_group_for(lay: &Layout, p: PanelId) -> Option<(usize, usize)> {
-    let mut regions = docked_regions(lay);
-    regions.extend((0..lay.windows.len()).map(Region::Float));
-    regions.extend((0..lay.floats.len()).map(Region::Over));
     let all: Vec<(usize, usize, bool)> =
-        regions.into_iter().flat_map(|r| groups(lay, r).iter().enumerate().map(move |(gi, g)| (r.key(), gi, g.tabs.contains(&p)))).collect();
+        every_region(lay).into_iter().flat_map(|r| groups(lay, r).iter().enumerate().map(move |(gi, g)| (r.key(), gi, g.tabs.contains(&p)))).collect();
     let here = all.iter().position(|g| g.2)?;
     (1..all.len()).map(|k| all[(here + k) % all.len()]).find(|g| !g.2).map(|g| (g.0, g.1))
 }
@@ -571,10 +574,7 @@ pub(crate) fn next_group_for(lay: &Layout, p: PanelId) -> Option<(usize, usize)>
 /// For tests: the group holding `p` (region key, group index).
 #[cfg(test)]
 pub(crate) fn group_of_for_test(lay: &Layout, p: PanelId) -> Option<(usize, usize)> {
-    let mut regions = docked_regions(lay);
-    regions.extend((0..lay.windows.len()).map(Region::Float));
-    regions.extend((0..lay.floats.len()).map(Region::Over));
-    regions.into_iter().find_map(|r| groups(lay, r).iter().position(|g| g.tabs.contains(&p)).map(|gi| (r.key(), gi)))
+    find_panel(lay, p).map(|(r, gi)| (r.key(), gi))
 }
 
 impl App {
@@ -586,10 +586,7 @@ impl App {
         let lay = self.ws.layout.clone();
         // every group, named by its panels, for the panel menus' Move Panel To
         let mut named: Vec<(usize, usize, String)> = Vec::new();
-        let mut regions = docked_regions(&lay);
-        regions.extend((0..lay.windows.len()).map(Region::Float));
-        regions.extend((0..lay.floats.len()).map(Region::Over));
-        for r in regions {
+        for r in every_region(&lay) {
             for (gi, g) in groups(&lay, r).iter().enumerate() {
                 let label: Vec<&str> = g.tabs.iter().map(|t| t.title()).collect();
                 named.push((r.key(), gi, label.join(" / ")));

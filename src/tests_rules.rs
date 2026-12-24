@@ -793,19 +793,26 @@ fn relink_a_search_whose_worker_died_ends() {
 
 // ------------------------------------------------------------------- Relink goes through the import queue
 
-/// A session with one clip whose source is offline (its file moved away); returns the harness,
-/// the clip's file id and the folder.
-fn offline_session(name: &str) -> (crate::tests_app::Harness, u64, PathBuf) {
-    let d = temp(name);
-    let wav = d.join("rain.wav");
+/// A 0.5 s tone saved as `d/name`, placed in a session saved as `d/s.acsession`: the source's
+/// path and the session's.
+pub(crate) fn saved_one_clip_session(d: &Path, name: &str) -> (PathBuf, PathBuf) {
+    let wav = d.join(name);
     let data = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
     crate::audio::save_wav(&wav, &data, 16, false).unwrap();
     let mut h = crate::tests_app::Harness::new(false, true);
-    let id = h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
+    let id = h.app.add_file(name.into(), Some(wav.clone()), data, 16, false, "test");
     h.app.insert_into_multitrack(id);
     let sess = d.join("s.acsession");
     h.app.session.as_mut().unwrap().path = Some(sess.clone());
     h.app.save_session(false);
+    (wav, sess)
+}
+
+/// A session with one clip whose source is offline (its file moved away); returns the harness,
+/// the clip's file id and the folder.
+fn offline_session(name: &str) -> (crate::tests_app::Harness, u64, PathBuf) {
+    let d = temp(name);
+    let (wav, sess) = saved_one_clip_session(&d, "rain.wav");
     std::fs::rename(&wav, d.join("moved.wav")).unwrap();
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.load_session(&sess);
@@ -963,15 +970,7 @@ fn a_source_there_but_unreadable_says_why() {
     // the file is where the session expects it, but it can't be decoded: the message says so
     // (with the decoder's reason), never "could not be found"
     let d = temp("unreadable");
-    let wav = d.join("rain.wav");
-    let data = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_wav(&wav, &data, 16, false).unwrap();
-    let mut h = crate::tests_app::Harness::new(false, true);
-    let id = h.app.add_file("rain.wav".into(), Some(wav.clone()), data, 16, false, "test");
-    h.app.insert_into_multitrack(id);
-    let sess = d.join("s.acsession");
-    h.app.session.as_mut().unwrap().path = Some(sess.clone());
-    h.app.save_session(false);
+    let (wav, sess) = saved_one_clip_session(&d, "rain.wav");
     std::fs::write(&wav, b"this is no audio at all").unwrap();
     let mut h = crate::tests_app::Harness::new(false, false);
     let shot = h.app.screenshot.take();

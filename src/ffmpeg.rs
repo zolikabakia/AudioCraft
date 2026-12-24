@@ -457,7 +457,7 @@ pub(crate) fn swap_in(stage: &Path, dest: &Path, runs: &dyn Fn(&Path) -> bool) -
         let _ = std::fs::remove_dir_all(stage);
         return Err("The downloaded decoder does not run on this computer, so it was not installed; the one already there was kept.".into());
     }
-    let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = crate::library::file_name_of(dest);
     // beside the builds, hidden (a name starting with '.', which no build has)
     let old = dest.with_file_name(format!(".{name}.old"));
     let _ = std::fs::remove_dir_all(&old);

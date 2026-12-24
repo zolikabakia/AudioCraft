@@ -41,6 +41,11 @@ pub(crate) fn logical_key(k: egui::Key, mods: egui::Modifiers, pressed: bool) ->
     egui::Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: mods }
 }
 
+/// Key `k` pressed, nothing held (by its meaning only).
+pub(crate) fn key_down(k: egui::Key) -> egui::Event {
+    logical_key(k, egui::Modifiers::NONE, true)
+}
+
 /// The built-in effect called `name`, at its default settings.
 pub(crate) fn effect_named(name: &str) -> crate::dsp::Effect {
     crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == name).expect(name)
@@ -253,6 +258,15 @@ impl Harness {
         self.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
     }
 
+    /// Press at `from`, move to `to` over `steps` frames, a step each, then release there.
+    pub fn drag_in_steps(&mut self, from: Pos2, to: Pos2, steps: usize) {
+        self.frames_with(1, vec![egui::Event::PointerMoved(from), primary(from, true)]);
+        for k in 1..=steps {
+            self.frames_with(1, vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / steps as f32))]);
+        }
+        self.frames_with(2, vec![primary(to, false)]);
+    }
+
     /// Press at `from`, drag to `to` (with modifiers held the whole way), release there.
     pub fn drag_mods(&mut self, from: Pos2, to: Pos2, mods: egui::Modifiers) {
         let ev = |pos, pressed| pointer(pos, egui::PointerButton::Primary, pressed, mods);
@@ -273,6 +287,12 @@ impl Harness {
         );
         self.frames_with(2, vec![ev(to, false)]);
         self.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
+    }
+
+    /// A 440 Hz tone at -12 dB opened as the new file "t.wav" (not placed in a session); its id.
+    pub fn tone_file(&mut self, rate: u32, channels: usize, secs: f32) -> u64 {
+        let d = crate::dsp::gen_tone(rate, channels, secs, 440.0, crate::dsp::Wave::Sine, -12.0);
+        self.app.add_file("t.wav".into(), None, d, 16, false, "test")
     }
 
     /// A 0.1 s tone (440 Hz, -12 dB, 8 kHz mono) added as a new file `name` and placed in the
@@ -913,21 +933,9 @@ fn video_export_sets_the_sound_and_picture_ranges() {
 #[test]
 fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
     use crate::app::Dialog;
-    use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let dir = test_dir("audiocraft-video-taken");
-    let clip = dir.join("clip.mp4");
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
+    let (dir, mut h) = video_export_window("audiocraft-video-taken");
     let taken = dir.join("final.mp4");
     std::fs::write(&taken, b"the earlier export").unwrap();
-    let mut h = Harness::new(true, true);
-    h.frames(2);
-    let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 });
-    media.complete = true;
-    h.app.video = VideoState::Ready(Box::new(media));
-    h.app.session.as_mut().unwrap().selection = Some((0.5, 1.5));
-    let ctx = h.ctx.clone();
-    h.app.exec("file.export_video", &ctx).expect("the window opens");
-    h.frames(2);
     h.app.extra.test_save_path = Some(dir.join("final"));
     let r = find_all_named(&mut h, "Export...").into_iter().next().expect("the Export button");
     h.click(r.center());
@@ -939,13 +947,13 @@ fn a_video_export_never_replaces_a_file_the_dialog_did_not_ask_about() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_video_export_from_its_window_writes_the_file_and_says_where() {
-    use crate::app::Dialog;
+/// The Export Video window open over the demo session, with the test video (complete, 2 s,
+/// 160x96, 25 fps) copied to the folder `tag` and 0.5-1.5 s selected: the folder and the harness.
+fn video_export_window(tag: &str) -> (PathBuf, Harness) {
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let dir = test_dir("audiocraft-video-window");
+    let dir = test_dir(tag);
     let clip = dir.join("clip.mp4");
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &clip).unwrap();
+    std::fs::copy(crate::tests::video_fixture("h264-aac.mp4"), &clip).unwrap();
     let mut h = Harness::new(true, true);
     h.frames(2);
     let mut media = VideoMedia::new(clip.clone(), VideoInfo { duration: 2.0, width: 160, height: 96, fps: 25.0 });
@@ -955,6 +963,13 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     let ctx = h.ctx.clone();
     h.app.exec("file.export_video", &ctx).expect("the window opens");
     h.frames(2);
+    (dir, h)
+}
+
+#[test]
+fn a_video_export_from_its_window_writes_the_file_and_says_where() {
+    use crate::app::Dialog;
+    let (dir, mut h) = video_export_window("audiocraft-video-window");
     // the person types a name without ".mp4"
     let out = dir.join("my video");
     let _ = std::fs::remove_file(dir.join("my video.mp4"));
@@ -966,13 +981,12 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     h.frames(2);
     assert_eq!(crate::session::MIXDOWNS.with(|c| c.get()), mixed_before, "no mixdown on the window's thread");
     assert!(h.app.extra.video_export.is_some() || matches!(h.app.dialog, Some(Dialog::VideoExported(_))), "the export started");
-    let mut saw_progress = false;
     let start = Instant::now();
     while start.elapsed() < WAIT_DEADLINE {
         if h.app.extra.video_export.is_none() {
             break;
         }
-        saw_progress |= shows_text(&mut h, "Exporting Video");
+        shows_text(&mut h, "Exporting Video");
         h.frames(1);
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -990,7 +1004,6 @@ fn a_video_export_from_its_window_writes_the_file_and_says_where() {
     assert!(shows_text(&mut h, "Show in Folder"));
     let w = egui_warnings(&mut h, vec![]);
     assert!(w.is_empty(), "{w:?}");
-    let _ = saw_progress; // a short clip may finish before a frame shows the window
     let _ = std::fs::remove_dir_all(&dir);
     // a typed extension is kept; a missing one gets the video's
     assert_eq!(crate::extras::with_video_ext(PathBuf::from("a/b.MOV"), "mp4"), PathBuf::from("a/b.MOV"));
@@ -1201,7 +1214,7 @@ fn clicking_everywhere_never_panics() {
                 // a click may open a dialog or menu; close it so the grid keeps testing the window
                 h.frames_with(
                     1,
-                    vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
+                    vec![key_down(egui::Key::Escape)],
                 );
                 // a frame for what Escape left open only: the next click's frames draw the rest
                 if h.anything_open() {
@@ -1744,7 +1757,7 @@ fn preferences_apply_live_and_cancel_restores() {
     // Escape cancels
     h.frames_with(
         1,
-        vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
+        vec![key_down(egui::Key::Escape)],
     );
     assert!(h.app.prefs_edit.is_none());
     assert_eq!(h.app.prefs, before, "Cancel restored the preferences");
@@ -1900,7 +1913,7 @@ fn essential_sound_backs_out_to_the_session() {
     assert!(h.app.essential.from_session);
     h.frames_with(
         2,
-        vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)],
+        vec![key_down(egui::Key::Escape)],
     );
     assert_eq!(h.app.mode, Mode::Multitrack, "Esc went back to the session");
     assert!(!h.app.essential.from_session);
@@ -1910,7 +1923,7 @@ fn essential_sound_backs_out_to_the_session() {
 /// dialog as Cancel; with nothing open it clears the selection as before.
 #[test]
 fn escape_closes_popups_first() {
-    let esc = || logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = || key_down(egui::Key::Escape);
     let mut h = Harness::new(true, false);
     h.app.panels.stats = true;
     h.app.extra.help_topic = Some("");
@@ -2110,7 +2123,7 @@ fn clicking_a_clip_after_a_keyframe_makes_delete_remove_the_clip() {
             assert_eq!(h.app.session.as_ref().unwrap().selected_clip, Some(target));
             h.frames_with(
                 2,
-                vec![logical_key(egui::Key::Delete, egui::Modifiers::NONE, true)],
+                vec![key_down(egui::Key::Delete)],
             );
             let s = h.app.session.as_ref().unwrap();
             assert!(
@@ -2679,7 +2692,7 @@ fn delete_on_picked_empty_space_closes_the_gap() {
     // Delete closes the picked space: the melody pulls to the start of the timeline
     h.frames_with(
         2,
-        vec![logical_key(egui::Key::Delete, egui::Modifiers::NONE, true)],
+        vec![key_down(egui::Key::Delete)],
     );
     {
         let s = h.app.session.as_ref().unwrap();
@@ -2864,6 +2877,13 @@ fn tools_states(app: &App) -> Vec<(u8, bool)> {
     ]
 }
 
+/// Whether a click at `at` changed one of the tools' states.
+fn tool_click_changes(h: &mut Harness, at: Pos2) -> bool {
+    let before = tools_states(&h.app);
+    h.click(at);
+    before != tools_states(&h.app)
+}
+
 /// The person's request: the Multitrack Tools back in the corner where they were, and however
 /// tall the tracks grow (3x) and wherever they scroll (to the bottom), the tracks must never
 /// make the tools' buttons unpressable. Every button answers after growing and scrolling, every
@@ -2872,21 +2892,11 @@ fn tools_states(app: &App) -> Vec<(u8, bool)> {
 fn multitrack_tools_stay_clickable_when_tracks_grow_and_scroll() {
     let mut h = Harness::new(true, true);
     h.frames(3);
-    // first: every button answers with the tracks at their normal height
-    let before = tools_states(&h.app);
+    // first: a click on every button with the tracks at their normal height
     let spots = h.app.multi_drag.tool_spots.clone();
     assert_eq!(spots.len(), 9, "nine tool buttons drawn");
-    for (i, (_, r)) in spots.iter().enumerate() {
+    for (_, r) in &spots {
         h.click(r.center());
-        let after = tools_states(&h.app);
-        let changed = (0..9u8).any(|k| {
-            before.iter().find(|(j, _)| *j == k).unwrap().1
-                != after.iter().find(|(j, _)| *j == k).unwrap().1
-        });
-        println!(
-            "default pass button {i} ({}): changed={changed}",
-            r.center()
-        );
     }
     // grow the tracks 3x and scroll to the bottom, like the person did
     {
@@ -2915,18 +2925,7 @@ fn multitrack_tools_stay_clickable_when_tracks_grow_and_scroll() {
             panel.contains_rect(*r),
             "button {i} ({r:?}) is outside the corner panel ({panel:?})"
         );
-        let before = tools_states(&h.app);
-        h.click(r.center());
-        let after = tools_states(&h.app);
-        let changed = (0..9u8).any(|k| {
-            before.iter().find(|(j, _)| *j == k).unwrap().1
-                != after.iter().find(|(j, _)| *j == k).unwrap().1
-        });
-        println!(
-            "scrolled pass button {i} ({}): changed={changed}",
-            r.center()
-        );
-        if !changed && i != 0 {
+        if !tool_click_changes(&mut h, r.center()) && i != 0 {
             panic!(
                 "tools button {i} at {} did not answer after growing the tracks and scrolling to the bottom",
                 r.center()
@@ -2942,18 +2941,7 @@ fn multitrack_tools_stay_clickable_when_tracks_grow_and_scroll() {
     assert!(h.app.snap_menu_open, "the snap-target panel opened");
     let spots = h.app.multi_drag.tool_spots.clone();
     for (i, (_, r)) in spots.iter().enumerate() {
-        let before = tools_states(&h.app);
-        h.click(r.center());
-        let after = tools_states(&h.app);
-        let changed = (0..9u8).any(|k| {
-            before.iter().find(|(j, _)| *j == k).unwrap().1
-                != after.iter().find(|(j, _)| *j == k).unwrap().1
-        });
-        println!(
-            "menu-open pass button {i} ({}): changed={changed}",
-            r.center()
-        );
-        if !changed && !matches!(i, 0 | 7) {
+        if !tool_click_changes(&mut h, r.center()) && !matches!(i, 0 | 7) {
             panic!(
                 "tools button {i} at {} did not answer while the snap-target panel was open",
                 r.center()
@@ -4394,6 +4382,21 @@ fn alt_wheel_resizes_the_tracks() {
 
 // ---- MCP (AI assistants) ------------------------------------------------------------
 
+/// The demo session with the assistant allowed to edit, without asking.
+fn mcp_harness() -> Harness {
+    let mut h = Harness::new(true, true);
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    h
+}
+
+/// The first track with a clip, and its first clip's length.
+fn first_clip(h: &Harness) -> (usize, f64) {
+    let s = h.app.session.as_ref().unwrap();
+    let ti = s.tracks.iter().position(|t| !t.clips.is_empty()).expect("a demo clip");
+    (ti, s.tracks[ti].clips[0].len)
+}
+
 fn mcp_call(h: &mut Harness, id: u64, name: &str, args: serde_json::Value) -> (bool, String) {
     let ctx = h.ctx.clone();
     let msg = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
@@ -4546,9 +4549,7 @@ fn the_egui_warning_finder_sees_an_id_clash() {
 #[test]
 fn an_assistants_edits_draw_no_egui_warning() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.frames(2);
     let file = h.app.files[0].name.clone();
     let n = h.app.session.as_ref().unwrap().tracks.len();
@@ -4707,9 +4708,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
 #[test]
 fn an_assistant_works_beside_the_person_live() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.frames(2);
     let changes = |h: &mut Harness, since: u64| -> serde_json::Value {
         let ctx = h.ctx.clone();
@@ -4784,9 +4783,7 @@ fn an_assistant_works_beside_the_person_live() {
 #[test]
 fn an_assistant_turns_effect_knobs() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.frames(2);
     let effect = crate::dsp::Effect::all_defaults()
         .into_iter()
@@ -4860,9 +4857,7 @@ fn an_assistant_turns_effect_knobs() {
 #[test]
 fn an_assistant_routes_automates_stretches_and_deletes() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.app.prefs.mcp_rate_per_min = 1000;
     h.frames(2);
     let ctx = h.ctx.clone();
@@ -5006,9 +5001,7 @@ fn an_assistant_routes_automates_stretches_and_deletes() {
 #[test]
 fn an_assistant_draws_curves_and_handles() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.app.prefs.mcp_rate_per_min = 1000;
     h.frames(2);
     let ctx = h.ctx.clone();
@@ -6818,7 +6811,7 @@ fn project_folders_mismatches_and_answered_closes() {
         h.click(r.center());
         h.frames(2);
         assert!(h.app.file(ids[0]).is_none(), "answered: closed at once");
-        h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
+        h.frames_with(2, vec![key_down(egui::Key::Escape)]);
         assert!(h.app.file(ids[0]).is_none(), "a later Cancel does not bring it back");
         assert!(h.app.file(ids[1]).is_some(), "the cancelled one stays");
     }
@@ -6923,7 +6916,7 @@ fn queued_work_follows_its_session() {
     let r = find_all_named(&mut h, "Don't Save").into_iter().next().expect("Don't Save");
     h.click(r.center());
     h.frames(2);
-    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
+    h.frames_with(2, vec![key_down(egui::Key::Escape)]);
     assert!(h.app.session.is_some(), "Cancel keeps the session");
     assert!(h.app.file(used).is_some(), "its file stays open: the session still uses it");
     assert!(!matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "File in use"));
@@ -6954,7 +6947,7 @@ fn one_check_for_what_is_on_screen() {
     h.app.close_queue = Some((vec![CloseItem::Session], false));
     h.app.message("Could not save", "disk full");
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Could not save"));
-    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
+    let enter = key_down(egui::Key::Enter);
     h.frames_with(2, vec![enter.clone()]);
     assert!(h.app.close_queue.is_some(), "Enter never answered the question behind the message");
     assert!(h.app.item_unsaved(CloseItem::Session), "nothing was saved by that Enter");
@@ -7050,7 +7043,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
     h.app.close_queue = Some((vec![CloseItem::Session], false));
     h.frames(2);
-    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
+    let enter = key_down(egui::Key::Enter);
     h.frames_with(1, vec![enter]);
     h.frames(1);
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure is shown: {:?}", h.app.dialog.is_some());
@@ -7138,7 +7131,7 @@ fn one_thing_on_top_and_one_action_waiting() {
     std::fs::write(&blocker, b"x").unwrap();
     h.app.session.as_mut().unwrap().path = Some(blocker.join("cannot.acsession"));
     let ctrl_enter = logical_key(egui::Key::Enter, egui::Modifiers::CTRL, true);
-    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
+    let enter = key_down(egui::Key::Enter);
     h.frames_with(1, vec![enter, ctrl_enter]);
     h.frames(1);
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not save")), "the failure stays on screen");
@@ -7204,7 +7197,7 @@ fn nothing_gets_past_the_question() {
     let (err, _) = mcp_call(&mut h, 1, "set_track", serde_json::json!({"track": 0, "mute": true}));
     assert!(err, "an assistant's edit waits");
     // Cancel: everything is open again
-    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
+    h.frames_with(2, vec![key_down(egui::Key::Escape)]);
     h.frames(1);
     assert!(!h.app.question_up());
     assert!(h.app.exec("window.command_palette", &ctx).is_ok());
@@ -7459,7 +7452,7 @@ fn new_session_dialog_lines_up_and_escape_cancels() {
     assert!((name.min.x - tpl.min.x).abs() < 6.0, "{name:?} {tpl:?}");
     assert!((name.min.x - mix.min.x).abs() < 6.0, "{name:?} {mix:?}");
     assert!(nl.max.x + 4.0 <= name.min.x, "label {nl:?} ends before {name:?}");
-    let esc = logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = key_down(egui::Key::Escape);
     h.frames_with(2, vec![esc]);
     assert!(h.app.dialog.is_none(), "Esc cancels the New Multitrack Session dialog");
     assert!(h.app.session.is_none() || h.app.session.as_ref().is_some_and(|s| s.path.is_none()), "cancel creates nothing on disk");
@@ -7482,7 +7475,7 @@ fn new_file_dialog_escape_cancels_and_enter_accepts() {
     h.frames(20);
     assert!(h.ctx.memory(|m| m.focused().is_some()), "the name field has the focus");
     let n = h.app.files.len();
-    let esc = logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = key_down(egui::Key::Escape);
     h.frames_with(2, vec![esc]);
     assert!(h.app.dialog.is_none(), "Esc cancels the New Audio File dialog");
     assert_eq!(h.app.files.len(), n, "cancel makes no file");
@@ -7496,7 +7489,7 @@ fn new_file_dialog_escape_cancels_and_enter_accepts() {
         make_default: false,
     });
     h.frames(20);
-    let enter = logical_key(egui::Key::Enter, egui::Modifiers::NONE, true);
+    let enter = key_down(egui::Key::Enter);
     h.frames_with(2, vec![enter]);
     assert!(h.app.dialog.is_none(), "Enter accepts the dialog");
     assert!(h.app.files.len() > n, "Enter made the new file");
@@ -7814,7 +7807,7 @@ fn craft_search_help_and_workspace_tabs_act() {
     h.click(f.center());
     h.frames_with(2, vec![egui::Event::Text("fade".into())]);
     assert_eq!(h.app.extra.help_query, "fade", "typing goes into the help search");
-    h.frames_with(2, vec![logical_key(egui::Key::Escape, egui::Modifiers::NONE, true)]);
+    h.frames_with(2, vec![key_down(egui::Key::Escape)]);
     assert!(h.app.extra.help_query.is_empty(), "Escape clears the help search");
 
     let current = h.app.ws.current.clone();
@@ -8108,7 +8101,7 @@ fn craft_command_palette_runs_the_typed_command() {
     h.frames(3);
     h.frames_with(2, vec![egui::Event::Text("view.spectral_pitch".into())]);
     assert_eq!(h.app.palette.as_deref(), Some("view.spectral_pitch"), "typing goes into the palette's field");
-    h.frames_with(3, vec![logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
+    h.frames_with(3, vec![key_down(egui::Key::Enter)]);
     assert!(h.app.palette.is_none(), "running a command closes the palette");
     assert_ne!(h.app.pitch_display, before, "Enter ran the first match");
 }
@@ -9026,15 +9019,9 @@ fn a_session_save_refuses_a_clip_without_its_source() {
 #[test]
 fn an_assistant_stretch_keeps_the_fades_apart() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.frames(2);
-    let (ti, len) = {
-        let s = h.app.session.as_ref().unwrap();
-        let ti = s.tracks.iter().position(|t| !t.clips.is_empty()).expect("a demo clip");
-        (ti, s.tracks[ti].clips[0].len)
-    };
+    let (ti, len) = first_clip(&h);
     let (err, text) = mcp_call(&mut h, 1, "set_clip", json!({"track": ti, "clip": 0, "fade_in": len, "fade_out": len}));
     assert!(!err, "{text}");
     let (err, text) = mcp_call(&mut h, 2, "set_clip", json!({"track": ti, "clip": 0, "stretch_percent": 50.0}));
@@ -9109,15 +9096,9 @@ fn a_session_save_that_does_not_happen_leaves_its_sources_alone() {
 #[test]
 fn an_assistant_fade_and_stretch_keep_the_fade() {
     use serde_json::json;
-    let mut h = Harness::new(true, true);
-    h.app.prefs.mcp_level = 2;
-    h.app.prefs.mcp_confirm = false;
+    let mut h = mcp_harness();
     h.frames(2);
-    let (ti, len) = {
-        let s = h.app.session.as_ref().unwrap();
-        let ti = s.tracks.iter().position(|t| !t.clips.is_empty()).expect("a demo clip");
-        (ti, s.tracks[ti].clips[0].len)
-    };
+    let (ti, len) = first_clip(&h);
     let (err, text) = mcp_call(&mut h, 1, "set_clip", json!({"track": ti, "clip": 0, "fade_out": 0.0}));
     assert!(!err, "{text}");
     let want = 0.75 * len;
@@ -9134,41 +9115,23 @@ fn an_assistant_fade_and_stretch_keep_the_fade() {
 #[test]
 fn a_waiting_sesx_save_writes_what_was_planned() {
     let dir = test_dir("ac-sesx-wait");
-    let setup = |h: &mut Harness| -> u64 {
-        let id = h.tone_clip("take.wav");
-        let s = h.app.session.as_mut().unwrap();
-        let c = s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).next().expect("the clip");
-        c.fade_in = 0.05;
-        c.curves.fin_pts = vec![(0.5, 0.25)];
-        s.path = Some(dir.join("s.sesx"));
-        h.app.prefs.warn_sesx_compat = true;
-        let shot = h.app.screenshot.take();
-        h.app.save_session(false);
-        h.app.screenshot = shot;
-        assert!(h.app.sesx_pending.is_some(), "the question waits");
-        id
-    };
-    let answer = |h: &mut Harness| {
-        let p = h.app.sesx_pending.take().expect("waiting");
-        h.app.finish_sesx_save(&p.path, &p.copy, &p.files, &p.writes, p.fp);
-    };
     // an edit while it waits
     let mut h = Harness::new(false, true);
-    let id = setup(&mut h);
+    let id = sesx_question_waiting(&mut h, &dir, "take.wav");
     let edited = crate::dsp::gen_tone(8000, 1, 0.1, 880.0, crate::dsp::Wave::Sine, -12.0);
     h.app.file_mut(id).unwrap().push("Edit", edited);
-    answer(&mut h);
+    answer_sesx(&mut h);
     let f = h.app.file(id).unwrap();
     assert_eq!(f.path.as_deref(), Some(dir.join("take.wav").as_path()), "the source took its WAV");
     assert!(f.dirty(), "the edit made while the question waited is not in the save");
     let _ = std::fs::remove_file(dir.join("take.wav"));
-    let _ = std::fs::remove_file(dir.join("s.sesx"));
+    let _ = std::fs::remove_file(dir.join("A.sesx"));
     // a source closed while it waits
     let mut h = Harness::new(false, true);
-    let id = setup(&mut h);
+    let id = sesx_question_waiting(&mut h, &dir, "take.wav");
     h.app.files.retain(|f| f.id != id);
-    answer(&mut h);
-    assert!(!dir.join("s.sesx").exists(), "no session that points at a WAV never written");
+    answer_sesx(&mut h);
+    assert!(!dir.join("A.sesx").exists(), "no session that points at a WAV never written");
     assert!(!dir.join("take.wav").exists());
     assert!(matches!(&h.app.dialog, Some(crate::app::Dialog::Message(..))), "a message says why");
     let _ = std::fs::remove_dir_all(&dir);
@@ -9291,6 +9254,8 @@ fn a_trimmable_clip_edge_shows_a_bracket() {
 
 /// A session with a shaped fade (so a .sesx save asks the compatibility question), its source
 /// "take" not yet on disk, and the question waiting. Returns the source's id.
+/// A one-clip session (source `name`, a fade with a curve) saved as `dir/A.sesx`, its
+/// compatibility question waiting; the source's file id.
 fn sesx_question_waiting(h: &mut Harness, dir: &std::path::Path, name: &str) -> u64 {
     let id = h.tone_clip(name);
     let s = h.app.session.as_mut().unwrap();

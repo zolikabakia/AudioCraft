@@ -11,6 +11,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
+/// The file name of `p`, extension and all ("" when it has none).
+pub fn file_name_of(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// The file name of `p` without its extension, or `fallback` when it has none.
 pub fn stem_or(p: &Path, fallback: &str) -> String {
     p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| fallback.to_string())

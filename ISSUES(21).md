@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-23: 21 open issues** (0 High, 1 Medium, 20 Low; 19 open, 2 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-24: 21 open issues** (0 High, 1 Medium, 20 Low; 16 open, 2 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,8 +11,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 855 | Audio engine | Low | Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause | Open | 2026-12-23 |  |
-| 856 | Audio engine | Low | The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change | Open | 2026-12-23 |  |
+| 855 | Audio engine | Low | Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause | Fixed | 2026-12-23 | 2026-12-24 |
+| 856 | Audio engine | Low | The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change | Fixed | 2026-12-23 | 2026-12-24 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Open | 2026-12-08 |  |
@@ -23,7 +23,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Open | 2026-12-20 |  |
 | 748 | Tests and startup | Low | `issue730_the_drag_moves_the_open_window` failed 3 times in about 20 runs, then not in 80 (unconfirmed) | Open | 2026-12-20 |  |
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Open | 2026-12-21 |  |
-| 857 | Tests and startup | Low | Untested guards from 0.38.7, and item168 needs Python | Open | 2026-12-23 |  |
+| 857 | Tests and startup | Low | Untested guards from 0.38.7, and item168 needs Python | Fixed | 2026-12-23 | 2026-12-24 |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
 | 329 | Checks on real hardware and software | Low | Docked VST3 / CLAP editors drawing and taking the mouse | Open | 2026-11-26 |  |
@@ -44,9 +44,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-### - [ ] 855. Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause (Low)
+### - [x] 855. Linux: a refused demotion after a grant still returns the thread as real-time, and a SIGXCPU just before asking skips the 30 s pause (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.1: one request for real-time priority is `rtkit::request` over a `Steps` trait (rtkit and the scheduler on Linux, `Desktop`; a stand-in in the tests), built in the tests on every system. (2) `DEMOTED_AT` is read before `may_ask` and the limit, so a SIGXCPU from then on voids the grant. (1) When a grant doesn't stand and putting the thread back is refused, `DEMOTION_REFUSED` is set and the limit is set again (`limit_rttime`). Different from the plan: `make_realtime` still returns the grant in that case (`Outcome::StillRealtime`): the thread is real-time whatever is returned, and returning None would drop it from the handler's list and stop its rests, making the SIGKILL more likely (src/rtkit.rs). Tests: `issue855_a_refused_put_back_stops_the_asking_and_sets_the_limit_again` (a plain grant stands, a refusal starts the pause, a voided grant is put back, a refused put-back sets the flag and the limit again) and `issue855_a_sigxcpu_before_asking_voids_the_grant` (a SIGXCPU during the checks).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: with the flag and the second limit taken out, the first test fails; with `DEMOTED_AT` read after the checks, the second fails; with the fix both pass. Linux: `cargo clippy --all-targets --target x86_64-unknown-linux-gnu` clean (it builds the `Desktop` steps). rtkit on a real desktop still needs #332.
 - **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -54,9 +56,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) In that branch store `DEMOTION_REFUSED = true`, call `limit_rttime(rtkit.max_rttime)` again and return None. (2) Read `DEMOTED_AT` before `may_ask`, or check `recent()` again after the grant. Make the branch a pure function under `cfg(test)` and test both cases.
 
-### - [ ] 856. The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change (Low)
+### - [x] 856. The waker's owed flush skips the mix sync, so a minimized window can play a seek through the chains from before a session change (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.1: `waker_step` makes the owed flush only when no sync of the chains is owed too (`!mix_sync_owed`); the interface's frame makes both, the sync first (src/engine.rs). Test: `issue856_the_waker_leaves_a_flush_with_an_owed_sync_to_the_frame` (a sync owed during a stall, then a seek; the workers finish; the waker's step leaves the flush owed and playback silent at the new place; `catch_up_owed` then makes both).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: without the check the test fails (the waker flushed: not owed any more); with it it passes.
 - **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -192,9 +196,11 @@ test hold the file the way the save looks at it, or make the save fail the same 
 
 **Fix:** Run the suite in a loop keeping the output, read the failing assertion, and make the test set what it depends on itself. **Test:** the test passes in 20 full runs.
 
-### - [ ] 857. Untested guards from 0.38.7, and item168 needs Python (Low)
+### - [x] 857. Untested guards from 0.38.7, and item168 needs Python (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.1: (1) `issue857_the_wakers_flush_waits_for_the_workers`: a flush owed with the workers busy stays owed through the waker's step, and is made once they finish. (2) `issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take`: with the drop queue full and `retired` full, `top_up_reserves` makes room for 32 again; the live cache starts with room for 32. (3) the park and its timing are `Rest::park`, which the worker loop calls with its `park_timeout` and the test with a no-op and a 200 µs sleep (`Rest::parked` folded into it). (4) item168 is skipped with a message when no Python runs (`python_or_skip`), never failed; AGENTS.md says the full check needs Python. (5) `retired` keeps room for 32 (`RETIRED_ROOM`, in `live()` and each playing frame), and each growth on the audio thread is counted and said in the console by the interface (src/engine.rs, src/session.rs, src/tests_review.rs, AGENTS.md). Tests: the three above, `issue850_only_a_park_that_slept_counts_as_a_rest` (now through `Rest::park`), `issue857_a_growth_of_retired_is_counted`, `issue857_the_licence_check_is_skipped_without_python`.
+- **Note:** 2026-12-24: the fixer's own check, not a validation: each fails on its mutation: the `free` guard taken out of `catch_up_flush`, no `reserve` in `top_up_reserves`, `live()` reserving 8, every park counted as a rest, the growth not counted, `python_or_skip` expecting a Python; with the fix all pass.
 - **Found:** 2026-12-23, final validation and review of the fix run 0.38.7 (the review session) at `b85ec92e`
 - **Note:** 2026-12-23: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

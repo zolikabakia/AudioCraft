@@ -2304,6 +2304,9 @@ pub struct ChainCache {
     /// `held_mix` is no late block's any more: `free` found neither room in the queue nor in
     /// `retired` for it, so it stays until a later `free` (ISSUES #853).
     held_spent: bool,
+    /// Times `hold_mix` grew `retired` on the audio thread since the interface last looked
+    /// (`top_up_reserves` says so in the console; ISSUES #857).
+    retired_grew: u32,
     /// When the audio callback that renders this block began, and its buffer's time in seconds
     /// (live playback sets them; ISSUES #823): the pool's deadline counts from there.
     pub(crate) block_start: Option<Instant>,
@@ -2311,6 +2314,10 @@ pub struct ChainCache {
     /// Pre-roll chunks in a row the workers made late (two end the pre-roll; ISSUES #840).
     preroll_late: u32,
 }
+
+/// Room the interface keeps in `ChainCache::retired` (each playing frame) for mixes the audio
+/// thread can't send to the dropper (ISSUES #853, #857).
+const RETIRED_ROOM: usize = 32;
 
 /// How long the audio thread waits for the track pool's workers on a block of `frames` at `rate`
 /// Hz, in seconds from the callback's start (ISSUES #821, #839): the time the device really has
@@ -2389,7 +2396,7 @@ impl ChainCache {
         let mut c = ChainCache::default();
         c.route_direct = true;
         c.out_channels = 2;
-        c.retired.reserve(8);
+        c.retired.reserve(RETIRED_ROOM);
         c
     }
 
@@ -2615,6 +2622,26 @@ impl ChainCache {
         true
     }
 
+    /// For tests: room left in `retired` before it would grow.
+    #[cfg(test)]
+    pub fn retired_room(&self) -> usize {
+        self.retired.capacity() - self.retired.len()
+    }
+
+    /// For tests: `retired` filled with `m` to its capacity (as a full dropper's queue leaves it).
+    #[cfg(test)]
+    pub fn fill_retired(&mut self, m: &Arc<Mix>) {
+        while self.retired.len() < self.retired.capacity() {
+            self.retired.push(m.clone());
+        }
+    }
+
+    /// For tests: see `retired_grew`.
+    #[cfg(test)]
+    pub fn retired_grew(&self) -> u32 {
+        self.retired_grew
+    }
+
     /// Keep `m` alive for the workers late with a block of it (they read it through a plain
     /// pointer; ISSUES #821, #830). Only ever a new hold: one already held is the mix the late
     /// workers read (a later mix, set while they were still busy, played no block of its own),
@@ -2625,6 +2652,9 @@ impl ChainCache {
         if self.held_spent {
             self.held_spent = false;
             if let Some(spent) = self.held_mix.take_if(|h| !Arc::ptr_eq(h, m)) {
+                if self.retired.len() == self.retired.capacity() {
+                    self.retired_grew += 1;
+                }
                 self.retired.push(spent);
             }
         }
@@ -2662,8 +2692,13 @@ impl ChainCache {
         if !self.free() {
             return;
         }
-        // room for mixes the audio thread's `free` can't send (ISSUES #853)
-        self.retired.reserve(8);
+        // room for mixes the audio thread's `free` can't send, and a word when it had to grow
+        // (ISSUES #853, #857)
+        self.retired.reserve(RETIRED_ROOM);
+        let grew = std::mem::take(&mut self.retired_grew);
+        if grew > 0 {
+            crate::console::log(crate::console::Level::Warn, "playback", &format!("The audio thread made room {grew} time(s) for mixes the effect dropper couldn't take (its queue was full)."));
+        }
         for (_, c) in self.chains.iter_mut() {
             c.top_up_reserves();
         }
@@ -3602,9 +3637,7 @@ impl LivePool {
                 if idle < 2000 {
                     std::hint::spin_loop();
                 } else {
-                    let parked = Instant::now();
-                    std::thread::park_timeout(Duration::from_millis(50));
-                    rest.parked(parked.elapsed(), Instant::now());
+                    rest.park(|| std::thread::park_timeout(Duration::from_millis(50)));
                 }
                 continue;
             }
@@ -3943,11 +3976,13 @@ impl Rest {
         self.since = now;
     }
 
-    /// The worker parked between blocks for `took`, until `now`: a rest only when it really slept
-    /// (a park may return at once; ISSUES #844).
-    pub(crate) fn parked(&mut self, took: Duration, now: Instant) {
-        if took >= Rest::PARK_RESTS {
-            self.slept(now);
+    /// The worker parks between blocks (`park`), timed: a rest only when it really slept (a
+    /// park may return at once; ISSUES #844, #857).
+    pub(crate) fn park(&mut self, park: impl FnOnce()) {
+        let start = Instant::now();
+        park();
+        if start.elapsed() >= Rest::PARK_RESTS {
+            self.slept(Instant::now());
         }
     }
 }

@@ -237,15 +237,6 @@ fn alive(info: &serde_json::Value) -> bool {
     info.get("token").and_then(|t| t.as_str()).is_some_and(|t| ask(info, &ping_line(t), Duration::from_millis(500)))
 }
 
-/// Serve hand-overs on `listener`: each connection on a short-lived thread with a deadline for
-/// its request, at most `MAX_CONNECTIONS` at once (more are told "no", and their start opens on
-/// its own). Paths go to `tx` only once "ok" was written: a start that gave up never has its
-/// files opened here too (REVIEW item 74). `wake` is called for each.
-#[cfg(test)]
-fn serve(listener: TcpListener, token: String, proof: String, tx: Sender<Vec<PathBuf>>, wake: Arc<dyn Fn() + Send + Sync>) {
-    serve_with(listener, token, proof, tx, wake, Arc::default());
-}
-
 /// A listener's closing flag: `forget` sets it, and from then on every hand-over is answered
 /// "no" (ISSUES #506). A hand-over is checked against it and passed on under its lock, which
 /// `forget` takes too: a request either lands before the flag (and `on_exit` takes it after
@@ -268,8 +259,12 @@ impl Closing {
 /// This AudioCraft's listener's closing flag.
 static CLOSING: std::sync::Mutex<Option<Arc<Closing>>> = std::sync::Mutex::new(None);
 
-/// `serve`, answering "no" to everything once `closing` is set: a start that read the record just
-/// before AudioCraft closed was told "ok", and its files went where nobody reads (ISSUES #506).
+/// Serve hand-overs on `listener`: each connection on a short-lived thread with a deadline for
+/// its request, at most `MAX_CONNECTIONS` at once (more are told "no", and their start opens on
+/// its own). Paths go to `tx` only once "ok" was written: a start that gave up never has its
+/// files opened here too (REVIEW item 74). `wake` is called for each. Once `closing` is set every
+/// hand-over is answered "no": a start that read the record just before AudioCraft closed was
+/// told "ok", and its files went where nobody reads (ISSUES #506).
 fn serve_with(
     listener: TcpListener,
     token: String,
@@ -699,11 +694,16 @@ mod tests {
 
     /// A running listener and an info record naming it (as `listen` writes it).
     fn running(token: &str, proof: &str) -> (serde_json::Value, Receiver<Vec<PathBuf>>) {
+        running_with(token, proof, Arc::new(|| {}), Arc::default())
+    }
+
+    /// `running`, with its wake-up and closing flag given.
+    fn running_with(token: &str, proof: &str, wake: Arc<dyn Fn() + Send + Sync>, closing: Arc<Closing>) -> (serde_json::Value, Receiver<Vec<PathBuf>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, rx) = std::sync::mpsc::channel();
         let (t, p) = (token.to_string(), proof.to_string());
-        std::thread::spawn(move || serve(listener, t, p, tx, Arc::new(|| {})));
+        std::thread::spawn(move || serve_with(listener, t, p, tx, wake, closing));
         (serde_json::json!({ "port": port, "token": token, "proof": proof }), rx)
     }
 
@@ -711,11 +711,7 @@ mod tests {
     /// place: more hand-overs than `MAX_CONNECTIONS` in a row are all taken.
     #[test]
     fn a_panicking_connection_gives_back_its_place() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || serve(listener, "tok".into(), "proof-2".into(), tx, Arc::new(|| panic!("the wake-up failed (on purpose)"))));
-        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-2" });
+        let (info, rx) = running_with("tok", "proof-2", Arc::new(|| panic!("the wake-up failed (on purpose)")), Arc::default());
         let f = std::env::temp_dir().join("z.sesx");
         for i in 0..MAX_CONNECTIONS + 2 {
             // (each handler ends, by its panic, right after answering)
@@ -781,13 +777,8 @@ mod tests {
     /// hand-over is refused, so the new start opens its files itself.
     #[test]
     fn a_closing_listener_takes_no_files() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (tx, rx) = std::sync::mpsc::channel();
         let closing: Arc<Closing> = Arc::default();
-        let c = closing.clone();
-        std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-4".into(), tx, Arc::new(|| {}), c));
-        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-4" });
+        let (info, rx) = running_with("tok", "proof-4", Arc::new(|| {}), closing.clone());
         let f = std::env::temp_dir().join("w.sesx");
         assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open)");
         assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
@@ -802,9 +793,6 @@ mod tests {
     /// nothing is queued. One answered "ok" before the close is what `taken_after_close` gives.
     #[test]
     fn a_close_during_a_hand_over_answers_no() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (tx, rx) = std::sync::mpsc::channel();
         let closing = Arc::new(std::sync::OnceLock::<Arc<Closing>>::new());
         let set = closing.clone();
         let c = Arc::new(Closing {
@@ -817,9 +805,7 @@ mod tests {
             })),
         });
         let f = std::env::temp_dir().join("v.sesx");
-        let info = serde_json::json!({ "port": port, "token": "tok", "proof": "proof-5" });
-        let c2 = c.clone();
-        std::thread::spawn(move || serve_with(listener, "tok".into(), "proof-5".into(), tx, Arc::new(|| {}), c2));
+        let (info, rx) = running_with("tok", "proof-5", Arc::new(|| {}), c.clone());
         assert!(hand_over_to(&info, std::slice::from_ref(&f)), "(taken while open: the hook is not armed)");
         // the close takes the flag's lock first, as `forget` does: the answering thread holds it
         // from its "ok" until the files are sent, so they are there (checked at once, the test

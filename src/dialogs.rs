@@ -1847,7 +1847,7 @@ impl App {
                     close |= done;
                 }
                 Dialog::ColorSpace { path, why } => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let name = crate::library::file_name_of(path);
                     let why = why.clone();
                     let mut convert = false;
                     craft_form(ui, &title, Footer::pair("Keep As Is", "Convert Preview to Rec.709"), &mut convert, &mut close, |ui| {
@@ -2222,7 +2222,7 @@ impl App {
                     });
                 }
                 Dialog::VideoExported(path) => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let name = crate::library::file_name_of(path);
                     let folder = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
                     craft_form(ui, &title, Footer::pair("OK", "Show in Folder"), &mut ok, &mut close, |ui| {
                         craft_ui::display::Text::new(format!("The video was saved as {name}")).show(ui);

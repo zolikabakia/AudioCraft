@@ -482,7 +482,7 @@ pub fn import_stream(
     };
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| import_stream_inner(path, opts, cancel, &tell)));
     if caught.is_err() && !done.load(Ordering::Relaxed) {
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(path);
         send(VideoMsg::Done(Err(format!("{name}: reading the video stopped with an internal error (the file may be damaged)."))));
     }
 }

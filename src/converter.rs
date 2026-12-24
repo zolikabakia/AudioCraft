@@ -203,7 +203,7 @@ pub fn output_path(src: &Path, folder: Option<&Path>, ext: &str, rename: bool) -
         return Ok(first);
     }
     if !rename {
-        return Err(format!("{} is already there", first.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+        return Err(format!("{} is already there", crate::library::file_name_of(&first)));
     }
     for k in 2..1000 {
         let p = dir.join(named(&format!(" ({k}).{ext}")));
@@ -1082,11 +1082,11 @@ impl App {
                         crate::cw::text_as(ui, "No files yet. Files AudioCraft reads already are left off the list.", look.caption().muted());
                     }
                     for i in &c.items {
-                        let name = i.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        let name = crate::library::file_name_of(&i.path);
                         let state = match &i.state {
                             ItemState::Waiting => "waiting".to_string(),
                             ItemState::Running(f) => format!("converting {:.0} %", f * 100.0),
-                            ItemState::Done(p) => format!("done: {}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+                            ItemState::Done(p) => format!("done: {}", crate::library::file_name_of(p)),
                             ItemState::Skipped(w) => format!("skipped: {w}"),
                             ItemState::Failed(w) => format!("failed: {w}"),
                         };

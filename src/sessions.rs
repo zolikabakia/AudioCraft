@@ -250,7 +250,7 @@ impl App {
     /// Open session `p` (and put `files` into it): one already open is brought forward
     /// instead of being read again over its edits.
     pub fn open_one_session(&mut self, p: &std::path::Path, files: Vec<std::path::PathBuf>) {
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(p);
         let current = self
             .session
             .as_ref()

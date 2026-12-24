@@ -1250,11 +1250,15 @@ fn device_lead(info: &cpal::OutputCallbackInfo) -> Option<Duration> {
 
 /// One step of the waker thread: a flush owed since a seek during a stall is made once the
 /// workers finish, also while the window doesn't draw (minimized, a seek through MCP; it waited
-/// for the next frame; ISSUES #852). Never waits for the lock: a busy one is tried again on the
-/// next step. True when an audio callback asked for a redraw.
+/// for the next frame; ISSUES #852), unless a sync of the chains is owed too: only the
+/// interface's frame makes that (it builds chains), then the flush (flushed alone, the seek
+/// played through the chains from before the session changed; ISSUES #856). Never waits for the
+/// lock: a busy one is tried again on the next step. True when an audio callback asked for a
+/// redraw.
 pub(crate) fn waker_step(shared: &std::sync::Weak<Mutex<Shared>>, wake: &AtomicBool) -> bool {
     if let Some(shared) = shared.upgrade()
         && let Ok(mut s) = shared.try_lock()
+        && !s.mix_sync_owed
     {
         s.catch_up_flush();
     }

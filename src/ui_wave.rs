@@ -1744,11 +1744,7 @@ impl App {
         // craft-ui's runtime: the editor is this window's document canvas, so the keys a
         // focused editor takes (Escape and Enter among them) stay in egui's input for the
         // app; with nothing else focused the canvas takes the focus for the same reason
-        self.editor_canvas = Some(resp.id);
-        craft_ui::runtime::focus::host_canvas(ui.ctx(), resp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
-        if ui.memory(|m| m.focused().is_none()) {
-            ui.memory_mut(|m| m.request_focus(resp.id));
-        }
+        self.host_editor_canvas(ui, resp.id);
         // the borders between the waveform and the spectral displays (on top of the lanes)
         for (r, which) in split_bars {
             p.rect_filled(r, 0.0, crate::theme::gray(48));
@@ -2607,15 +2603,22 @@ impl App {
         }
     }
 
+    /// This view is the window's document canvas for craft-ui's runtime: the keys a focused editor
+    /// takes (Escape and Enter among them) stay in egui's input for the app; with nothing else
+    /// focused it takes the focus.
+    pub(crate) fn host_editor_canvas(&mut self, ui: &egui::Ui, id: egui::Id) {
+        self.editor_canvas = Some(id);
+        craft_ui::runtime::focus::host_canvas(ui.ctx(), id, craft_ui::runtime::focus::KeyUse::CANVAS);
+        if ui.memory(|m| m.focused().is_none()) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
     fn empty_editor(&mut self, ui: &mut egui::Ui, r: Rect) {
         // the empty editor is the window's document canvas while it shows, as the editor with
         // a file is: the keys a focused view takes stay in egui's input for the app
         let resp = ui.interact(r, egui::Id::unique("waveform editor canvas"), Sense::click_and_drag());
-        self.editor_canvas = Some(resp.id);
-        craft_ui::runtime::focus::host_canvas(ui.ctx(), resp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
-        if ui.memory(|m| m.focused().is_none()) {
-            ui.memory_mut(|m| m.request_focus(resp.id));
-        }
+        self.host_editor_canvas(ui, resp.id);
         let p = ui.painter_at(r);
         let c = r.center();
         paint_drop_hint(&p, c);

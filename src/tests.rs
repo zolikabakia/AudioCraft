@@ -68,25 +68,10 @@ fn wav_roundtrip() {
     }
 }
 
-#[test]
-fn every_effect_is_finite() {
-    let base = dsp::gen_noise(48000, 2, 0.5, NoiseColor::White, -6.0);
-    for e in Effect::all_defaults() {
-        let mut d = base.clone();
-        let n = d.frames();
-        dsp::apply_chain(&mut d, 0, n, &[EffectSlot::new(e.clone())]);
-        assert!(
-            d.ch.iter().flat_map(|c| c.iter()).all(|v| v.is_finite()),
-            "{} produced NaN",
-            e.name()
-        );
-        assert_eq!(d.frames(), n);
-    }
-}
-
-/// A file at a low sample rate (Interpret Sample Rate allows 1000 Hz, New Audio File offers
-/// 6000 Hz) crashed the De-Esser, Multiband Compressor, Guitar Suite, Center Channel Extractor
-/// and Scientific Filter: their frequency limits crossed, and `clamp` panics then.
+/// Every effect gives finite samples, at 48 kHz and at low sample rates. A file at a low rate
+/// (Interpret Sample Rate allows 1000 Hz, New Audio File offers 6000 Hz) crashed the De-Esser,
+/// Multiband Compressor, Guitar Suite, Center Channel Extractor and Scientific Filter: their
+/// frequency limits crossed, and `clamp` panics then.
 #[test]
 fn every_effect_runs_at_low_sample_rates() {
     let mut fx = Effect::all_defaults();
@@ -104,7 +89,7 @@ fn every_effect_runs_at_low_sample_rates() {
     fx.push(Effect::GuitarSuite { comp: 0.5, drive: 0.5, tone_hz: 5000.0, cab_hz: 8000.0, mix: 1.0 });
     fx.push(Effect::DeEsser { freq: 10000.0, threshold: -30.0, reduction: 12.0 });
     fx.push(Effect::ScientificFilter { kind: 2, order: 8, f1: 20000.0, f2: 20000.0, gain_db: 0.0 });
-    for rate in [1000, 4000, 6000, 8000] {
+    for rate in [1000, 4000, 6000, 8000, 48000] {
         let base = dsp::gen_noise(rate, 2, 0.5, NoiseColor::White, -6.0);
         for e in &fx {
             let mut d = base.clone();
@@ -3110,36 +3095,49 @@ fn bench_effects() {
     let _ = std::fs::write(docs.join("EFFECTS_PERFORMANCE.md"), md);
 }
 
+/// `chans` through `p` in blocks of the sizes `steps` gives in turn (uneven buffers, as the
+/// audio thread hands them over): what comes out.
+fn run_uneven(p: &mut dyn crate::dsp::Processor, chans: &[Vec<f32>], steps: &[usize]) -> Vec<Vec<f32>> {
+    let n = chans[0].len();
+    let mut out = vec![Vec::new(); chans.len()];
+    let mut at = 0;
+    for step in steps.iter().cycle() {
+        if at >= n {
+            break;
+        }
+        let m = (*step).min(n - at);
+        let mut b: Vec<Vec<f32>> = chans.iter().map(|c| c[at..at + m].to_vec()).collect();
+        p.process(&mut b);
+        for (o, c) in out.iter_mut().zip(b) {
+            o.extend(c);
+        }
+        at += m;
+    }
+    out
+}
+
+/// White noise in -0.5..0.5 from `seed` (a small linear congruential generator: the same
+/// numbers on every run).
+pub(crate) fn lcg(mut seed: u32) -> impl FnMut() -> f32 {
+    move || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+    }
+}
+
 /// Partitioned convolution sounds as direct convolution does: a response several blocks long,
 /// noise in, the same samples out (after the latency), in every channel.
 #[test]
 fn a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution() {
     // a response long enough to have its tail run in big pieces
-    let mut seed = 777u32;
-    let mut rnd = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
-    };
+    let mut rnd = lcg(777);
     let len = 200_000usize;
     let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..len).map(|i| rnd() * (-(i as f32) / 30000.0).exp() * 0.05).collect()).collect();
     let n = 230_000usize;
     let x: Vec<Vec<f32>> = (0..2).map(|_| (0..n).map(|_| rnd()).collect()).collect();
     let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
     let lat = crate::dsp::Processor::latency(&c);
-    let mut out: Vec<Vec<f32>> = vec![Vec::new(); 2];
-    let mut at = 0;
-    for step in [512usize, 3000, 777, 16384, 100].iter().cycle() {
-        if at >= n {
-            break;
-        }
-        let m = (*step).min(n - at);
-        let mut b: Vec<Vec<f32>> = x.iter().map(|ch| ch[at..at + m].to_vec()).collect();
-        crate::dsp::Processor::process(&mut c, &mut b);
-        for (o, ch) in out.iter_mut().zip(b) {
-            o.extend(ch);
-        }
-        at += m;
-    }
+    let out = run_uneven(&mut c, &x, &[512, 3000, 777, 16384, 100]);
     assert!(crate::dsp::Processor::tail(&c) >= len, "its tail rings for the whole response");
     for ch in 0..2 {
         // across the head, the seam at 16384 and deep into the tail
@@ -3153,30 +3151,13 @@ fn a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution() {
 
 #[test]
 fn the_partitioned_convolver_matches_direct_convolution() {
-    let mut seed = 12345u32;
-    let mut rnd = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
-    };
+    let mut rnd = lcg(12345);
     let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..5000).map(|i| rnd() * (-(i as f32) / 1500.0).exp()).collect()).collect();
     let x: Vec<Vec<f32>> = (0..2).map(|_| (0..12000).map(|_| rnd()).collect()).collect();
     let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
     let lat = crate::dsp::Processor::latency(&c);
     // uneven buffers, as the audio thread hands them over
-    let mut out: Vec<Vec<f32>> = vec![Vec::new(); 2];
-    let mut at = 0;
-    for step in [300usize, 1000, 4096, 17, 2048, 5000].iter().cycle() {
-        if at >= x[0].len() {
-            break;
-        }
-        let m = (*step).min(x[0].len() - at);
-        let mut b: Vec<Vec<f32>> = x.iter().map(|ch| ch[at..at + m].to_vec()).collect();
-        crate::dsp::Processor::process(&mut c, &mut b);
-        for (o, ch) in out.iter_mut().zip(b) {
-            o.extend(ch);
-        }
-        at += m;
-    }
+    let out = run_uneven(&mut c, &x, &[300, 1000, 4096, 17, 2048, 5000]);
     for ch in 0..2 {
         for t in (0..x[0].len() - lat).step_by(37) {
             let want: f32 = (0..=t.min(ir[ch].len() - 1)).map(|k| ir[ch][k] * x[ch][t - k]).sum();
@@ -3194,23 +3175,7 @@ fn stereo_spectral_effects_keep_each_channel_as_it_is_alone() {
     let n = 30_000usize;
     let l: Vec<f32> = (0..n).map(|i| (i as f32 * 0.03).sin() * 0.4 + (((i * 7919) % 1013) as f32 / 1013.0 - 0.5) * 0.05).collect();
     let r: Vec<f32> = (0..n).map(|i| (i as f32 * 0.011).sin() * 0.2 + (((i * 104729) % 997) as f32 / 997.0 - 0.5) * 0.08).collect();
-    let run = |p: &mut dyn crate::dsp::Processor, chans: Vec<Vec<f32>>| -> Vec<Vec<f32>> {
-        let mut out = vec![Vec::new(); chans.len()];
-        let mut at = 0;
-        for step in [512usize, 100, 2048, 37, 1000].iter().cycle() {
-            if at >= n {
-                break;
-            }
-            let m = (*step).min(n - at);
-            let mut b: Vec<Vec<f32>> = chans.iter().map(|c| c[at..at + m].to_vec()).collect();
-            p.process(&mut b);
-            for (o, c) in out.iter_mut().zip(b) {
-                o.extend(c);
-            }
-            at += m;
-        }
-        out
-    };
+    let run = |p: &mut dyn crate::dsp::Processor, chans: Vec<Vec<f32>>| run_uneven(p, &chans, &[512, 100, 2048, 37, 1000]);
     let effects = [
         crate::dsp::Effect::SpectralRepair { mode: 1, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
         crate::dsp::Effect::SpectralRepair { mode: 2, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
@@ -3299,18 +3264,7 @@ fn the_fir_filter_matches_the_plain_sum() {
     // the plain sum below is the convolution, so it lines up after the block alone
     let lat = crate::dsp::Processor::latency(&fir) - taps.len() / 2;
     let x: Vec<f32> = (0..3000).map(|i| ((i * 7919) % 2003) as f32 / 1001.0 - 1.0).collect();
-    let mut out = Vec::new();
-    let mut at = 0;
-    for step in [100usize, 7, 512, 1, 999].iter().cycle() {
-        if at >= x.len() {
-            break;
-        }
-        let m = (*step).min(x.len() - at);
-        let mut b = vec![x[at..at + m].to_vec()];
-        crate::dsp::Processor::process(&mut fir, &mut b);
-        out.extend(b.remove(0));
-        at += m;
-    }
+    let out = run_uneven(&mut fir, std::slice::from_ref(&x), &[100, 7, 512, 1, 999]).remove(0);
     for t in (0..x.len() - lat).step_by(13) {
         let want: f32 = (0..taps.len().min(t + 1)).map(|k| taps[k] * x[t - k]).sum();
         assert!((out[t + lat] - want).abs() < 1e-3, "sample {t}: {} instead of {want}", out[t + lat]);

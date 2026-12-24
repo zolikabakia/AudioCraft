@@ -65,6 +65,66 @@ fn grant_stands(demoted_before: u64, demoted_after: u64, soft: u64, hard: u64) -
     demoted_before == demoted_after && soft <= hard / 2
 }
 
+/// The steps of one request for real-time priority: rtkit and the scheduler on Linux
+/// (`desktop`), a stand-in in the tests.
+trait Steps {
+    /// `DEMOTED_AT` now.
+    fn demoted_at(&self) -> u64;
+    /// `may_ask`.
+    fn may_ask(&self) -> bool;
+    /// `RLIMIT_RTTIME` within rtkit's limit (false: rtkit missing, or the limit can't be set).
+    fn limit(&self) -> bool;
+    /// The request itself: None when it can't be made, else whether rtkit granted it.
+    fn ask(&self) -> Option<bool>;
+    /// `RLIMIT_RTTIME` (soft, hard) now.
+    fn rttime(&self) -> Option<(u64, u64)>;
+    /// This thread back in the normal class (`DEMOTED_POLICY`); false when refused.
+    fn demote(&self) -> bool;
+    /// rtkit refused: no worker asks for `PAUSE` (`REFUSED_AT`).
+    fn note_refusal(&self);
+    /// A demotion was refused: no worker asks again (`DEMOTION_REFUSED`).
+    fn note_demotion_refused(&self);
+}
+
+/// How a request for real-time priority ended.
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    NotGranted,
+    Granted,
+    /// The grant didn't stand and putting the thread back was refused: it stays real-time, so
+    /// it stays registered (the handler tries again) and rests.
+    StillRealtime,
+}
+
+/// One request for real-time priority, in its order (ISSUES #850, #855).
+fn request(s: &impl Steps) -> Outcome {
+    // read before anything else: a SIGXCPU from here on voids the grant (read after the checks,
+    // one in between let a grant stand inside the pause; ISSUES #855)
+    let demoted = s.demoted_at();
+    if !s.may_ask() || !s.limit() {
+        return Outcome::NotGranted;
+    }
+    match s.ask() {
+        Some(true) => {}
+        Some(false) => {
+            s.note_refusal();
+            return Outcome::NotGranted;
+        }
+        None => return Outcome::NotGranted,
+    }
+    if s.rttime().is_some_and(|(soft, hard)| grant_stands(demoted, s.demoted_at(), soft, hard)) {
+        return Outcome::Granted;
+    }
+    if s.demote() {
+        return Outcome::NotGranted;
+    }
+    // put back refused: no worker asks again, and the limit a SIGXCPU raised is set again so this
+    // thread gets its warning before the hard limit (ISSUES #855)
+    s.note_demotion_refused();
+    s.limit();
+    Outcome::StillRealtime
+}
+
 /// The class a demotion asks for: the normal one, keeping rtkit's reset-on-fork flag, which an
 /// unprivileged thread may not clear (plain `SCHED_OTHER` was always refused, and the overrunning
 /// worker stayed real-time until SIGKILL; ISSUES #850).
@@ -114,34 +174,59 @@ mod desktop {
         }
     }
 
-    /// This thread in the real-time class through rtkit; None when rtkit is missing or refused
-    /// it, when `may_ask` says no, or when a SIGXCPU came while it was asked (the thread is put
-    /// back). Every error is ignored: the worker then runs as it was.
+    /// This thread in the real-time class through rtkit (`request`); None when rtkit is missing
+    /// or refused it, when `may_ask` says no, or when a SIGXCPU came while it was asked (the
+    /// thread is put back). Every error is ignored: the worker then runs as it was.
     pub(crate) fn make_realtime() -> Option<Granted> {
-        if !may_ask() {
-            return None;
+        let steps = Desktop { granted: std::cell::Cell::new(None) };
+        match request(&steps) {
+            Outcome::NotGranted => None,
+            Outcome::Granted | Outcome::StillRealtime => steps.granted.take(),
         }
-        let rtkit = RTKIT.get_or_init(|| connect().ok()).as_ref()?;
+    }
+
+    /// rtkit, connected on first use (None: missing or unusable; not asked again).
+    fn rtkit() -> Option<&'static RtKit> {
+        RTKIT.get_or_init(|| connect().ok()).as_ref()
+    }
+
+    /// `Steps` on a Linux desktop: the thread's place in `WORKERS`, taken just before asking.
+    struct Desktop {
+        granted: std::cell::Cell<Option<Granted>>,
+    }
+
+    impl Steps for Desktop {
+        fn demoted_at(&self) -> u64 {
+            DEMOTED_AT.load(SeqCst)
+        }
+        fn may_ask(&self) -> bool {
+            may_ask()
+        }
         // the soft limit as rtkit requires and as SIGXCPU needs it, again: the last SIGXCPU raised it
-        if !limit_rttime(rtkit.max_rttime) {
-            return None;
+        fn limit(&self) -> bool {
+            rtkit().is_some_and(|r| limit_rttime(r.max_rttime))
         }
-        // SAFETY: a plain system call returning this thread's id
-        let tid = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
-        let place = WORKERS.iter().position(|w| w.compare_exchange(0, tid, SeqCst, SeqCst).is_ok())?;
-        let granted = Granted(place);
-        let demoted = DEMOTED_AT.load(SeqCst);
-        if rtkit.proxy.call::<_, _, ()>("MakeThreadRealtime", &(tid as u64, rtkit.priority)).is_err() {
+        fn ask(&self) -> Option<bool> {
+            let rtkit = rtkit()?;
+            // SAFETY: a plain system call returning this thread's id
+            let tid = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+            // registered first, so a SIGXCPU during the call demotes it too
+            let place = WORKERS.iter().position(|w| w.compare_exchange(0, tid, SeqCst, SeqCst).is_ok())?;
+            self.granted.set(Some(Granted(place)));
+            Some(rtkit.proxy.call::<_, _, ()>("MakeThreadRealtime", &(tid as u64, rtkit.priority)).is_ok())
+        }
+        fn rttime(&self) -> Option<(u64, u64)> {
+            rttime_now()
+        }
+        fn demote(&self) -> bool {
+            demote(0)
+        }
+        fn note_refusal(&self) {
             REFUSED_AT.store(clock(), SeqCst);
-            return None;
         }
-        let stands = rttime_now().is_some_and(|(soft, hard)| grant_stands(demoted, DEMOTED_AT.load(SeqCst), soft, hard));
-        // put back now; if that is refused the thread stays real-time, so it stays registered
-        // (and resting) for the handler
-        if !stands && demote(0) {
-            return None;
+        fn note_demotion_refused(&self) {
+            DEMOTION_REFUSED.store(true, SeqCst);
         }
-        Some(granted)
     }
 
     /// rtkit's proxy on the system bus (calls given up after half a second: a hung bus held the
@@ -259,6 +344,78 @@ mod tests {
     fn issue850_the_demotion_keeps_reset_on_fork() {
         assert_eq!(DEMOTED_POLICY & SCHED_RESET_ON_FORK, SCHED_RESET_ON_FORK, "the flag is kept");
         assert_eq!(DEMOTED_POLICY & !SCHED_RESET_ON_FORK, SCHED_OTHER, "the normal class");
+    }
+
+    /// A stand-in for rtkit and the scheduler: what each step answers, and what was done.
+    #[derive(Default)]
+    struct Fake {
+        /// `DEMOTED_AT`, raised by a SIGXCPU during `may_ask` when `sigxcpu_while_checking` is set.
+        demoted: std::cell::Cell<u64>,
+        sigxcpu_while_checking: bool,
+        /// rtkit grants; the soft limit after the grant; the put-back works.
+        grants: bool,
+        soft: u64,
+        demotes: bool,
+        limits: std::cell::Cell<u32>,
+        refusal: std::cell::Cell<bool>,
+        demotion_refused: std::cell::Cell<bool>,
+    }
+
+    impl Steps for Fake {
+        fn demoted_at(&self) -> u64 {
+            self.demoted.get()
+        }
+        fn may_ask(&self) -> bool {
+            if self.sigxcpu_while_checking {
+                self.demoted.set(self.demoted.get() + 1);
+            }
+            true
+        }
+        fn limit(&self) -> bool {
+            self.limits.set(self.limits.get() + 1);
+            true
+        }
+        fn ask(&self) -> Option<bool> {
+            Some(self.grants)
+        }
+        fn rttime(&self) -> Option<(u64, u64)> {
+            Some((self.soft, 200_000))
+        }
+        fn demote(&self) -> bool {
+            self.demotes
+        }
+        fn note_refusal(&self) {
+            self.refusal.set(true);
+        }
+        fn note_demotion_refused(&self) {
+            self.demotion_refused.set(true);
+        }
+    }
+
+    /// ISSUES #855: a grant that doesn't stand, whose put-back is refused, stops the asking for
+    /// the session and sets the limit again (the thread stays real-time: still registered and
+    /// resting); a plain grant stands, a refusal starts the pause.
+    #[test]
+    fn issue855_a_refused_put_back_stops_the_asking_and_sets_the_limit_again() {
+        let plain = Fake { grants: true, soft: 100_000, demotes: true, ..Fake::default() };
+        assert_eq!(request(&plain), Outcome::Granted, "a plain grant stands");
+        let refused = Fake { grants: false, ..Fake::default() };
+        assert_eq!(request(&refused), Outcome::NotGranted);
+        assert!(refused.refusal.get(), "a refusal starts the pause");
+        let back = Fake { grants: true, soft: 1_100_000, demotes: true, ..Fake::default() };
+        assert_eq!(request(&back), Outcome::NotGranted, "a grant under a raised limit is put back");
+        let stuck = Fake { grants: true, soft: 1_100_000, demotes: false, ..Fake::default() };
+        assert_eq!(request(&stuck), Outcome::StillRealtime, "put back refused: still real-time");
+        assert!(stuck.demotion_refused.get(), "no worker asks again");
+        assert_eq!(stuck.limits.get(), 2, "and the limit is set again");
+    }
+
+    /// ISSUES #855: a SIGXCPU while the checks before asking run voids the grant (`DEMOTED_AT`
+    /// is read before them; read after, the grant stood inside the pause).
+    #[test]
+    fn issue855_a_sigxcpu_before_asking_voids_the_grant() {
+        let f = Fake { sigxcpu_while_checking: true, grants: true, soft: 100_000, demotes: true, ..Fake::default() };
+        assert_eq!(request(&f), Outcome::NotGranted, "the grant doesn't stand");
     }
 
     /// ISSUES #850: a grant stands only if no SIGXCPU came while it was asked for and the soft

@@ -212,7 +212,7 @@ fn draw_empty_rack(ui: &mut egui::Ui) {
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
                 row.add_enabled_ui(false, |row| {
-                    power_switch(row, false, "Open a file or add a track to use the rack")
+                    power_toggle(row, false, "Open a file or add a track to use the rack")
                 });
                 // the same large triangle as the live rack's effect-menu arrow, dimmed
                 let ar = egui::Rect::from_min_size(
@@ -249,15 +249,15 @@ fn draw_empty_rack(ui: &mut egui::Ui) {
         ui.separator();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            power_switch(ui, true, "Open a file or add a track to use the rack");
-            tool_toggle(
+            power_toggle(ui, true, "Open a file or add a track to use the rack");
+            icon_toggle(
                 ui,
                 Icon::List,
                 true,
                 "Show or hide the Input, Output and Mix controls",
             );
-            tool_toggle(ui, Icon::PostFader, true, "Pre- or post-fader");
-            tool_toggle(ui, Icon::Lightning, false, "Pre-render the track's effects");
+            icon_toggle(ui, Icon::PostFader, true, "Pre- or post-fader");
+            icon_toggle(ui, Icon::Lightning, false, "Pre-render the track's effects");
         });
     })
     .response
@@ -1049,7 +1049,7 @@ impl App {
                 ui.separator();
                 crate::cw::text_as(ui, "In: L, R | Out: L, R", crate::cw::Look::new().muted());
                 ui.horizontal(|ui| {
-                    if power_switch(ui, s.enabled, "Effect on/off").clicked() {
+                    if power_toggle(ui, s.enabled, "Effect on/off").clicked() {
                         s.enabled = !s.enabled;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1074,7 +1074,7 @@ impl App {
 }
 
 // the rack's switches are the shared ones, so they look and react like every other toggle
-use theme::{icon_toggle as tool_toggle, power_toggle as power_switch};
+use theme::{icon_toggle, power_toggle};
 use craft_ui::contract::{Bind, Entry, Props as _, Show as _};
 
 /// The look of a slot's effect-menu arrow.
@@ -1413,7 +1413,7 @@ impl App {
                     let galley = ui.painter().layout_no_wrap(s.effect.name().to_string(), egui::FontId::proportional(12.5), col);
                     ui.painter().with_clip_rect(name_rect).galley(pos2(name_rect.left(), r.center().y - galley.size().y / 2.0), galley, col);
                 } else {
-                    power_switch(&mut row, false, "Empty slot: choose an effect with the arrow");
+                    power_toggle(&mut row, false, "Empty slot: choose an effect with the arrow");
                 }
                 // click selects the slot, double-click opens the effect (anywhere on the row)
                 if row_resp.clicked() {
@@ -1624,19 +1624,19 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            if power_switch(ui, opts.power, "Turn all effects in this rack on or off").clicked() {
+            if power_toggle(ui, opts.power, "Turn all effects in this rack on or off").clicked() {
                 opts.power = !opts.power;
             }
-            if tool_toggle(ui, Icon::List, opts.show_io, "Show or hide the Input, Output and Mix controls").clicked() {
+            if icon_toggle(ui, Icon::List, opts.show_io, "Show or hide the Input, Output and Mix controls").clicked() {
                 opts.show_io = !opts.show_io;
             }
             if let RackTarget::Track(ti) = t {
                 let (icon, tip) = if opts.pre_fader { (Icon::PreFader, "Effects are pre-fader (before volume and pan). Click for post-fader.") } else { (Icon::PostFader, "Effects are post-fader (after volume and pan). Click for pre-fader.") };
-                if tool_toggle(ui, icon, !opts.pre_fader, tip).clicked() {
+                if icon_toggle(ui, icon, !opts.pre_fader, tip).clicked() {
                     opts.pre_fader = !opts.pre_fader;
                 }
                 let pre = self.session.as_ref().and_then(|s| s.tracks.get(ti)).map(|tr| tr.prerender).unwrap_or(false);
-                if tool_toggle(ui, Icon::Lightning, pre, "Pre-render the track's effects (plays a rendered copy, re-rendered when the track changes)").clicked() {
+                if icon_toggle(ui, Icon::Lightning, pre, "Pre-render the track's effects (plays a rendered copy, re-rendered when the track changes)").clicked() {
                     if let Some(s) = self.session.as_mut() {
                         if let Some(tr) = s.tracks.get_mut(ti) {
                             tr.prerender = !pre;

@@ -10,6 +10,34 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.1 (2026-12-24)
+
+### Fixed
+Fix run, cycle 1 of 4 after 1.0 (ISSUES #855-#857), each with a test that fails without it.
+- **Linux (#855):** a worker that couldn't be put back after a voided grant stops the
+  real-time requests for the session and gets its time limit back, and an overrun just before a
+  request voids it.
+- **A seek with the window minimized after a session change (#856)** waits for the window to
+  update the effect chains, instead of playing through the old ones.
+- **Tests and guards (#857):** the waker's flush waits for the track workers; room for 32 mixes
+  is kept for a full effect dropper, and any growth on the audio thread is said in the console;
+  the licence test is skipped with a message on a machine without Python.
+
+Full test suite (`cargo test`, one thread): 91.0-99.6 s before, 91.4-93.4 s (seven new tests; still well under the 120 s limit) after.
+
+### Changed
+- Cleanup with no change in behaviour or sound (cleanup-c7 G1-G23; the sound checked
+  bit-exact by hashing long renders before and after). Removed or merged: a doc glued to the
+  wrong function, redundant local imports (12), a dead test variable, the file-name chain (21
+  copies, now `library::file_name_of`), the editor canvas hand-over (4, now
+  `host_editor_canvas`), the dock's region list (4, now `every_region`) and a test-only copy of
+  `find_panel`, the instance listener's test forwarder `serve` and three hand-built test
+  servers, local names for the theme's toggles, and the tests' tone-file (16), key-press (27),
+  render-loop, uneven-block and noise, drag, tool-click, assistant-harness, sesx-question,
+  video-fixture, rack-window, undo-only-clip, saved-session, retype and Preferences copies; one
+  effect-finiteness test folded into its low-rate twin (now also at 48 kHz). In the files the
+  fixes touched: `Rest::parked` (into `Rest::park`) and the room for `retired` written twice.
+
 ## 1.0.0 (2026-12-23)
 
 AudioCraft is declared ready: the first stable version. No code changes from 0.38.7.

@@ -231,7 +231,7 @@ impl App {
         if self.session.as_ref().map(|s| s.uid) != Some(pend.copy.uid) {
             self.status = format!(
                 "The save of {} was dropped: its session is no longer open",
-                pend.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                crate::library::file_name_of(&pend.path)
             );
             return;
         }
@@ -242,7 +242,7 @@ impl App {
         let mut warn = self.prefs.warn_sesx_compat;
         // the guidelines' dialog frame in a bare carrier window, like every craft dialog
         let title = "Audition Compatibility";
-        let name = pend.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(&pend.path);
         let issues: Vec<String> = pend.issues.iter().map(|i| format!("\u{2022} {i}")).collect();
         egui::Window::new("")
             .id(egui::Id::unique("sesx_compat"))

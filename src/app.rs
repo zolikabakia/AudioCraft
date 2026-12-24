@@ -2096,7 +2096,7 @@ impl App {
         if let Some(what) = self.busy_with() {
             let names: Vec<String> = paths
                 .iter()
-                .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                .map(|p| crate::library::file_name_of(p))
                 .collect();
             self.message(
                 "Not opened",
@@ -2106,7 +2106,7 @@ impl App {
         }
         let names = |ps: &[PathBuf]| -> String {
             ps.iter()
-                .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                .map(|p| crate::library::file_name_of(p))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -2401,7 +2401,7 @@ impl App {
     /// A session's media file, opened at once as a placeholder (silence, its clips in place)
     /// and decoded on a worker; its clips sound once it arrives (`tick_imports`). Returns its id.
     fn load_session_media(&mut self, p: &std::path::Path, rate: u32) -> u64 {
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = crate::library::file_name_of(p);
         // the file on screen in the Waveform editor stays the current one: taken by the new
         // media, the old session's file was closed with it (REVIEW item 307)
         let shown = self.current;
@@ -5066,7 +5066,7 @@ The take is still open; save it with File > Save As."
         let gone: Vec<String> = writes
             .iter()
             .filter(|w| self.file(w.id).is_none())
-            .map(|w| w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+            .map(|w| crate::library::file_name_of(&w.path))
             .collect();
         if !gone.is_empty() {
             self.message(
@@ -5156,7 +5156,7 @@ The take is still open; save it with File > Save As."
             if let Some(f) = self.file_mut(w.id) {
                 f.path = Some(w.path.clone());
                 // the tab shows the file it now is ("song (2).wav", not "song.mp3")
-                f.name = w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                f.name = crate::library::file_name_of(&w.path);
                 // saved is the state that was written, wherever the history holds it now (an
                 // edit made while the question waited stays unsaved)
                 f.saved_pos = f.history.iter().position(|h| Arc::ptr_eq(&h.1, &w.data));
@@ -5190,7 +5190,7 @@ The take is still open; save it with File > Save As."
             "{} could not be put back ({e}). Its audio is in {}: rename that file back to {}.",
             w.path.display(),
             w.backup().display(),
-            w.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+            crate::library::file_name_of(&w.path)
         )
     }
 
@@ -5286,8 +5286,8 @@ The take is still open; save it with File > Save As."
                         if free != clean {
                             self.extra.save_note = Some(format!(
                                 " (as {}: {} already holds another session)",
-                                free.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-                                clean.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                                crate::library::file_name_of(&free),
+                                crate::library::file_name_of(&clean)
                             ));
                         }
                         free
@@ -5310,7 +5310,7 @@ The take is still open; save it with File > Save As."
                 let clean = self.free_session_name(clean, Some(&p));
                 self.extra.save_note = Some(format!(
                     " (as {}: its name had a doubled extension)",
-                    clean.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                    crate::library::file_name_of(&clean)
                 ));
                 clean
             }

@@ -60,8 +60,7 @@ fn v372_crossing_a_zero_length_loop_holds_no_sample() {
 #[test]
 fn v448_match_loudness_uses_its_kept_measurement() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(48_000, 2, 1.0);
     h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
     h.frames(3);
     let (key, _) = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
@@ -76,8 +75,7 @@ fn v448_match_loudness_uses_its_kept_measurement() {
 #[test]
 fn v550_select_inverse_clicked_in_the_menu_inverts() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(48_000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(48_000, 1, 2.0);
     h.app.current = Some(id);
     h.app.switch_mode(crate::app::Mode::Waveform);
     let sel = crate::spectral::SpecShape::Rect { t0: 0.5, t1: 1.0, f0: 1000.0, f1: 2000.0 };

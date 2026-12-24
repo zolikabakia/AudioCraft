@@ -3770,7 +3770,6 @@ impl App {
         // craft-ui's runtime: the timeline is this window's document canvas while it shows, so
         // the keys a focused editor takes (Escape and Enter among them) stay in egui's input;
         // with nothing else focused the canvas takes the focus for the same reason
-        self.editor_canvas = Some(resp.id);
         // (after the canvas, so the edge takes the drag where the two meet)
         // the edge between the track headers and the clips: drag to make the headers wider or
         // narrower (double-click: back to the default width). Its grab zone is the headers' right
@@ -3806,10 +3805,7 @@ impl App {
             }
             let _ = er.on_hover_text("Drag to make the track headers wider or narrower; double-click for the default width");
         }
-        craft_ui::runtime::focus::host_canvas(ui.ctx(), resp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
-        if ui.memory(|m| m.focused().is_none()) {
-            ui.memory_mut(|m| m.request_focus(resp.id));
-        }
+        self.host_editor_canvas(ui, resp.id);
         // the border under each track's clips makes the track taller or shorter; the border
         // under an open automation lane changes the lane's height
         for (ti, lr) in lane_rects.iter().enumerate() {
@@ -5648,11 +5644,7 @@ impl App {
         // allocate first is drawn first), so a click on the empty space focuses it, and the
         // keys a focused view takes (Escape and Enter among them) stay in egui's input
         let (_, mresp) = ui.allocate_exact_size(full.size(), Sense::click_and_drag());
-        self.editor_canvas = Some(mresp.id);
-        craft_ui::runtime::focus::host_canvas(ui.ctx(), mresp.id, craft_ui::runtime::focus::KeyUse::CANVAS);
-        if ui.memory(|m| m.focused().is_none()) {
-            ui.memory_mut(|m| m.request_focus(mresp.id));
-        }
+        self.host_editor_canvas(ui, mresp.id);
         self.ensure_mixer_session();
         let strip_w = 104.0;
         let meters = self.engine.lock().track_meters.clone();

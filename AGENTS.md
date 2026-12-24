@@ -11,6 +11,8 @@
 - **Running tests:** only `cargo test --target-dir ../AudioCraft-build/alt -- --test-threads=1`, and kill any run
   that passes 120 s. Tests never scan or load real plug-ins: hosting is off under `cfg(test)` and
   the hosts search an empty temporary folder. A test that needs a real plug-in gets `#[ignore]`.
+  The licence check (item168) runs the generator's check through Python: the full check needs
+  Python, and without one that runs the test is skipped with a message, never failed.
 - **Plug-in hosting:** `AUDIOCRAFT_NO_PLUGIN_SCAN=1` turns CLAP/VST3 hosting off;
   `AUDIOCRAFT_PLUGIN_PATH` (a PATH-style list) replaces the standard plug-in folders. On exit the
   app stops audio, drops every instance (each terminates its component/controller), runs the VST3

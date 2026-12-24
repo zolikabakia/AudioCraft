@@ -4,7 +4,7 @@
 use crate::audio::AudioData;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering, Ordering::SeqCst};
 
 /// A fresh temporary folder for one test.
 fn temp(name: &str) -> PathBuf {
@@ -312,8 +312,7 @@ fn item101_no_metronome_in_a_mixdown() {
 #[test]
 fn item125_apply_with_the_rack_off_changes_nothing() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.2);
     let amp = crate::dsp::Effect::Amplify { gain_db: 12.0 };
     let f = h.app.file_mut(id).unwrap();
     f.rack = vec![crate::dsp::EffectSlot::new(amp)];
@@ -371,8 +370,7 @@ fn item218_no_compatibility_window_for_what_needs_no_conversion() {
 #[test]
 fn item238_apply_with_the_rack_off_keeps_the_rack() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.2);
     let f = h.app.file_mut(id).unwrap();
     f.rack = vec![
         crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 }),
@@ -534,8 +532,7 @@ fn item274_swapped_equal_instances_are_a_change() {
 fn item276_flush_follows_a_moved_slot_before_storing() {
     use crate::rack::RackTarget;
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.1);
     let (a, b) = (plug_slot("vst:Q"), plug_slot("vst:Q"));
     let ub = b.uid;
     h.app.file_mut(id).unwrap().rack = vec![a.clone(), b.clone()];
@@ -556,8 +553,7 @@ fn item276_flush_follows_a_moved_slot_before_storing() {
 fn item278_copy_takes_the_editor_state_without_touching_the_rack() {
     use crate::rack::RackTarget;
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.1);
     let a = plug_slot("vst:Q");
     let ua = a.uid;
     h.app.file_mut(id).unwrap().rack = vec![a];
@@ -779,8 +775,7 @@ fn item141_the_rack_window_follows_its_track() {
 #[test]
 fn item260_auto_heal_that_heals_nothing_changes_nothing() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 1.0);
     h.app.mode = crate::app::Mode::Waveform;
     h.app.current = Some(id);
     // a selection at the very start: no audio before it to heal from
@@ -895,8 +890,7 @@ fn item184_safe_values_keep_real_settings_and_stop_wild_ones() {
 #[test]
 fn item239_apply_keeps_bypassed_effects() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.2, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.2);
     let on = crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 });
     let mut off = crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 6.0 });
     off.enabled = false;
@@ -1076,7 +1070,7 @@ fn item36_a_failed_video_export_keeps_the_old_file() {
     // a real video written, then not put in place (the target is a folder with a file in it):
     // the half-written file is cleaned up too (ISSUES #712: the broken source failed before
     // any partial file was made, so the clean-up had no test)
-    let real = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4");
+    let real = crate::tests::video_fixture("h264-aac.mp4");
     let folder = d.join("taken.mp4");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("keep.txt"), b"kept").unwrap();
@@ -1144,7 +1138,6 @@ fn item55_a_huge_claimed_length_reserves_only_what_the_file_holds() {
 /// that can't be read at all is never written over.
 #[test]
 fn item220_unreadable_settings_are_never_thrown_away() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     let d = temp("settings");
     let p = d.join("preferences.json");
     std::fs::write(&p, b"{\"theme\": \"caf\xe9\"}").unwrap();
@@ -1212,13 +1205,34 @@ fn item168_packages_carry_every_crates_licence() {
             .output()
             .ok()
     };
-    // the Python that passes a list naming every crate (a stand-in that only prints a hint fails it)
-    let py = ["python3", "python"].into_iter().find(|py| check(py, "listed.lock").is_some_and(|o| o.status.success()));
-    let py = py.expect("a Python that runs the generator's check");
+    // the Python that passes a list naming every crate
+    let Some(py) = python_or_skip(&["python3", "python"], |py| check(py, "listed.lock").is_some_and(|o| o.status.success()), "item168") else {
+        let _ = std::fs::remove_dir_all(&d);
+        return;
+    };
     let out = check(py, "more.lock").expect("(runs)");
     let _ = std::fs::remove_dir_all(&d);
     assert!(!out.status.success(), "a crate not listed fails the generator");
     assert!(String::from_utf8_lossy(&out.stderr).contains("not listed: gamma"), "and says which");
+}
+
+/// The first of `pythons` that passes `works` (a stand-in that only prints a hint, as Windows'
+/// Store alias does, fails it), or None after a line saying test `what` was skipped: the full
+/// check needs Python, and a machine without one still passes (AGENTS.md; ISSUES #857).
+fn python_or_skip<'a>(pythons: &[&'a str], works: impl Fn(&str) -> bool, what: &str) -> Option<&'a str> {
+    let py = pythons.iter().copied().find(|py| works(py));
+    if py.is_none() {
+        eprintln!("{what}: skipped: no Python runs here (the full check needs Python; see AGENTS.md)");
+    }
+    py
+}
+
+/// ISSUES #857 (4): with no Python that runs, the licence check is skipped, not failed (nothing
+/// is started: the program named doesn't exist).
+#[test]
+fn issue857_the_licence_check_is_skipped_without_python() {
+    let runs = |py: &str| std::process::Command::new(py).arg("--version").output().is_ok_and(|o| o.status.success());
+    assert_eq!(python_or_skip(&["audiocraft-no-such-python"], runs, "issue857"), None);
 }
 
 /// Item 179: the AppImage tools are the files tools/appimage/SOURCE.md and SHA256SUMS name,
@@ -1252,8 +1266,7 @@ fn item220_one_bad_shortcut_keeps_the_others() {
 #[test]
 fn item138_file_markers_are_in_undo() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 1.0);
     h.app.mode = crate::app::Mode::Waveform;
     h.app.current = Some(id);
     let f = h.app.file_mut(id).unwrap();
@@ -3442,15 +3455,7 @@ fn item143_clips_of_no_length_are_left_out_on_load() {
 #[test]
 fn item224_placeholders_only_for_used_media_and_tiny() {
     let d = temp("item224");
-    let wav = d.join("used.wav");
-    let data = crate::dsp::gen_tone(8000, 1, 0.5, 440.0, crate::dsp::Wave::Sine, -12.0);
-    crate::audio::save_wav(&wav, &data, 16, false).unwrap();
-    let mut h = crate::tests_app::Harness::new(false, true);
-    let id = h.app.add_file("used.wav".into(), Some(wav.clone()), data, 16, false, "test");
-    h.app.insert_into_multitrack(id);
-    let sess = d.join("s.acsession");
-    h.app.session.as_mut().unwrap().path = Some(sess.clone());
-    h.app.save_session(false);
+    let (wav, sess) = crate::tests_rules::saved_one_clip_session(&d, "used.wav");
     // a second listed file that no clip uses, and both missing
     let unused = d.join("unused.wav");
     let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&sess).unwrap()).unwrap();
@@ -3755,8 +3760,7 @@ fn issue231_open_append_reads_on_a_worker() {
 fn issue133_editors_look_for_their_instance_only_after_a_change() {
     use crate::rack::RackTarget;
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 0.1);
     let a = plug_slot("vst:Q");
     let ua = a.uid;
     h.app.file_mut(id).unwrap().rack = vec![a];
@@ -4588,11 +4592,8 @@ fn issue738_trim_drags_keep_edits_made_during_them() {
     assert_eq!(clip(&h, a).start, start, "the Undo took the trim back and the drag stopped");
 }
 
-/// ISSUES #731: an Escape meant for a window over Preferences (the converter, which Preferences
-/// > Video opens) leaves Preferences open with its changes.
-#[test]
-fn issue731_an_escape_for_another_window_keeps_preferences() {
-    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+/// Preferences open on General with an edit not applied yet (the zoom at 3).
+fn prefs_with_an_edit() -> crate::tests_app::Harness {
     let mut h = crate::tests_app::Harness::new(false, false);
     h.app.open_prefs("General");
     h.frames(3);
@@ -4600,6 +4601,15 @@ fn issue731_an_escape_for_another_window_keeps_preferences() {
         e.0.zoom_factor = 3.0;
     }
     h.frames(2);
+    h
+}
+
+/// ISSUES #731: an Escape meant for a window over Preferences (the converter, which Preferences
+/// > Video opens) leaves Preferences open with its changes.
+#[test]
+fn issue731_an_escape_for_another_window_keeps_preferences() {
+    let esc = || crate::tests_app::key_down(egui::Key::Escape);
+    let mut h = prefs_with_an_edit();
     h.app.open_converter(Vec::new());
     h.frames(3);
     // the keys are no Preferences field's (the converter took them, or no field has them)
@@ -4673,7 +4683,7 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
     h.frames(2);
     // Cancel (Escape, Preferences on top): Preferences' own edit goes, the width stays
     h.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
-    let esc = crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = crate::tests_app::key_down(egui::Key::Escape);
     h.frames_with(1, vec![esc]);
     h.frames(2);
     assert!(h.app.prefs_edit.is_none(), "Escape cancelled Preferences");
@@ -4687,14 +4697,8 @@ fn issue744_a_header_drag_with_preferences_open_saves_the_confirmed_settings() {
 /// Preferences stays open with its edit.
 #[test]
 fn issue742_an_escape_with_focus_left_in_preferences_keeps_it() {
-    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
-    let mut h = crate::tests_app::Harness::new(false, false);
-    h.app.open_prefs("General");
-    h.frames(3);
-    if let Some(e) = h.app.prefs_edit.as_mut() {
-        e.0.zoom_factor = 3.0;
-    }
-    h.frames(2);
+    let esc = || crate::tests_app::key_down(egui::Key::Escape);
+    let mut h = prefs_with_an_edit();
     let sr = h.app.extra.prefs_search_rect.expect("the search field is drawn");
     h.click(sr.center());
     let id = h.ctx.memory(|m| m.focused()).expect("the search field has the focus");
@@ -4924,7 +4928,7 @@ fn issue681_an_interrupted_read_is_retried() {
 fn issue698_f4v_is_read_not_converted() {
     let d = temp("issue698");
     let p = d.join("clip.f4v");
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &p).unwrap();
+    std::fs::copy(crate::tests::video_fixture("h264-aac.mp4"), &p).unwrap();
     assert_eq!(crate::converter::unreadable_quick(&p), None);
     assert_eq!(crate::converter::needs_converting(&p), None);
     assert!(crate::video::is_video_path(&p));
@@ -5041,12 +5045,7 @@ fn issue730_the_drag_moves_the_open_window() {
     want.sort();
     // the drag: the first row's body, below the fourth row
     let (from, to) = (rows[0].center(), Pos2::new(rows[0].center().x, rows[3].bottom() - 2.0));
-    let btn = |p, down| crate::tests_app::primary(p, down);
-    h.frames_with(1, vec![egui::Event::PointerMoved(from), btn(from, true)]);
-    for k in 1..=6 {
-        h.frames_with(1, vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 6.0))]);
-    }
-    h.frames_with(2, vec![btn(to, false)]);
+    h.drag_in_steps(from, to, 6);
     let now = slot_names(&h);
     assert_eq!(now[3], names[0], "the effect moved to the last slot: {now:?}");
     assert_eq!(h.app.rack_window, Some((t, 3)), "the window went with its effect");
@@ -5440,9 +5439,9 @@ fn issue519_ripple_delete_of_overlapping_clips_closes_their_union() {
     assert_eq!((c.id, c.start), (3, 0.0), "the next clip starts where the union started");
 }
 
-/// ISSUES.md #521: Close Unused Media keeps a file an undo step's clips still play.
-#[test]
-fn issue521_close_unused_keeps_files_undo_needs() {
+/// A 1 s tone "drums.wav" whose only clip was added to a session, then deleted: only the undo
+/// history plays it. The harness and the file's id.
+fn clip_only_in_undo() -> (crate::tests_app::Harness, u64) {
     let mut h = crate::tests_app::Harness::new(false, true);
     let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
     let id = h.app.add_file("drums.wav".into(), None, d, 16, false, "test");
@@ -5454,6 +5453,13 @@ fn issue521_close_unused_keeps_files_undo_needs() {
     h.app.session_push("Add Clip");
     h.app.session.as_mut().unwrap().tracks[0].clips.clear();
     h.app.session_push("Delete Clip");
+    (h, id)
+}
+
+/// ISSUES.md #521: Close Unused Media keeps a file an undo step's clips still play.
+#[test]
+fn issue521_close_unused_keeps_files_undo_needs() {
+    let (mut h, id) = clip_only_in_undo();
     h.app.finish_close_after(crate::filecmds::CloseAfter::Unused);
     assert!(h.app.file(id).is_some(), "an undo step still plays it: it stays open");
     h.app.undo();
@@ -5528,8 +5534,7 @@ fn issue425_deleting_a_picked_bus_clears_routing() {
 #[test]
 fn issue429_waveform_marker_changes_undo() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 1.0);
     h.app.current = Some(id);
     h.app.switch_mode(crate::app::Mode::Waveform);
     h.frames(2);
@@ -5567,8 +5572,7 @@ fn issue447_device_saves_leave_unconfirmed_changes_out() {
 /// A Harness with a Waveform file of 2 s selected from 0.5 to 1.0 s, and a picked effect in its
 /// rack; returns the file id.
 fn b4_file_with_rack(h: &mut crate::tests_app::Harness) -> u64 {
-    let d = crate::dsp::gen_tone(8000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(8000, 1, 2.0);
     h.app.current = Some(id);
     h.app.switch_mode(crate::app::Mode::Waveform);
     h.app.file_mut(id).unwrap().rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 3.0 })];
@@ -5707,13 +5711,18 @@ fn take_answers(chain: &mut crate::dsp::Chain, uid: u64, limit: Duration) -> usi
 /// One pass of the loop `ls`..`le` of `mix` through `cache`, in 512-frame blocks as the engine
 /// plays it: its left channel.
 pub(crate) fn loop_pass(mix: &crate::session::Mix, cache: &mut crate::session::ChainCache, rate: u32, ls: f64, le: f64) -> Vec<f32> {
+    render_left(mix, cache, rate, ls, ((le - ls) * rate as f64) as usize)
+}
+
+/// `frames` of `mix` from `start` s through `cache`, in 512-frame blocks as the engine plays
+/// them: the left channel.
+pub(crate) fn render_left(mix: &crate::session::Mix, cache: &mut crate::session::ChainCache, rate: u32, start: f64, frames: usize) -> Vec<f32> {
     let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
-    let len = ((le - ls) * rate as f64) as usize;
     let mut heard = vec![];
     let mut done = 0;
-    while done < len {
-        let n = 512.min(len - done);
-        crate::session::render_mix(mix, cache, rate as f32, ls + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
+    while done < frames {
+        let n = 512.min(frames - done);
+        crate::session::render_mix(mix, cache, rate as f32, start + done as f64 / rate as f64, n, &mut out, &mut tmp, &mut peaks);
         heard.extend_from_slice(&out[0][..n]);
         done += n;
     }
@@ -5897,18 +5906,25 @@ fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
     assert_eq!(take(&mut chain, 1, 1).0, 1, "the second loss's request is answered and taken");
 }
 
+/// A window importing the test video, copied to a fresh folder `tag` as "clip.mp4": the
+/// harness, its context, the folder and the video's path.
+fn importing_clip(tag: &str) -> (crate::tests_app::Harness, egui::Context, PathBuf, PathBuf) {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let dir = temp(tag);
+    let path = dir.join("clip.mp4");
+    std::fs::copy(crate::tests::video_fixture("h264-aac.mp4"), &path).unwrap();
+    h.app.start_video_import(path.clone(), "clip.mp4");
+    (h, ctx, dir, path)
+}
+
 /// ISSUES #695: Convert Preview to Rec.709 pressed once the clip's size is known but before its
 /// sound has arrived: the sound still arrives (in the Files panel, as "Video"), and the preview's
 /// pictures come converted. Pressed again with the sound open: no second copy of the sound.
 #[test]
 fn issue695_converting_the_preview_early_keeps_the_sound() {
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let mut h = crate::tests_app::Harness::new(false, false);
-    let ctx = h.ctx.clone();
-    let dir = temp("issue695");
-    let path = dir.join("clip.mp4");
-    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
-    h.app.start_video_import(path.clone(), "clip.mp4");
+    let (mut h, ctx, dir, path) = importing_clip("issue695");
     // its size has arrived (the colour dialog opens then), its sound not yet
     h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 })));
     assert!(h.app.file_at(&path).is_none(), "(no sound yet)");
@@ -5932,12 +5948,7 @@ fn issue695_converting_the_preview_early_keeps_the_sound() {
 #[test]
 fn issue782_converting_after_save_as_adds_no_second_sound() {
     use crate::video::VideoState;
-    let mut h = crate::tests_app::Harness::new(false, false);
-    let ctx = h.ctx.clone();
-    let dir = temp("issue782");
-    let path = dir.join("clip.mp4");
-    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
-    h.app.start_video_import(path.clone(), "clip.mp4");
+    let (mut h, ctx, dir, path) = importing_clip("issue782");
     let done = |h: &crate::tests_app::Harness| matches!(&h.app.video, VideoState::Ready(m) if m.complete);
     crate::tests_app::wait_for(&mut h, &done);
     let id = h.app.file_at(&path).expect("(the sound arrived)");
@@ -6077,10 +6088,9 @@ fn issue800_live_effects_with_moving_lanes_allocate_nothing() {
     assert!(offenders.is_empty(), "allocations on the audio thread: {offenders:?}");
 }
 
-/// ISSUES #803: a setting dragged in a file's Rack Effect window is one undo step: Undo brings the
-/// old value back and Redo the new one, and the file stays saved (the rack is not in the file).
-#[test]
-fn issue803_undo_takes_back_a_rack_effect_window_edit() {
+/// The demonstration file, marked saved with Amplify 0 dB in its rack, and that effect's Rack
+/// Effect window open: the window, the file's id and the rack.
+fn amplify_rack_window() -> (crate::stress::Window, u64, crate::rack::RackTarget) {
     use crate::dsp::{Effect, EffectSlot};
     let mut w = crate::stress::Window::new(48_000);
     let id = w.app.current.expect("the demonstration file");
@@ -6091,12 +6101,26 @@ fn issue803_undo_takes_back_a_rack_effect_window_edit() {
         let f = w.app.file_mut(id).unwrap();
         f.saved_pos = Some(f.hist_pos);
     }
-    let gain = |w: &crate::stress::Window| match w.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
-        Some(Effect::Amplify { gain_db }) => gain_db,
-        other => panic!("{other:?}"),
-    };
     w.app.rack_window = Some((t, 0));
     w.frames(2);
+    (w, id, t)
+}
+
+/// The gain of the Amplify first in rack `t`.
+fn rack_gain(w: &crate::stress::Window, t: crate::rack::RackTarget) -> f32 {
+    match w.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
+        Some(crate::dsp::Effect::Amplify { gain_db }) => gain_db,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// ISSUES #803: a setting dragged in a file's Rack Effect window is one undo step: Undo brings the
+/// old value back and Redo the new one, and the file stays saved (the rack is not in the file).
+#[test]
+fn issue803_undo_takes_back_a_rack_effect_window_edit() {
+    use crate::dsp::Effect;
+    let (mut w, id, t) = amplify_rack_window();
+    let gain = |w: &crate::stress::Window| rack_gain(w, t);
     // the window's own write of an edit (`rack_windows`: `rack_set(t, slots, None)`, no history
     // step); a mouse drag on the slider landed elsewhere on CI's machines
     let mut slots = w.app.rack_get(t).expect("the rack").1;
@@ -6232,8 +6256,7 @@ fn issue559_closing_an_unchanged_track_eq_makes_no_step() {
 #[test]
 fn issue550_select_inverse_from_the_menu_inverts() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(48_000, 1, 2.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(48_000, 1, 2.0);
     h.app.current = Some(id);
     h.app.switch_mode(crate::app::Mode::Waveform);
     let sel = crate::spectral::SpecShape::Rect { t0: 0.5, t1: 1.0, f0: 1000.0, f1: 2000.0 };
@@ -6402,8 +6425,7 @@ fn issue452_saving_while_maximised_saves_the_whole_layout() {
 #[test]
 fn issue448_match_loudness_measures_each_version_once() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(48_000, 2, 1.0);
     h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
     h.frames(3);
     let first = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
@@ -6448,7 +6470,7 @@ fn issue451_esc_in_the_search_clears_it_first() {
         *q = "dither".into();
     }
     h.frames(2);
-    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = || crate::tests_app::key_down(egui::Key::Escape);
     h.frames_with(1, vec![esc()]);
     let q = h.app.prefs_edit.as_ref().map(|e| e.2.clone());
     assert_eq!(q.as_deref(), Some(""), "the window stays and the search is cleared");
@@ -7008,17 +7030,7 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
 /// Undo never brings back a clip whose file is gone.
 #[test]
 fn issue601_close_keeps_a_file_undo_needs() {
-    let mut h = crate::tests_app::Harness::new(false, true);
-    let d = crate::dsp::gen_tone(48_000, 1, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("drums.wav".into(), None, d, 16, false, "test");
-    let mut s = crate::session::Session::new("S", 48000, 1);
-    let mut c = b3_clip(1, 0.0, 1.0);
-    c.file_id = id;
-    s.tracks[0].clips.push(c);
-    h.app.session = Some(s);
-    h.app.session_push("Add Clip");
-    h.app.session.as_mut().unwrap().tracks[0].clips.clear();
-    h.app.session_push("Delete Clip");
+    let (mut h, id) = clip_only_in_undo();
     h.app.close_file(id);
     assert!(h.app.file(id).is_some(), "an undo step still plays it: it stays open");
     h.app.undo();
@@ -7176,7 +7188,7 @@ fn issue417_first_blocks_allocate_nothing() {
 #[test]
 fn issue482_fader_automation_lands_where_it_was_drawn() {
     use crate::dsp::EffectSlot;
-    use crate::session::{ChainCache, render_mix};
+    use crate::session::ChainCache;
     let rate = 48000u32;
     // a 440 Hz sine (in tune: the pitch correction leaves it, a pure delay)
     let mut d = crate::audio::AudioData::new(rate, 1, rate as usize);
@@ -7197,16 +7209,9 @@ fn issue482_fader_automation_lands_where_it_was_drawn() {
     let mut cache = ChainCache::live_synced(&mix, rate as f32);
     let lead = cache.max_lead(&mix);
     assert!(lead >= 512, "the rack has latency ({lead})");
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, 0.0, &mut tmp, &mut peaks);
-    let mut heard = vec![];
-    let block = 512usize;
-    let mut done = 0usize;
-    while done < 30_000 {
-        render_mix(&mix, &mut cache, rate as f32, done as f64 / rate as f64, block, &mut out, &mut tmp, &mut peaks);
-        heard.extend_from_slice(&out[0][..block]);
-        done += block;
-    }
+    let heard = render_left(&mix, &mut cache, rate, 0.0, 59 * 512);
     let peak = |a: usize, b: usize| heard[a..b].iter().fold(0.0f32, |m, v| m.max(v.abs()));
     let step = rate as usize / 2;
     assert!(peak(step - 400, step - 50) > 0.2, "still loud just before 0.5 s ({})", peak(step - 400, step - 50));
@@ -7218,7 +7223,7 @@ fn issue482_fader_automation_lands_where_it_was_drawn() {
 #[test]
 fn issue484_the_click_comes_on_the_beat_through_a_latent_master() {
     use crate::dsp::{Effect, EffectSlot};
-    use crate::session::{ChainCache, Click, render_mix};
+    use crate::session::{ChainCache, Click};
     let rate = 48000u32;
     let mut s = crate::session::Session::new("t", rate, 1);
     let slot = EffectSlot::new(Effect::Amplify { gain_db: 0.0 });
@@ -7230,17 +7235,9 @@ fn issue484_the_click_comes_on_the_beat_through_a_latent_master() {
     cache.master.1 = crate::dsp::delaying_chain(slot, lat, rate as f32);
     cache.sync(&mix, rate as f32);
     assert_eq!(cache.master.1.latency(), lat, "the stand-in stays");
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, 0.5, &mut tmp, &mut peaks);
-    let mut heard = vec![];
-    let block = 512usize;
-    let start = 0.5f64;
-    let mut done = 0usize;
-    while done < 36_000 {
-        render_mix(&mix, &mut cache, rate as f32, start + done as f64 / rate as f64, block, &mut out, &mut tmp, &mut peaks);
-        heard.extend_from_slice(&out[0][..block]);
-        done += block;
-    }
+    let heard = render_left(&mix, &mut cache, rate, 0.5, 71 * 512);
     // the beat at 1.0 s is 24,000 frames after 0.5 s
     let first = heard.iter().position(|v| v.abs() > 1e-4).expect("a click");
     assert!((23_995..=24_010).contains(&first), "the click starts at frame {first}, the beat is at 24000");
@@ -7600,7 +7597,6 @@ fn issue400_imported_settings_keep_this_computers_decoder_and_mcp() {
 #[test]
 fn issue512_device_paths_to_a_server_are_network_paths() {
     use crate::library::network_host;
-    use std::path::Path;
     assert_eq!(network_host(Path::new(r"\\.\UNC\Server\share\x.wav")).as_deref(), Some("server"));
     assert_eq!(network_host(Path::new(r"\\?\GLOBALROOT\Device\Mup\Server\share\x.wav")).as_deref(), Some("server"));
     assert!(network_host(Path::new(r"\\?\GLOBALROOT\Device\Somewhere\x.wav")).is_some(), "any GLOBALROOT path counts");
@@ -7783,7 +7779,7 @@ fn issue616_esc_in_another_field_keeps_preferences_open() {
     h.click(r.center());
     h.frames(2);
     assert!(h.ctx.memory(|m| m.focused()).is_some(), "a field has the keys");
-    let esc = || crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = || crate::tests_app::key_down(egui::Key::Escape);
     h.frames_with(1, vec![esc()]);
     h.frames(1);
     let rate = h.app.prefs_edit.as_ref().map(|e| e.0.mcp_rate_per_min);
@@ -8226,7 +8222,7 @@ fn issue341_a_flush_keeps_playback_in_step_and_sets_the_start_with_the_chains() 
 #[test]
 fn issue485_a_latent_clip_effect_is_compensated_to_the_end() {
     use crate::dsp::{Effect, EffectSlot};
-    use crate::session::{ChainCache, render_mix};
+    use crate::session::ChainCache;
     use std::sync::Arc;
     let rate = 48000u32;
     let data = Arc::new(AudioData { rate, ch: vec![vec![0.5; 48000]] });
@@ -8242,16 +8238,9 @@ fn issue485_a_latent_clip_effect_is_compensated_to_the_end() {
     cache.clips.insert(id, (vec![slot.clone()], crate::dsp::delaying_chain(slot, lat, rate as f32)));
     cache.sync(&mix, rate as f32);
     assert_eq!(cache.clips.get(&id).map(|c| c.1.latency()), Some(lat), "the stand-in stays");
-    let (mut out, mut tmp, mut peaks) = (vec![], vec![], vec![]);
+    let (mut tmp, mut peaks) = (vec![], vec![]);
     cache.preroll(&mix, rate as f32, 0.0, &mut tmp, &mut peaks);
-    let mut heard = vec![];
-    let block = 512usize;
-    let mut done = 0usize;
-    while done < 96_000 {
-        render_mix(&mix, &mut cache, rate as f32, done as f64 / rate as f64, block, &mut out, &mut tmp, &mut peaks);
-        heard.extend_from_slice(&out[0][..block]);
-        done += block;
-    }
+    let heard = render_left(&mix, &mut cache, rate, 0.0, 188 * 512);
     let first = heard.iter().position(|v| v.abs() > 1e-4).expect("the clip sounds");
     let last = heard.iter().rposition(|v| v.abs() > 1e-4).expect("the clip sounds");
     assert!((23_998..=24_002).contains(&first), "the clip starts at 0.5 s (frame {first}), not {lat} frames late");
@@ -8893,8 +8882,7 @@ fn issue396_assistant_clip_edits_keep_the_limits_and_groups() {
 fn issue391_an_edit_at_a_full_history_is_listed() {
     // a short file: a full history of the demo's audio copied it whole for every step
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(8000, 1, 0.1, 440.0, crate::dsp::Wave::Sine, -12.0);
-    h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    h.tone_file(8000, 1, 0.1);
     h.frames(2);
     h.app.note_changes("you");
     // a full history: the oldest step goes as the new one comes, so the step and count stay
@@ -9026,8 +9014,7 @@ fn issue619_damaged_workspace_weights_are_repaired() {
 #[test]
 fn issue620_match_loudness_follows_the_version() {
     let mut h = crate::tests_app::Harness::new(false, false);
-    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 440.0, crate::dsp::Wave::Sine, -12.0);
-    let id = h.app.add_file("t.wav".into(), None, d, 16, false, "test");
+    let id = h.tone_file(48_000, 2, 1.0);
     h.app.ws.layout.show(crate::workspace::PanelId::MatchLoudness);
     h.frames(3);
     let (key, _) = h.app.extra.loudness_cache.get(&id).copied().expect("measured");
@@ -9263,13 +9250,8 @@ fn issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value() {
     };
     h.frames(2);
     let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 0).map(|s| s.2).expect("the first keyframe is drawn");
-    let btn = |p, down| crate::tests_app::primary(p, down);
     let to = Pos2::new(spot.x + 20.0, spot.y - 600.0);
-    h.frames_with(1, vec![egui::Event::PointerMoved(spot), btn(spot, true)]);
-    for k in 1..=6 {
-        h.frames_with(1, vec![egui::Event::PointerMoved(spot + (to - spot) * (k as f32 / 6.0))]);
-    }
-    h.frames_with(2, vec![btn(to, false)]);
+    h.drag_in_steps(spot, to, 6);
     let s = h.app.session.as_ref().unwrap();
     let c = &s.tracks[0].clips[0];
     assert!(c.env[0].0 > 1.0, "the keyframe was dragged: {:?}", c.env);
@@ -9290,11 +9272,7 @@ fn issue432_544_a_keyframe_drag_sorts_with_handles_and_fits_the_value() {
     h.frames(2);
     let spot = h.app.multi_drag.key_spots.iter().find(|(t, i, _)| *t == EnvTarget::ClipVol(id) && *i == 1).map(|s| s.2).expect("the second keyframe is drawn");
     let to = Pos2::new(spot.x, spot.y - 600.0);
-    h.frames_with(1, vec![egui::Event::PointerMoved(spot), btn(spot, true)]);
-    for k in 1..=6 {
-        h.frames_with(1, vec![egui::Event::PointerMoved(spot + (to - spot) * (k as f32 / 6.0))]);
-    }
-    h.frames_with(2, vec![btn(to, false)]);
+    h.drag_in_steps(spot, to, 6);
     let c = &h.app.session.as_ref().unwrap().tracks[0].clips[0];
     assert!(c.env[1].1 > 0.0, "both moved up: {:?}", c.env);
     assert!(c.env.iter().all(|k| k.1 <= 6.1), "the values stay in the lane's range: {:?}", c.env);
@@ -9473,7 +9451,7 @@ fn issue356_rack_and_diagnostics_commands_are_on_a_menu() {
         assert!(crate::tests_app::find_named(&mut h, item).is_some(), "{item} on the rack's menu");
     }
     // and the Diagnostics panel's menu, from its tab (ISSUES #737)
-    let esc = crate::tests_app::logical_key(egui::Key::Escape, egui::Modifiers::NONE, true);
+    let esc = crate::tests_app::key_down(egui::Key::Escape);
     h.frames_with(2, vec![esc]);
     h.app.show_panel(crate::workspace::PanelId::Diagnostics);
     h.frames(3);
@@ -10453,22 +10431,9 @@ fn issue807_late_blocks_are_said_in_the_console() {
 /// step, so Undo once takes back only the audio edit; the file stays saved through the rack step.
 #[test]
 fn issue811_a_rack_edit_is_its_own_step_before_an_audio_edit() {
-    use crate::dsp::{Effect, EffectSlot};
-    let mut w = crate::stress::Window::new(48_000);
-    let id = w.app.current.expect("the demonstration file");
-    let t = crate::rack::RackTarget::File(id);
-    w.app.rack_set(t, vec![EffectSlot::new(Effect::Amplify { gain_db: 0.0 })], None);
-    w.frames(2);
-    {
-        let f = w.app.file_mut(id).unwrap();
-        f.saved_pos = Some(f.hist_pos);
-    }
-    let gain = |w: &crate::stress::Window| match w.app.rack_get(t).map(|r| r.1[0].effect.clone()) {
-        Some(Effect::Amplify { gain_db }) => gain_db,
-        other => panic!("{other:?}"),
-    };
-    w.app.rack_window = Some((t, 0));
-    w.frames(2);
+    use crate::dsp::Effect;
+    let (mut w, id, t) = amplify_rack_window();
+    let gain = |w: &crate::stress::Window| rack_gain(w, t);
     // the window's own write of an edit, with a text field holding the keyboard focus
     let field = w.controls().into_iter().find(|c| c.1 == egui::accesskit::Role::TextInput).expect("(a text field)");
     w.click(field.2.center());
@@ -10597,13 +10562,8 @@ fn issue809_phase_correction_keeps_what_it_learned_through_a_rebuild() {
     let uid = slot.uid;
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     chain.prepare(2);
-    let mut seed = 99u32;
-    let mut noise: Vec<f32> = (0..48_000)
-        .map(|_| {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
-        })
-        .collect();
+    let mut rnd = crate::tests::lcg(99);
+    let mut noise: Vec<f32> = (0..48_000).map(|_| rnd()).collect();
     noise.iter_mut().for_each(|v| *v *= 0.5);
     let lag = 20;
     let mut at = lag;
@@ -10742,12 +10702,7 @@ fn issue818_no_stamp_is_read_when_overviews_are_not_saved() {
 #[test]
 fn issue819_converting_a_reimported_video_early_keeps_its_sound() {
     use crate::video::{VideoInfo, VideoMedia, VideoState};
-    let mut h = crate::tests_app::Harness::new(false, false);
-    let ctx = h.ctx.clone();
-    let dir = temp("issue819");
-    let path = dir.join("clip.mp4");
-    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4"), &path).unwrap();
-    h.app.start_video_import(path.clone(), "clip.mp4");
+    let (mut h, ctx, dir, path) = importing_clip("issue819");
     let done = |h: &crate::tests_app::Harness| matches!(&h.app.video, VideoState::Ready(m) if m.complete);
     crate::tests_app::wait_for(&mut h, &done);
     let first = h.app.file_at(&path).expect("(the first sound arrived)");
@@ -10769,7 +10724,7 @@ fn issue819_converting_the_preview_asks_the_paused_frame_again() {
     use crate::video::{FrameSeeker, VideoInfo, VideoMedia, VideoState};
     let mut h = crate::tests_app::Harness::new(false, false);
     let ctx = h.ctx.clone();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/video/h264-aac.mp4");
+    let path = crate::tests::video_fixture("h264-aac.mp4");
     let info = VideoInfo { duration: 1.0, width: 64, height: 36, fps: 25.0 };
     h.app.extra.seeker = Some(FrameSeeker::new(None));
     h.app.video = VideoState::Ready(Box::new(VideoMedia::new(path.clone(), info.clone())));
@@ -10984,7 +10939,6 @@ fn issue824_a_dropped_pools_workers_count_no_more() {
     assert_eq!(crate::alloc_count::audio_workers(), before, "the ending workers' frees are not counted");
 }
 
-/// ISSUES #829: Apply Effects Rack is one Undo step: after it (and the frames that follow) one
 /// A window with a file in the Waveform Editor whose rack holds Amplify -6 dB, set to apply to
 /// the whole file: the harness, its context and the file's id.
 fn amplify_rack_file() -> (crate::tests_app::Harness, egui::Context, u64) {
@@ -10999,6 +10953,7 @@ fn amplify_rack_file() -> (crate::tests_app::Harness, egui::Context, u64) {
     (h, ctx, id)
 }
 
+/// ISSUES #829: Apply Effects Rack is one Undo step: after it (and the frames that follow) one
 /// Undo gives the original audio with the effect back in the rack, not the processed audio with
 /// the effect on it again.
 #[test]
@@ -11398,7 +11353,6 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
 /// (never freed under the worker) instead of waiting for ever.
 #[test]
 fn issue832_a_cache_dropped_under_a_late_worker_leaves_its_lists() {
-    use SeqCst;
     let (mix, rate) = pool_session(16);
     // the held worker finishes into the lists left for it and reads the mix till then, after the
     // test has ended: on the heap and never freed (a mix on the test's stack crashed a later test)
@@ -11467,7 +11421,6 @@ fn issue833_the_engine_counts_a_failed_track_once() {
 /// goes with the failure (a worker failing outside a track's guard stayed marked as it ended).
 #[test]
 fn issue833_a_worker_that_fails_prints_nothing_and_is_unmarked() {
-    use SeqCst;
     crate::session::quiet_worker_panics();
     let before = crate::session::QUIET_PANICS.load(SeqCst);
     let after = std::thread::spawn(|| {
@@ -11550,6 +11503,13 @@ fn issue835_apply_effects_rack_waits_for_the_file_to_load() {
     assert!(f.rack.is_empty(), "(the effect left the rack)");
 }
 
+/// Select all in the focused field and type `text`, a frame each, then one more frame.
+fn retype(h: &mut crate::tests_app::Harness, text: &str) {
+    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
+    h.frames_with(1, vec![egui::Event::Text(text.into())]);
+    h.frames(1);
+}
+
 /// A file with Amplify (0 dB) in its rack and the effect's Rack Effect window open, and the
 /// centres of the window's gain field, Mix (Dry/Wet) field and Mix slider (ISSUES #836).
 fn amplify_window() -> (crate::tests_app::Harness, u64, [egui::Pos2; 3]) {
@@ -11599,14 +11559,12 @@ fn issue836_a_click_in_the_typed_field_keeps_one_step() {
     h.frames(1);
     assert!(h.ctx.text_edit_focused(), "(the field has the focus)");
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
-    h.frames_with(1, vec![egui::Event::Text("1".into())]);
-    h.frames(1);
+    retype(&mut h, "1");
     h.click(gain);
     h.frames(1);
     h.frames_with(1, vec![egui::Event::Text("2".into())]);
     h.frames(1);
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
+    h.frames_with(1, vec![crate::tests_app::key_down(egui::Key::Enter)]);
     h.frames(2);
     assert_eq!(h.app.file(id).unwrap().history.len(), steps + 1, "one step for the number");
     let ctx = h.ctx.clone();
@@ -11627,16 +11585,14 @@ fn issue836_tab_and_a_key_in_one_frame_make_one_step_a_field() {
     h.click(mix);
     h.frames(1);
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
-    h.frames_with(1, vec![egui::Event::Text("0".into())]);
-    h.frames(1);
+    retype(&mut h, "0");
     h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::SHIFT, true)]);
     h.frames(1);
     h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::SHIFT, true), egui::Event::Text("1".into())]);
     h.frames(1);
     h.frames_with(1, vec![egui::Event::Text("2".into())]);
     h.frames(1);
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
+    h.frames_with(1, vec![crate::tests_app::key_down(egui::Key::Enter)]);
     h.frames(2);
     assert_eq!(read(&h), (12.0, 0.0), "(both numbers typed)");
     assert_eq!(h.app.file(id).unwrap().history.len(), steps + 2, "one step for each field's number");
@@ -11657,9 +11613,7 @@ fn issue836_a_drag_right_after_typing_is_its_own_step() {
     h.click(gain);
     h.frames(1);
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
-    h.frames_with(1, vec![egui::Event::Text("5".into())]);
-    h.frames(1);
+    retype(&mut h, "5");
     h.drag_mods(slider, slider - egui::vec2(40.0, 0.0), egui::Modifiers::NONE);
     h.frames(2);
     let dragged = amplify_values(&h, id);
@@ -11728,7 +11682,6 @@ fn issue839_the_deadline_is_the_time_the_device_has() {
 /// the engine's lock, and gives the pool the device's lead from the callback's info.
 #[test]
 fn issue839_the_callback_counts_from_its_start_with_the_device_lead() {
-    use std::sync::atomic::{AtomicBool, AtomicU64};
     let (mix, rate) = pool_session(4);
     let (s, _weak) = playing_shared(mix, rate);
     let shared = std::sync::Arc::new(std::sync::Mutex::new(s));
@@ -11764,7 +11717,6 @@ fn issue839_the_callback_counts_from_its_start_with_the_device_lead() {
 /// callback's cut silenced every chunk: Play never started).
 #[test]
 fn issue840_tiny_callbacks_still_preroll() {
-    use SeqCst;
     let (mix, rate) = latent_pool_session(16);
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
     let mut s = crate::engine::Shared::new();
@@ -11791,7 +11743,6 @@ fn issue840_tiny_callbacks_still_preroll() {
 /// starts (each fed once meanwhile; re-fed, a slow machine never started).
 #[test]
 fn issue840_two_late_chunks_end_the_preroll() {
-    use SeqCst;
     let (mix, rate) = latent_pool_session(16);
     let lead = crate::session::ChainCache::live_synced(&mix, rate as f32).max_lead(&mix);
     assert!(lead > 512, "(a pre-roll of more than two chunks: {lead})");
@@ -11839,7 +11790,6 @@ fn issue841_the_held_mix_is_the_one_the_late_workers_read() {
 /// there before (only the workers' are kept quiet).
 #[test]
 fn issue843_other_threads_panics_reach_the_hook_before() {
-    use SeqCst;
     crate::session::quiet_worker_panics();
     let before = crate::session::PASSED_ON.load(SeqCst);
     std::thread::spawn(|| {
@@ -11934,9 +11884,7 @@ fn issue842_graph_drags_after_typing_are_steps_of_their_own() {
     h.click(mix);
     h.frames(1);
     let steps = h.app.file(id).unwrap().history.len();
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::A, egui::Modifiers::COMMAND, true)]);
-    h.frames_with(1, vec![egui::Event::Text("0".into())]);
-    h.frames(1);
+    retype(&mut h, "0");
     let typed = peq_state(&h, id);
     assert_eq!(typed.1, 0.0, "(the Mix typed)");
     // band 4's handle: its number is drawn 12 points above it, in the graph
@@ -11983,13 +11931,13 @@ fn issue842_tab_with_a_key_in_the_band_table_makes_a_step_a_field() {
         h.frames(1);
     }
     let one = peq_state(&h, id);
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Tab, egui::Modifiers::NONE, true), egui::Event::Text("2".into())]);
+    h.frames_with(1, vec![crate::tests_app::key_down(egui::Key::Tab), egui::Event::Text("2".into())]);
     h.frames(1);
     for c in ["0", "0"] {
         h.frames_with(1, vec![egui::Event::Text(c.into())]);
         h.frames(1);
     }
-    h.frames_with(1, vec![crate::tests_app::logical_key(egui::Key::Enter, egui::Modifiers::NONE, true)]);
+    h.frames_with(1, vec![crate::tests_app::key_down(egui::Key::Enter)]);
     h.frames(2);
     let both = peq_state(&h, id);
     let freqs = |s: &(Vec<crate::dsp::EqBand>, f32)| s.0.iter().map(|b| b.freq).collect::<Vec<_>>();
@@ -12029,7 +11977,6 @@ fn issue845_a_source_change_during_a_stall_keeps_the_mix_the_workers_read() {
 /// callback) and sent once there is room.
 #[test]
 fn issue848_a_full_drop_queue_keeps_the_mix_for_later() {
-    use SeqCst;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -12071,7 +12018,6 @@ fn issue851_a_mix_held_after_playback_ends_goes_once_the_workers_finish() {
 /// next late block's mix, which stays alive while its workers read it.
 #[test]
 fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
-    use SeqCst;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -12111,7 +12057,6 @@ fn issue853_a_full_drop_queue_grows_nothing_on_the_audio_thread() {
 /// track, 8 ms each (about 128 ms), rests at least twice in the claim loop.
 #[test]
 fn issue844_a_worker_rests_inside_a_long_block() {
-    use SeqCst;
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -12141,18 +12086,65 @@ fn issue844_a_worker_rests_inside_a_long_block() {
     assert!(slept >= 100 * rested as u64, "{rested} rests slept {slept} µs in all");
 }
 
-/// ISSUES #844, #850: a park between blocks counts as a rest only when it really slept (a park
-/// may return at once).
+/// ISSUES #844, #850, #857: a worker's park between blocks (`Rest::park`, what its loop calls)
+/// counts as a rest only when it really slept (a park may return at once).
 #[test]
 fn issue850_only_a_park_that_slept_counts_as_a_rest() {
     use crate::session::Rest;
-    let t0 = Instant::now();
-    let later = t0 + Rest::EVERY;
-    let mut r = Rest::new(t0);
-    r.parked(Duration::from_micros(10), later);
-    assert!(r.due(later), "a park that returned at once is no rest");
-    r.parked(Duration::from_micros(200), later);
-    assert!(!r.due(later), "a park that slept is");
+    let long_ago = Instant::now().checked_sub(2 * Rest::EVERY).expect("(a clock this far along)");
+    let mut r = Rest::new(long_ago);
+    r.park(|| {});
+    assert!(r.due(Instant::now()), "a park that returned at once is no rest");
+    r.park(|| std::thread::sleep(Duration::from_micros(200)));
+    assert!(!r.due(Instant::now()), "a park that slept is");
+}
+
+/// ISSUES #853, #857: the interface keeps room for 32 mixes in `retired` while the drop queue
+/// stays full (which filled it): `top_up_reserves` makes it again, and the live cache starts
+/// with it.
+#[test]
+fn issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::dsp::DROPS_FULL.store(false, SeqCst);
+        }
+    }
+    assert!(crate::session::ChainCache::live().retired_room() >= 32, "the live cache starts with room for 32");
+    let (mix, _) = pool_session(2);
+    let mix = std::sync::Arc::new(mix);
+    let mut cache = crate::session::ChainCache::live();
+    cache.fill_retired(&mix);
+    let _restore = Restore;
+    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    cache.top_up_reserves();
+    let room = cache.retired_room();
+    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    assert!(room >= 32, "room for 32 again with the queue still full: {room}");
+}
+
+/// ISSUES #857: a spent hold giving way with `retired` full grows it on the audio thread, the
+/// one place left that can: each growth is counted for the interface to say.
+#[test]
+fn issue857_a_growth_of_retired_is_counted() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::dsp::DROPS_FULL.store(false, SeqCst);
+        }
+    }
+    let (a, _) = pool_session(2);
+    let (b, _) = pool_session(2);
+    let (a, b) = (std::sync::Arc::new(a), std::sync::Arc::new(b));
+    let mut cache = crate::session::ChainCache::live();
+    cache.fill_retired(&a);
+    cache.held_mix = Some(a.clone());
+    let _restore = Restore;
+    crate::dsp::DROPS_FULL.store(true, SeqCst);
+    assert!(cache.free(), "(free: the hold left spent, nowhere to go)");
+    cache.hold_mix(&b);
+    crate::dsp::DROPS_FULL.store(false, SeqCst);
+    assert_eq!(cache.retired_grew(), 1, "the growth is counted");
 }
 
 /// ISSUES #846: the device's lead is trusted up to a bound: whatever a driver says (a second of
@@ -12221,20 +12213,71 @@ fn issue847_a_seek_during_a_stall_waits_for_its_flush() {
 /// silent until the window drew again.
 #[test]
 fn issue852_the_waker_makes_the_owed_flush_without_a_frame() {
+    let e = stalled_engine();
+    e.flush_effects_then(|s| s.pos = 1.0);
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    assert!(!waker_step_of(&e), "(no redraw asked)");
+    let mut s = e.lock();
+    s.render(256);
+    let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(!s.flush_owed() && loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: owed {}, peak {loud}, at {}", s.flush_owed(), s.pos);
+}
+
+/// The engine playing a pooled session with its workers late (held `HOLD_MS` on each track).
+fn stalled_engine() -> crate::engine::Engine {
     let (mix, rate) = pool_session(16);
     let e = crate::engine::Engine::new();
     play_mix(&mut e.lock(), mix, rate, 10.0);
     std::thread::sleep(Duration::from_millis(30));
     late_engine_block(&mut e.lock(), HOLD_MS);
+    e
+}
+
+/// The waker's step for engine `e` (true: a redraw was asked).
+fn waker_step_of(e: &crate::engine::Engine) -> bool {
+    crate::engine::waker_step(&std::sync::Arc::downgrade(&e.shared), &AtomicBool::new(false))
+}
+
+/// ISSUES #856: with a sync of the chains owed too (the session changed during the stall), the
+/// waker leaves the flush to the interface's frame, which makes both: playback stays silent at
+/// the new place (flushed alone, it played the seek through the old chains).
+#[test]
+fn issue856_the_waker_leaves_a_flush_with_an_owed_sync_to_the_frame() {
+    let e = stalled_engine();
+    e.lock().sync_mix_chains();
     e.flush_effects_then(|s| s.pos = 1.0);
     hold(e.lock().cache_mut(), 0);
     workers_finish(e.lock().cache_mut());
-    let asked = AtomicBool::new(false);
-    assert!(!crate::engine::waker_step(&std::sync::Arc::downgrade(&e.shared), &asked), "(no redraw asked)");
-    let mut s = e.lock();
-    s.render(256);
-    let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
-    assert!(!s.flush_owed() && loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: owed {}, peak {loud}, at {}", s.flush_owed(), s.pos);
+    assert!(e.lock().mix_sync_owed(), "(a sync owed)");
+    waker_step_of(&e);
+    {
+        let mut s = e.lock();
+        s.render(256);
+        let loud = s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(s.flush_owed() && loud == 0.0 && s.pos == 1.0, "still owed ({}), silent ({loud}), at the new place ({})", s.flush_owed(), s.pos);
+    }
+    e.catch_up_owed();
+    let s = e.lock();
+    assert!(!s.mix_sync_owed() && !s.flush_owed(), "the frame makes both");
+}
+
+/// ISSUES #857 (1): the waker's flush waits for the workers: while they are busy it stays owed
+/// (made under them, the chains they render changed: #847 again); once they finish it is made.
+#[test]
+fn issue857_the_wakers_flush_waits_for_the_workers() {
+    let e = stalled_engine();
+    e.flush_effects_then(|s| s.pos = 1.0);
+    waker_step_of(&e);
+    let busy = {
+        let mut s = e.lock();
+        (s.flush_owed(), s.cache_mut().workers_busy())
+    };
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    waker_step_of(&e);
+    assert_eq!(busy, (true, true), "owed while the workers are busy");
+    assert!(!e.lock().flush_owed(), "made once they finish");
 }
 
 /// ISSUES #848, #854: the exit waits for late workers at its real call site: the engine's exit
@@ -12243,7 +12286,6 @@ fn issue852_the_waker_makes_the_owed_flush_without_a_frame() {
 /// at the limit kept it for ever).
 #[test]
 fn issue848_the_engines_exit_waits_for_late_workers() {
-    use SeqCst;
     let (mix, rate) = pool_session(16);
     let mut e = crate::engine::Engine::new();
     let weak = play_mix(&mut e.lock(), mix, rate, 10.0);
