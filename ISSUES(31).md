@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-24: 29 open issues** (1 High, 4 Medium, 24 Low; 21 open, 8 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-24: 31 open issues** (1 High, 4 Medium, 26 Low; 23 open, 8 fixed in part, 0 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,8 +13,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 871 | Audio engine | Low | Linux: an rtkit grant that lands after the `is_realtime` check is still never put back | Open | 2026-12-24 |  |
 | 873 | Audio engine | Low | The MIDI Out thread wakes every 20 ms for its whole life, and its Drop can freeze the interface | Open | 2026-12-24 |  |
+| 874 | Audio engine | Low | #860 is still open on native Wayland: a hidden window there never reports itself hidden | Open | 2026-12-24 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
+| 875 | Files: open, import, export | Low | macOS: a start from Finder also opens the last session first | Open | 2026-12-24 |  |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
 | 859 | Effects and plug-ins | Medium | A slider drag in a Rack Effect window becomes two Undo steps when the button is released in the same frame as the last move (stress C1: Loudness Meter) | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 863 | Effects and plug-ins | Medium | #859 is still open for Track, Master and Clip racks: a quick slider drag there is still two Undo steps | Open | 2026-12-24 |  |
@@ -40,7 +42,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Fixed in part | 2026-11-26 | 2026-12-24 |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Fixed in part | 2026-12-08 | 2026-12-24 |
 
-## Audio engine (3: 3 Low)
+## Audio engine (4: 4 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -72,6 +74,16 @@ src/midi.rs:193: the thread polls every 20 ms even when idle; `Drop` (midi.rs:23
 
 **Fix:** Block on the channel (`recv`, or `recv_timeout` only while a delayed note-off is pending); in Drop wait for the join through a channel for at most ~500 ms, then let the thread go. **Check:** a test with a stand-in output whose send blocks: dropping returns within 1 s; #345's tests still pass.
 
+### - [ ] 874. #860 is still open on native Wayland: a hidden window there never reports itself hidden (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+src/layout.rs:229: `App::logic` catches up only when `visible() == Some(false)`. On native Wayland winit returns `None` for `is_minimized` and never sends `Occluded`, so egui's `visible()` stays `None`, while eframe still runs logic-only passes for the hidden window (native/run.rs:372-388). After a seek during a stall the owed sync and flush wait until the window shows again (the #860 symptom). Affects `AUDIOCRAFT_WAYLAND=1` and sessions with no `DISPLAY`. Found by the medium review.
+
+**Fix:** Call the catch-up unconditionally in `logic` (it runs right before `ui` on every full pass) and remove it from `sync_engine`, or check `visible() != Some(true)`. Extend issue860's test with `minimized`/`occluded` left as `None`. **Check:** the extended test fails with the old `Some(false)` check.
+
 ## Security and network (1: 1 Low)
 
 ### - [ ] 380. A local program can block every hand-over by holding the four connections (Low)
@@ -86,7 +98,7 @@ src/midi.rs:193: the thread polls every 20 ms even when idle; `Drop` (midi.rs:23
 
 ## MCP (0)
 
-## Files: open, import, export (1: 1 Low)
+## Files: open, import, export (2: 2 Low)
 
 ### - [x] 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
 
@@ -96,6 +108,16 @@ src/midi.rs:193: the thread polls every 20 ms even when idle; `Drop` (midi.rs:23
 - **Note:** earlier check, 2026-12-16: mutation: the architecture ignored → the test fails
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
+
+### - [ ] 875. macOS: a start from Finder also opens the last session first (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24, medium review of 1.0.2 (the review session, review-c9) at `b2499dea`
+- **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+src/app.rs:1529, src/layout.rs:577: Finder's `openURLs` arrives before `App::new`, so the files wait in `SYSTEM_OPENED` while argv is empty and `no_files` is true; with "Open the last session on start-up" on, the whole last session loads first (with its relink prompts), then the first frame opens the Finder file. On Windows and Linux the file comes as an argument, so only it opens. Depends on #862 being fixed. Found by the medium review.
+
+**Fix:** In `App::new` take the files already waiting in `SYSTEM_OPENED` into `files` (or count them as files given) before deciding to reopen the last session. Harness test: push a path into the queue, build the app with the reopen setting on, assert only that file is open. **Check:** fails without the change.
 
 ## Effects and plug-ins (4: 2 Medium, 2 Low)
 
