@@ -62,8 +62,7 @@ jobs:
           name: audiocraft-macos-${{ matrix.arch }}-start
           path: macos-start.png
           if-no-files-found: warn
-      - name: Does Finder's open-files event reach AudioCraft? (reported, never fails the job; ISSUES #878)
-        continue-on-error: true
+      - name: Finder's open-files event reaches AudioCraft (ISSUES #878, #881)
         run: |
           app="$RUNNER_TEMP/AudioCraftCI.app"
           mkdir -p "$app/Contents/MacOS"
@@ -74,14 +73,14 @@ jobs:
             '<key>CFBundlePackageType</key><string>APPL</string>' '</dict></plist>' > "$app/Contents/Info.plist"
           out="$RUNNER_TEMP/opened.txt"
           rm -f "$out"
-          open --env AUDIOCRAFT_OPENED_TO="$out" -a "$app" "$PWD/tests/fixtures/s16.wav" || true
+          open --env AUDIOCRAFT_OPENED_TO="$out" -a "$app" "$PWD/tests/fixtures/s16.wav"
           for _ in $(seq 1 60); do [ -s "$out" ] && break; sleep 1; done
           pkill -f "AudioCraftCI.app/Contents/MacOS/audiocraft" || true
-          if [ -s "$out" ]; then
-            echo "::notice title=Finder open-files event::received: $(tr '\n' ' ' < "$out")"
-          else
-            echo "::warning title=Finder open-files event::not received within 60 s (see ISSUES #878)"
+          if [ ! -s "$out" ]; then
+            echo "::error title=Finder open-files event::not received within 60 s (ISSUES #878)"
+            exit 1
           fi
+          echo "received: $(tr '\n' ' ' < "$out")"
 
   linux:
     concurrency:

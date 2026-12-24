@@ -524,8 +524,11 @@ impl App {
             "midi.rescan" => {
                 // both closed and opened again: a device plugged out and back in is found again
                 // (the output's port closed first; ISSUES #345, #872). A driver still hanging in
-                // a send holds the port: the output opens once it lets go (ISSUES #879)
-                self.extra.midi_out_closing = self.extra.midi_out.take().and_then(crate::midi::MidiOut::close);
+                // a send holds the port: the output opens once it lets go (ISSUES #879); a second
+                // Rescan meanwhile has no output to close and keeps that wait (#880)
+                if let Some(out) = self.extra.midi_out.take() {
+                    self.extra.midi_out_closing = out.close();
+                }
                 self.open_midi();
                 self.status = match self.extra.midi_out_closing {
                     Some(_) => "MIDI Out is still closing: it opens again once the device lets go.".into(),
@@ -1507,10 +1510,12 @@ impl App {
         }
     }
 
-    /// Each frame: an output Rescan left closing has let go of its port: opened again now.
-    pub fn poll_midi_closing(&mut self) {
+    /// Each frame: an output Rescan left closing has let go of its port: opened again now. Until
+    /// then the frame comes back every 100 ms, so an idle window reopens it too (ISSUES #880).
+    pub fn poll_midi_closing(&mut self, ctx: &egui::Context) {
         let Some(ended) = &self.extra.midi_out_closing else { return };
         if matches!(ended.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
         self.extra.midi_out_closing = None;

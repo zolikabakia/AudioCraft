@@ -578,7 +578,7 @@ impl eframe::App for App {
             None => vec![],
         };
         handed.extend(crate::instance::take_system_opened());
-        self.poll_midi_closing();
+        self.poll_midi_closing(&ctx);
         if !handed.is_empty() {
             // as File > Open: never while recording or exporting, and unsaved work is asked
             // about before a session replaces it

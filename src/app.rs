@@ -6150,17 +6150,17 @@ fn recent_path() -> Option<PathBuf> {
     Some(crate::prefs::config_dir()?.join("recent.json"))
 }
 
-/// A session's extension (.sesx, .acsession, .xml, .audiocraft): what the saved list keeps on
-/// loading, without reading any file (a drive unplugged or a slow network share never drops
-/// an entry or slows the start).
 /// The files a start opens: those it was given, then those the system handed over before the
 /// window existed (a start from Finder on macOS: they count as files given, so the last session
 /// isn't opened first; ISSUES #875, #877), each once (AppKit may also hand over a path given on
-/// the command line; ISSUES #878). Whether there are none.
+/// the command line, absolute where the given one may be relative; ISSUES #878, #881). Whether
+/// there are none.
 pub(crate) fn start_files(given: Vec<PathBuf>) -> (Vec<PathBuf>, bool) {
+    // compared as the file system names them, without reading the disk (rule P1)
+    let full = |p: &std::path::Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let mut files: Vec<PathBuf> = Vec::new();
     for f in given.into_iter().chain(crate::instance::take_system_opened()) {
-        if !files.contains(&f) {
+        if !files.iter().any(|g| crate::library::same_path(&full(g), &full(&f))) {
             files.push(f);
         }
     }
@@ -6168,6 +6168,9 @@ pub(crate) fn start_files(given: Vec<PathBuf>) -> (Vec<PathBuf>, bool) {
     (files, none)
 }
 
+/// A session's extension (.sesx, .acsession, .xml, .audiocraft): what the saved list keeps on
+/// loading, without reading any file (a drive unplugged or a slow network share never drops
+/// an entry or slows the start).
 pub fn has_session_ext(p: &std::path::Path) -> bool {
     matches!(crate::library::ext_lower(p).as_str(), "sesx" | "acsession" | "xml" | "audiocraft")
 }

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-24: 20 open issues** (0 High, 1 Medium, 19 Low; 9 open, 11 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-24: 20 open issues** (0 High, 1 Medium, 19 Low; 7 open, 10 fixed in part, 3 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,10 +13,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
-| 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Open | 2026-12-24 |  |
+| 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 879 | Interface | Low | MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses | Fixed in part | 2026-12-24 | 2026-12-24 |
-| 880 | Interface | Low | MIDI Out: a second Rescan while the output is closing loses the wait; the reopen is untested and may wait for input | Open | 2026-12-24 |  |
+| 879 | Interface | Low | MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses | Fixed | 2026-12-24 | 2026-12-24 |
+| 880 | Interface | Low | MIDI Out: a second Rescan while the output is closing loses the wait; the reopen is untested and may wait for input | Fixed | 2026-12-24 | 2026-12-24 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -70,9 +70,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2026-12-18, mutation check in a copy of main at `2d8b674e`: `std::env::consts::ARCH` -> `"x86_64"`: the test calls `builds_on` only
 - **Found:** 2026-12-14, commit `de21ae5e` (max `/code-review` of 78cddadd..de21ae5e, part 2-3, network and MCP)
 
-### - [ ] 881. Finder opens: the dedupe compares path text; the CI open-files step can never fail (Low)
+### - [x] 881. Finder opens: the dedupe compares path text; the CI open-files step can never fail (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.5: (1) `app::start_files` compares the `std::path::absolute` forms with `library::same_path` (rule P1, no disk read), so a relative path typed in a terminal and AppKit's absolute one open once, as typed. (2) the macOS CI open-files step no longer has `continue-on-error` or `|| true` on `open`: it fails the job with an error when the file is not received within 60 s (.github/workflows/build.yml). Test: `issue875_files_handed_over_before_the_window_count_as_given` (a relative given path with its absolute form queued).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: (1) the test fails with the text compare (`files.contains`) back. (2) the step's YAML parses; its run on both macOS runners is checked by CI after the push. (3) of the issue (the Finder launch order and the running-app path) still needs a real Mac.
 - **Found:** 2026-12-24, validation of the fix run 1.0.4 (the review session) at `479dcba2`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -103,7 +105,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 879. MIDI Out: after a hung send Rescan finds the port still held; two test weaknesses (Low)
 
-- **Status:** Fixed in part, see #880
+- **Status:** Fixed
+- **Fixed:** 1.0.5: the rest is #880 (the second Rescan, the reopen's test, the repaint while closing).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: see #880.
 - **Fixed:** 1.0.4: (1) `MidiOut::close` (the drop's steps too) gives back what says when the thread lets go of the port when that takes over half a second; Rescan keeps it (`midi_out_closing`), says "MIDI Out is still closing", and each frame `poll_midi_closing` opens the output once the port is free; `open_midi` keeps its hands off the output meanwhile (src/midi.rs, src/extras.rs, src/layout.rs). (2) #345's test sends its note's end after 2 s, past the drop's half second. (3) the hanging stand-in hangs on its first send only, for a second (`hang_once`). Test: `issue879_rescan_reopens_once_a_hung_output_lets_go`.
 - **Note:** 2026-12-24: the fixer's own check, not a validation: the Rescan test fails with the output dropped plainly; #345's test fails without the drop's wake-up message.
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
@@ -115,9 +119,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Turn the Drop body into `close(&mut self) -> bool`; in midi.rescan, when it returns false, keep the `ended` receiver and reopen on a later frame when it signals (or show "MIDI Out is still closing; Rescan again"). (2) Make that delay 2 s. (3) Let the stand-in hang only on its first call and for at most ~1 s. **Check:** (1) a test with a hanging stand-in: after Rescan the output is reopened once the old thread ends; (2) fails without the wake.
 
-### - [ ] 880. MIDI Out: a second Rescan while the output is closing loses the wait; the reopen is untested and may wait for input (Low)
+### - [x] 880. MIDI Out: a second Rescan while the output is closing loses the wait; the reopen is untested and may wait for input (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 1.0.5: (1) Rescan closes an output only when there is one (`if let Some(out) = midi_out.take()`), so a second Rescan while the first output is still closing keeps that wait (extras.rs, `midi.rescan`). (2) #879's test now checks that the devices were opened again (MIDI In, which the reopen closes first: tests open no device, so the output's own status reads the same either way, and the plan's status check alone would not catch a missing `open_midi()`) and that the status no longer says "still closing" but "MIDI Out: Hung". (3) `poll_midi_closing(ctx)` asks for the next frame in 100 ms while the output closes (src/extras.rs, src/layout.rs). Test: `issue880_a_second_rescan_keeps_waiting_and_the_frame_comes_back` (a stand-in that hangs until the test lets it go, so no timing; the repaint is read through a context of its own, as a test window asks for its next frame at once anyway).
+- **Note:** 2026-12-24: the fixer's own check, not a validation: each fails on its mutation: the old `take().and_then(close)` (#880's test), the repaint request taken out (#880's test), `open_midi()` taken out of the poll and the status line taken out of the poll (#879's test).
 - **Found:** 2026-12-24, validation of the fix run 1.0.4 (the review session) at `479dcba2`
 - **Note:** 2026-12-24: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

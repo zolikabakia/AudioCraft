@@ -12445,21 +12445,24 @@ fn issue345_a_dropped_midi_output_closes_its_port_first() {
 #[test]
 fn issue873_a_hung_midi_output_lets_go_in_time() {
     // (it hangs on its first send only, for a second: no thread left sleeping in the tests; #879)
-    let out = crate::midi::MidiOut::with_sink("Hung", hang_once()).expect("(a thread)");
-    assert!(out.send([0x90, 60, 100]), "(queued)");
-    std::thread::sleep(Duration::from_millis(50));
+    let out = hung_output(a_second);
     let (_, took) = timed(|| drop(out));
     assert!(took < Duration::from_secs(1), "the drop returned in {took:?}");
 }
 
-/// A stand-in MIDI port whose first send hangs for a second.
-fn hang_once() -> impl FnMut(&[u8]) + Send + 'static {
-    let mut first = true;
-    move |_| {
-        if std::mem::take(&mut first) {
-            std::thread::sleep(Duration::from_secs(1));
-        }
-    }
+/// A stand-in MIDI output, "Hung", whose driver hangs in its first send until `wait` returns (the
+/// later sends go through); its thread is already in that send.
+fn hung_output(wait: impl FnOnce() + Send + 'static) -> crate::midi::MidiOut {
+    let mut wait = Some(wait);
+    let out = crate::midi::MidiOut::with_sink("Hung", move |_| wait.take().map_or((), |w| w())).expect("(a thread)");
+    assert!(out.send([0x90, 60, 100]), "(queued)");
+    std::thread::sleep(Duration::from_millis(50));
+    out
+}
+
+/// A driver hang of a second.
+fn a_second() {
+    std::thread::sleep(Duration::from_secs(1));
 }
 
 /// ISSUES #879: Rescan while the output's driver hangs in a send says MIDI Out is still closing,
@@ -12469,15 +12472,45 @@ fn hang_once() -> impl FnMut(&[u8]) + Send + 'static {
 fn issue879_rescan_reopens_once_a_hung_output_lets_go() {
     let mut h = crate::tests_app::Harness::new(false, false);
     let ctx = h.ctx.clone();
-    let out = crate::midi::MidiOut::with_sink("Hung", hang_once()).expect("(a thread)");
-    assert!(out.send([0x90, 60, 100]), "(queued)");
-    std::thread::sleep(Duration::from_millis(50));
-    h.app.extra.midi_out = Some(out);
+    h.app.extra.midi_out = Some(hung_output(a_second));
     h.app.prefs.midi_output = "Hung".into();
     h.app.exec("midi.rescan", &ctx).expect("rescanned");
     assert!(h.app.extra.midi_out_closing.is_some() && h.app.status.contains("still closing"), "{}", h.app.status);
+    // (tests open no device: that the devices were opened again shows in MIDI In, closed first)
+    h.app.extra.midi_in = Some(crate::midi::MidiIn::open("", None));
     crate::tests_app::wait_for(&mut h, &|h| h.app.extra.midi_out_closing.is_none());
-    assert!(h.app.status.contains("MIDI Out"), "the output opened again (tests open no device): {}", h.app.status);
+    assert!(h.app.extra.midi_in.is_none(), "the devices were opened again");
+    let s = &h.app.status;
+    assert!(!s.contains("still closing") && s.contains("MIDI Out: Hung"), "the status says what is open now: {s}");
+}
+
+/// ISSUES #880: a second Rescan while the output is still closing keeps waiting for it (it opened
+/// the port at once and found it held), and while it waits the frame comes back by itself, so an
+/// idle window opens the output too.
+#[test]
+fn issue880_a_second_rescan_keeps_waiting_and_the_frame_comes_back() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    // a driver hanging in its first send until the test lets it go (5 s at most)
+    let (go, hold) = std::sync::mpsc::channel::<()>();
+    h.app.extra.midi_out = Some(hung_output(move || {
+        let _ = hold.recv_timeout(Duration::from_secs(5));
+    }));
+    h.app.prefs.midi_output = "Hung".into();
+    h.app.exec("midi.rescan", &ctx).expect("rescanned");
+    h.app.exec("midi.rescan", &ctx).expect("rescanned again");
+    assert!(h.app.extra.midi_out_closing.is_some() && h.app.status.contains("still closing"), "still waiting: {}", h.app.status);
+    // (a test window asks for its next frame at once anyway: what the poll asks for is read on a
+    // context of its own)
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let quiet = egui::Context::default();
+    let a = asked.clone();
+    quiet.set_request_repaint_callback(move |i| a.lock().unwrap().push(i.delay));
+    h.app.poll_midi_closing(&quiet);
+    let delay = asked.lock().unwrap().iter().min().copied();
+    assert!(delay.is_some_and(|d| d <= Duration::from_millis(100)), "the frame comes back while the output closes (in {delay:?})");
+    go.send(()).expect("(let go)");
+    crate::tests_app::wait_for(&mut h, &|h| h.app.extra.midi_out_closing.is_none());
 }
 
 /// ISSUES #872: Rescan MIDI Devices closes and opens the output again even when its choice is
@@ -12523,7 +12556,12 @@ fn issue875_files_handed_over_before_the_window_count_as_given() {
     let given = PathBuf::from("song.wav");
     crate::instance::system_opened(vec![given.clone(), finder.clone()]);
     let (files, _) = crate::app::start_files(vec![given.clone()]);
-    assert_eq!(files, vec![given, finder], "each file once, the given ones first");
+    assert_eq!(files, vec![given.clone(), finder], "each file once, the given ones first");
+    // typed relative in a terminal, absolute from AppKit: one file, as typed (ISSUES #881)
+    let full = std::env::current_dir().expect("(a working folder)").join(&given);
+    crate::instance::system_opened(vec![full]);
+    let (files, _) = crate::app::start_files(vec![given.clone()]);
+    assert_eq!(files, vec![given], "a relative path and its absolute form are one file");
     assert!(crate::instance::take_system_opened().is_empty(), "(all taken)");
 }
 

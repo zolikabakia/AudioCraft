@@ -10,6 +10,26 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.5 (2026-12-24)
+
+### Fixed
+Fix run 1.0.5: the last small items in ISSUES(20).md. Each fix has a test that fails without it.
+- **MIDI Out (#880, #879):** a second Rescan while the output is still closing keeps waiting
+  for it (it opened the port at once and found it held), and an idle window opens the output
+  once the device lets go (the frame comes back every 100 ms meanwhile).
+- **Start-up files (#881):** a file typed with a relative path in a terminal and handed over
+  by AppKit with its full path opens once.
+- **CI (#881):** the macOS open-files check now fails the job when the file is not received
+  (both macOS runners showed it received).
+
+Full test suite (`cargo test`, one thread): 103.2 s before, 94.1 s after.
+
+### Changed
+- Cleanup with no change in behaviour: `has_session_ext`'s doc comment, which 1.0.4 left on
+  top of `start_files`, is back on its own function; the three MIDI tests with a hanging
+  output share one stand-in (`hung_output`), which replaces their three copies of its set-up
+  and `hang_once`.
+
 ## 1.0.4 (2026-12-24)
 
 ### Fixed
