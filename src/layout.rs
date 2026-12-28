@@ -1852,6 +1852,15 @@ impl App {
                     this.menu_cmd(ui, multi_on, "Move Track Up", "track.move_up", &ctx);
                     this.menu_cmd(ui, multi_on, "Move Track Down", "track.move_down", &ctx);
                     crate::cmenu::sep(ui);
+                    // track groups: a folder of tracks that folds into one row
+                    this.menu_cmd(ui, multi_on, "Group Tracks", "track.group", &ctx);
+                    let in_group = this.current_track_group().is_ok();
+                    let any_group = this.session.as_ref().is_some_and(|s| !s.track_groups.is_empty());
+                    this.menu_cmd(ui, multi_on && in_group, "Ungroup Tracks", "track.ungroup", &ctx);
+                    this.menu_cmd(ui, multi_on && in_group, "Fold or Unfold Group", "track.group_fold", &ctx);
+                    this.menu_cmd(ui, multi_on && any_group, "Fold or Unfold All Groups", "track.group_fold_all", &ctx);
+                    this.menu_cmd(ui, multi_on && in_group, "Delete Group...", "track.group_delete", &ctx);
+                    crate::cmenu::sep(ui);
                     this.menu_cmd(
                         ui,
                         multi_on,

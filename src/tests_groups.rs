@@ -1,0 +1,724 @@
+//! Track groups, round one (1.2.0): through the Harness with real pointer events where it is
+//! about the mouse, on the session where it is about data and sound.
+
+use crate::app::Dialog;
+use crate::session::{Clip, Session};
+use crate::tests_app::{Harness, border_session, ctrl_z, drag_path, hist_labels, logical_key, primary, track_heights};
+use crate::tgroups::{GROUP_HEAD_H, GROUP_INDENT, TrackDrop, rows, track_drop};
+use egui::{Pos2, Rect, pos2, vec2};
+
+const PLAIN: (bool, bool, bool) = (false, false, false);
+
+fn sess(h: &Harness) -> &Session {
+    h.app.session.as_ref().unwrap()
+}
+
+fn ids(h: &Harness) -> Vec<u64> {
+    sess(h).tracks.iter().map(|t| t.id).collect()
+}
+
+/// `n` plain tracks (64 high), the tracks at `members` grouped; then `tweak`. The group's id.
+fn grouped(n: usize, members: &[usize], tweak: impl FnOnce(&mut Session)) -> (Harness, u64) {
+    let h = border_session(&vec![PLAIN; n], |s| {
+        let ids: Vec<u64> = members.iter().map(|&i| s.tracks[i].id).collect();
+        s.group_tracks(&ids);
+        tweak(s);
+    });
+    let g = sess(&h).track_groups[0].id;
+    (h, g)
+}
+
+/// The left edge of the track headers, the lanes, and the y of the first row's top.
+fn geo(h: &Harness) -> (f32, Rect, f32) {
+    let (lanes, _, _) = h.app.multi_drag.geom.clone().expect("layout");
+    (lanes.left() - h.app.prefs.track_header_w, lanes, lanes.top() - h.app.multi_drag.scroll_y)
+}
+
+/// Group `gi`'s header row on screen.
+fn group_row(h: &Harness, gi: usize) -> Rect {
+    let (left, lanes, base) = geo(h);
+    let r = rows(sess(h));
+    let row = r.rows[r.group_row[gi]];
+    Rect::from_min_max(pos2(left, base + row.top), pos2(lanes.right(), base + row.bottom()))
+}
+
+/// Track `ti`'s row on screen.
+fn track_row(h: &Harness, ti: usize) -> Rect {
+    let (left, lanes, base) = geo(h);
+    let r = rows(sess(h));
+    let row = *r.track(ti).unwrap();
+    Rect::from_min_max(pos2(left, base + row.top), pos2(lanes.right(), base + row.bottom()))
+}
+
+/// The middle of the colour strip of track `ti` (set in for a group's member).
+fn track_strip(h: &Harness, ti: usize) -> Pos2 {
+    let r = track_row(h, ti);
+    let indent = rows(sess(h)).track(ti).unwrap().indent;
+    pos2(r.left() + indent + 5.0, r.top() + 12.0)
+}
+
+/// A bare spot of track `ti`'s header (under its controls): a click there picks the track.
+fn head_spot(h: &Harness, ti: usize) -> Pos2 {
+    let r = track_row(h, ti);
+    let indent = rows(sess(h)).track(ti).unwrap().indent;
+    pos2(r.left() + indent + 40.0, r.bottom() - 6.0)
+}
+
+/// The fold arrow of group `gi`.
+fn fold_arrow(h: &Harness, gi: usize) -> Pos2 {
+    let r = group_row(h, gi);
+    pos2(r.left() + crate::ui_multi::COLOR_STRIP_W + 5.0 + 8.0, r.center().y)
+}
+
+/// A letter button ("M", "S") on group `gi`'s header, as painted.
+fn header_button(h: &mut Harness, gi: usize, letter: &str) -> Pos2 {
+    let row = group_row(h, gi);
+    let (_, lanes, _) = geo(h);
+    h.frames(1);
+    h.painted_texts()
+        .into_iter()
+        .find(|(t, r)| t == letter && row.contains(r.center()) && r.center().x < lanes.left())
+        .map(|(_, r)| r.center())
+        .unwrap_or_else(|| panic!("the group header's {letter} button"))
+}
+
+fn press_keys(h: &mut Harness, k: egui::Key, m: egui::Modifiers) {
+    h.frames_with(2, vec![egui::Event::ModifiersChanged(m), logical_key(k, m, true)]);
+    h.frames_with(1, vec![egui::Event::ModifiersChanged(Default::default())]);
+}
+
+/// Group Tracks: the picked tracks (scattered ones come together at the first one's place, in
+/// their order), or the current track when none is picked; from the command and from
+/// Ctrl+Shift+G; one undo step each, undone and redone.
+#[test]
+fn group_tracks_from_the_command_and_the_shortcut() {
+    let mut h = border_session(&[PLAIN; 5], |s| s.selected_track = 0);
+    let before = ids(&h);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.picked_tracks = vec![before[3], before[1]];
+    }
+    let ctx = h.ctx.clone();
+    h.app.exec("track.group", &ctx).expect("groups");
+    let after = ids(&h);
+    assert_eq!(after, vec![before[0], before[1], before[3], before[2], before[4]], "together at the first one's place");
+    let g = sess(&h).track_groups[0].id;
+    assert_eq!(sess(&h).group_members(g), 1..3);
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Group Tracks"));
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert!(sess(&h).track_groups.is_empty() && ids(&h) == before, "undo takes the group away");
+    h.app.exec("edit.redo", &ctx).expect("redo");
+    assert_eq!(ids(&h), after);
+    assert_eq!(sess(&h).track_groups.len(), 1);
+    // nothing picked: the current track; from the keyboard
+    let mut h = border_session(&[PLAIN; 3], |s| s.selected_track = 2);
+    let m = egui::Modifiers::CTRL | egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    press_keys(&mut h, egui::Key::G, m);
+    let s = sess(&h);
+    assert_eq!(s.track_groups.len(), 1, "Ctrl+Shift+G grouped");
+    assert_eq!(s.group_members(s.track_groups[0].id), 2..3, "the current track");
+    assert_eq!(crate::commands::find("track.group").map(|c| c.shortcut), Some("Ctrl+Shift+G"));
+}
+
+/// The header row sits above the members, with the group's name; the members' headers are set
+/// in by GROUP_INDENT.
+#[test]
+fn the_header_row_sits_above_its_set_in_members() {
+    let (mut h, _) = grouped(4, &[1, 2], |s| {
+        for (i, t) in s.tracks.iter_mut().enumerate() {
+            t.name = format!("T{i}");
+        }
+        s.track_groups[0].name = "Drums".into();
+    });
+    let head = group_row(&h, 0);
+    assert_eq!(head.height(), GROUP_HEAD_H);
+    assert!((track_row(&h, 1).top() - head.bottom()).abs() < 0.5, "the first member right under it");
+    let texts = h.painted_texts();
+    let at = |name: &str| texts.iter().find(|(t, _)| t == name).map(|(_, r)| *r).unwrap_or_else(|| panic!("{name} drawn"));
+    assert!(head.contains(at("Drums").center()), "the name in the header row");
+    let d = at("T1").left() - at("T0").left();
+    assert!((d - GROUP_INDENT).abs() < 1.0, "a member's header is set in ({d})");
+}
+
+/// The fold arrow folds (the members take no room, their rows nothing) without an undo step; an
+/// undo afterwards leaves it folded; Alt+click folds or opens every group.
+#[test]
+fn folding_is_a_view_change_and_alt_click_does_every_group() {
+    let (mut h, g) = grouped(6, &[1, 2], |s| {
+        let id4 = s.tracks[4].id;
+        let id5 = s.tracks[5].id;
+        s.group_tracks(&[id4, id5]);
+    });
+    let labels = hist_labels(&h);
+    let p = fold_arrow(&h, 0);
+    h.click(p);
+    h.frames(2);
+    assert!(sess(&h).track_group(g).unwrap().folded, "the arrow folds");
+    assert_eq!(hist_labels(&h), labels, "folding is no undo step");
+    for ti in [1, 2] {
+        assert!(h.app.multi_drag.clip_places[ti].height() <= 0.0, "a folded member has no row");
+    }
+    // an edit, then undo: still folded
+    let m = header_button(&mut h, 1, "M");
+    h.click(m);
+    h.frames(2);
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Mute Group"));
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert!(sess(&h).track_group(g).unwrap().folded, "undo never unfolds");
+    // Alt+click: every group
+    let p = fold_arrow(&h, 0);
+    h.click_mods(p, egui::Modifiers::ALT);
+    h.frames(2);
+    assert!(sess(&h).track_groups.iter().all(|g| !g.folded), "Alt+click on a folded arrow opens all");
+    let p = fold_arrow(&h, 0);
+    h.click_mods(p, egui::Modifiers::ALT);
+    h.frames(2);
+    assert!(sess(&h).track_groups.iter().all(|g| g.folded), "and folds all");
+}
+
+/// The header's M and S act on the whole group (the members keep their own buttons' state);
+/// one undo step each, undone and redone.
+#[test]
+fn the_headers_mute_and_solo_act_on_the_whole_group() {
+    let (mut h, g) = grouped(3, &[0, 1], |_| {});
+    let ctx = h.ctx.clone();
+    for (letter, label) in [("M", "Mute Group"), ("S", "Solo Group")] {
+        let p = header_button(&mut h, 0, letter);
+        h.click(p);
+        h.frames(2);
+        let ms = sess(&h).track_mute_solo();
+        let on = |i: usize| if letter == "M" { ms[i].0 } else { ms[i].1 };
+        assert!(on(0) && on(1) && !on(2), "{letter}: the members, not the others: {ms:?}");
+        assert!(sess(&h).tracks.iter().all(|t| !t.mute && !t.solo), "the members keep their own state");
+        assert_eq!(hist_labels(&h).last().map(String::as_str), Some(label));
+        ctrl_z(&mut h);
+        h.frames(2);
+        assert_eq!(sess(&h).track_mute_solo(), vec![(false, false); 3], "{letter}: undone");
+        h.app.exec("edit.redo", &ctx).expect("redo");
+        let gr = sess(&h).track_group(g).unwrap();
+        assert!(if letter == "M" { gr.mute } else { gr.solo }, "{letter}: redone");
+        ctrl_z(&mut h);
+        h.frames(2);
+    }
+}
+
+/// Typing a new name in the header is one undo step ("Rename Group").
+#[test]
+fn renaming_in_place_is_one_undo_step() {
+    let (mut h, g) = grouped(3, &[0, 1], |_| {});
+    let before = hist_labels(&h);
+    let r = group_row(&h, 0);
+    let p = pos2(r.left() + crate::ui_multi::COLOR_STRIP_W + 5.0 + 16.0 + 3.0 + 30.0, r.center().y);
+    h.click(p);
+    h.frames_with(1, vec![egui::Event::Text("XY".into())]);
+    h.frames(1);
+    press_keys(&mut h, egui::Key::Enter, Default::default());
+    h.frames(3);
+    let name = sess(&h).track_group(g).unwrap().name.clone();
+    assert!(name.contains("XY"), "typed in place: {name}");
+    let mut want = before.clone();
+    want.push("Rename Group".into());
+    assert_eq!(hist_labels(&h), want, "one step");
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert_eq!(sess(&h).track_group(g).unwrap().name, "Group 1");
+}
+
+/// Colour, Ungroup and Delete Group are one undo step each; Ungroup keeps the tracks; Delete
+/// Group asks, keeping the tracks unless told otherwise.
+#[test]
+fn colour_ungroup_and_delete_group() {
+    let (mut h, g) = grouped(4, &[1, 2], |s| s.selected_track = 1);
+    let ctx = h.ctx.clone();
+    let all = ids(&h);
+    h.app.dialog_commit(&Dialog::TrackColor { track: g, color: [1, 2, 3] });
+    assert_eq!(sess(&h).track_group(g).unwrap().color, [1, 2, 3]);
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Group Color"));
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert_ne!(sess(&h).track_group(g).unwrap().color, [1, 2, 3], "undone");
+    h.app.exec("track.ungroup", &ctx).expect("ungroups");
+    assert!(sess(&h).track_groups.is_empty() && ids(&h) == all, "the tracks stay");
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Ungroup Tracks"));
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert_eq!(sess(&h).group_members(g), 1..3, "undone");
+    h.app.session.as_mut().unwrap().selected_track = 1;
+    h.app.exec("track.group_delete", &ctx).expect("asks");
+    assert!(matches!(h.app.dialog, Some(Dialog::DeleteGroup { group, tracks: false }) if group == g), "asks, keeping the tracks by default");
+    h.app.dialog = None;
+    h.app.dialog_commit(&Dialog::DeleteGroup { group: g, tracks: false });
+    assert!(sess(&h).track_groups.is_empty() && ids(&h) == all, "kept");
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Delete Group"));
+    ctrl_z(&mut h);
+    h.frames(2);
+    h.app.dialog_commit(&Dialog::DeleteGroup { group: g, tracks: true });
+    assert_eq!(ids(&h), vec![all[0], all[3]], "its tracks went too");
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert_eq!(ids(&h), all, "undone");
+    assert_eq!(sess(&h).group_members(g), 1..3);
+}
+
+/// Where a dragged track lands: under a group's header, between its members and over the lower
+/// half of its last one is inside; above the header and over the next row's upper half is
+/// outside; a folded group takes nothing. First and last rows.
+#[test]
+fn where_a_dragged_track_lands() {
+    let mut s = Session::new("t", 48000, 6);
+    for t in s.tracks.iter_mut() {
+        t.height = 100.0;
+    }
+    let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+    let g = s.group_tracks(&ids[2..4]).unwrap();
+    let r = rows(&s);
+    let hd = GROUP_HEAD_H;
+    let at = |y: f32| track_drop(&s, &r, y);
+    assert_eq!(at(-50.0), TrackDrop { to: 0, group: None, mark_y: 0.0 }, "above the first row");
+    assert_eq!(at(200.0 + hd * 0.25), TrackDrop { to: 2, group: None, mark_y: 200.0 }, "above the header");
+    assert_eq!(at(200.0 + hd * 0.75).group, Some(g), "under the header: inside");
+    assert_eq!(at(200.0 + hd * 0.75).to, 2);
+    assert_eq!(at(200.0 + hd + 80.0), TrackDrop { to: 3, group: Some(g), mark_y: 200.0 + hd + 100.0 }, "between the members");
+    assert_eq!(at(200.0 + hd + 180.0), TrackDrop { to: 4, group: Some(g), mark_y: 400.0 + hd }, "lower half of the last member");
+    assert_eq!(at(400.0 + hd + 20.0), TrackDrop { to: 4, group: None, mark_y: 400.0 + hd }, "upper half of the next row");
+    assert_eq!(at(99_999.0), TrackDrop { to: 6, group: None, mark_y: 600.0 + hd }, "below the last row");
+    s.set_group_folded(g, true);
+    let r = rows(&s);
+    let at = |y: f32| track_drop(&s, &r, y);
+    assert_eq!(at(200.0 + hd * 0.75), TrackDrop { to: 4, group: None, mark_y: 200.0 + hd }, "a folded group takes nothing: below it");
+    assert_eq!(at(200.0 + hd * 0.25), TrackDrop { to: 2, group: None, mark_y: 200.0 }, "or above it");
+    // a group at the very top and one at the very bottom
+    let mut s = Session::new("t", 48000, 3);
+    let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+    let g0 = s.group_tracks(&ids[0..1]).unwrap();
+    let g2 = s.group_tracks(&ids[2..3]).unwrap();
+    let r = rows(&s);
+    assert_eq!(track_drop(&s, &r, -5.0).group, None, "above the first header: outside");
+    assert_eq!(track_drop(&s, &r, 99_999.0), TrackDrop { to: 3, group: None, mark_y: r.total }, "below the last group: outside");
+    assert_eq!(r.rows[0].kind, crate::tgroups::RowKind::Group(0));
+    assert!(s.track_group(g0).is_some() && s.track_group(g2).is_some());
+}
+
+/// Dragging tracks by their colour strip into a group and out of it, and a group by its header's
+/// strip; the drop mark is set in and in the group's colour inside, a plain line outside. The
+/// first track and the last place.
+#[test]
+fn drag_tracks_in_and_out_and_a_whole_group() {
+    let (mut h, g) = grouped(6, &[2, 3], |_| {});
+    let all = ids(&h);
+    // the first track, into the group between its members (with the drop mark on the way)
+    let from = track_strip(&h, 0);
+    let to = pos2(from.x, track_row(&h, 3).top() + 10.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(from)]);
+    h.frames(3);
+    h.frames_with(1, vec![primary(from, true)]);
+    for k in 1..=20 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 20.0))]);
+    }
+    let mut raw = h.raw();
+    if let Some(c) = h.clock.as_mut() {
+        *c += 1.0 / 60.0;
+        raw.time = Some(*c);
+    }
+    let out = h.pass_no_hook(raw);
+    let c = sess(&h).track_group(g).unwrap().color;
+    let gcol = crate::theme::saturated(egui::Color32::from_rgb(c[0], c[1], c[2]));
+    let marked = out.shapes.iter().any(|cs| matches!(&cs.shape, egui::Shape::LineSegment { stroke, .. } if stroke.width == 3.0 && stroke.color == gcol));
+    assert!(marked, "the drop mark shows it lands inside (set in, the group's colour)");
+    h.frames(5);
+    h.frames_with(1, vec![primary(to, false)]);
+    h.frames(5);
+    assert_eq!(ids(&h), vec![all[1], all[2], all[0], all[3], all[4], all[5]], "between the members");
+    assert_eq!(sess(&h).tracks[2].group, Some(g));
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Move Track"));
+    ctrl_z(&mut h);
+    h.frames(3);
+    assert_eq!(ids(&h), all, "undone");
+    // the last member out, to the very end
+    let from = track_strip(&h, 3);
+    let below = track_row(&h, 5).bottom() + 20.0;
+    drag_path(&mut h, &[from, pos2(from.x, below)]);
+    assert_eq!(*ids(&h).last().unwrap(), all[3], "at the end");
+    assert_eq!(sess(&h).tracks[5].group, None, "out of the group");
+    assert_eq!(sess(&h).group_members(g).len(), 1);
+    ctrl_z(&mut h);
+    h.frames(3);
+    // the whole group, by its header's strip, to the top
+    let r = group_row(&h, 0);
+    let from = pos2(r.left() + 5.0, r.center().y);
+    let top = track_row(&h, 0).top() + 3.0;
+    drag_path(&mut h, &[from, pos2(from.x, top)]);
+    assert_eq!(ids(&h), vec![all[2], all[3], all[0], all[1], all[4], all[5]], "the group moved first");
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Move Group"));
+    ctrl_z(&mut h);
+    h.frames(3);
+    assert_eq!(ids(&h), all, "undone");
+}
+
+/// A folded group's members take no clicks, clip hits, border drags or surprise picks: their
+/// selected clips are let go when it folds, a click where a clip would be picks nothing, the
+/// header's lower edge resizes nothing, Shift+click across picks only tracks on screen, a click
+/// on its header picks none of them, and Move Track Up/Down does not move them unseen.
+#[test]
+fn folded_rows_take_no_clicks_hits_or_picks() {
+    let (mut h, g) = grouped(4, &[1, 2], |s| {
+        let id = s.id();
+        s.tracks[1].clips.push(Clip::test(id, 1, 0.0, 30.0));
+        s.selected_clips = vec![id];
+        s.selected_clip = Some(id);
+        s.selected_track = 1;
+    });
+    let ctx = h.ctx.clone();
+    h.app.exec("track.group_fold", &ctx).expect("folds");
+    h.frames(2);
+    assert!(sess(&h).selected_clips.is_empty() && sess(&h).selected_clip.is_none(), "its clips leave the selection");
+    assert!(h.app.multi_drag.lane_places[1].is_none() && h.app.multi_drag.clip_places[1].height() <= 0.0);
+    let head = group_row(&h, 0);
+    let (_, lanes, _) = geo(&h);
+    h.click(pos2(lanes.left() + 40.0, head.center().y));
+    h.frames(2);
+    assert!(sess(&h).selected_clips.is_empty(), "a click in the header row picks no hidden clip");
+    let heights = track_heights(&h);
+    let edge = pos2(lanes.left() + 200.0, head.bottom());
+    drag_path(&mut h, &[edge, edge + vec2(0.0, 30.0)]);
+    assert_eq!(track_heights(&h), heights, "no member's border under the header");
+    // Shift+click from the first track to the last: the folded ones stay unpicked
+    h.click(head_spot(&h, 0));
+    h.click_mods(head_spot(&h, 3), egui::Modifiers::SHIFT);
+    h.frames(2);
+    let picked = sess(&h).picked_tracks.clone();
+    let all = ids(&h);
+    assert!(picked.contains(&all[0]) && picked.contains(&all[3]), "{picked:?}");
+    assert!(!picked.contains(&all[1]) && !picked.contains(&all[2]), "no folded track picked: {picked:?}");
+    // a click on the folded header picks none of its tracks
+    h.click(pos2(head.left() + 120.0, head.bottom() - 3.0));
+    h.frames(2);
+    assert!(sess(&h).picked_tracks.is_empty(), "{:?}", sess(&h).picked_tracks);
+    assert_eq!(sess(&h).selected_track, 1, "its first track is the current one (for the group commands)");
+    assert!(h.app.exec("track.move_down", &ctx).is_err(), "a folded track is not moved unseen");
+    assert_eq!(ids(&h), all);
+    assert!(sess(&h).track_group(g).unwrap().folded);
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("audiocraft-groups-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+fn saved(s: Session, path: &std::path::Path) -> serde_json::Value {
+    let mut h = Harness::new(false, true);
+    h.app.session = Some(s);
+    h.app.session.as_mut().unwrap().path = Some(path.to_path_buf());
+    h.app.save_session(false);
+    serde_json::from_str(&std::fs::read_to_string(path).expect("saved")).expect("json")
+}
+
+fn loaded(path: &std::path::Path) -> Harness {
+    let mut h = Harness::new(false, false);
+    h.app.try_load_session(path).expect("opens");
+    h
+}
+
+/// Saved and opened again: the groups with their names, colours, folding, mute and solo; the
+/// id counter past them. A session without groups is written as before (no new keys); a file
+/// from 1.1.0 opens with every track; what an older version reads of a grouped file is every
+/// track; a damaged file is repaired.
+#[test]
+fn session_files_keep_groups_and_older_ones_open() {
+    let d = temp("files");
+    let p = d.join("g.acsession");
+    let mut s = Session::new("G", 48000, 4);
+    let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+    let g = s.group_tracks(&ids[1..3]).unwrap();
+    {
+        let gm = s.track_group_mut(g).unwrap();
+        gm.name = "Drums".into();
+        gm.color = [9, 8, 7];
+        gm.mute = true;
+        gm.folded = true;
+    }
+    let v = saved(s.clone(), &p);
+    assert!(v["track_groups"].is_array(), "written");
+    let h = loaded(&p);
+    let o = sess(&h);
+    assert_eq!(o.track_groups, s.track_groups, "the groups as they were (folded too)");
+    assert_eq!(o.tracks.iter().map(|t| t.group).collect::<Vec<_>>(), s.tracks.iter().map(|t| t.group).collect::<Vec<_>>());
+    assert!(o.next_id > g, "the id counter counts the groups");
+    // without groups: no new keys
+    let plain = saved(Session::new("P", 48000, 2), &d.join("p.acsession"));
+    assert!(plain.get("track_groups").is_none(), "no track_groups key");
+    assert!(plain["tracks"].as_array().unwrap().iter().all(|t| t.get("group").is_none()), "no group key");
+    // a file from 1.1.0 (no such keys): every track, no group
+    let mut old = v.clone();
+    old.as_object_mut().unwrap().remove("track_groups");
+    for t in old["tracks"].as_array_mut().unwrap() {
+        t.as_object_mut().unwrap().remove("group");
+    }
+    let p11 = d.join("old.acsession");
+    std::fs::write(&p11, serde_json::to_string(&old).unwrap()).unwrap();
+    let h = loaded(&p11);
+    assert_eq!(sess(&h).tracks.len(), 4);
+    assert!(sess(&h).track_groups.is_empty() && sess(&h).tracks.iter().all(|t| t.group.is_none()));
+    // what an older version reads of a grouped file: its tracks, the new fields ignored
+    #[derive(serde::Deserialize)]
+    struct OldTrack {
+        #[allow(dead_code)]
+        id: u64,
+        name: String,
+    }
+    let read: Vec<OldTrack> = serde_json::from_value(v["tracks"].clone()).expect("an older Track reads it");
+    assert_eq!(read.len(), 4);
+    assert_eq!(read[1].name, s.tracks[1].name);
+    // damaged: a repeated group id, an unknown one on a track, members apart, a wild id
+    let mut bad = v.clone();
+    let mut g2 = bad["track_groups"][0].clone();
+    g2["name"] = "Twin".into();
+    bad["track_groups"].as_array_mut().unwrap().push(g2);
+    let mut wild = bad["track_groups"][0].clone();
+    wild["id"] = serde_json::json!(u64::MAX);
+    bad["track_groups"].as_array_mut().unwrap().push(wild);
+    bad["tracks"][3]["group"] = serde_json::json!(g);
+    bad["tracks"][2]["group"] = serde_json::json!(424242u64);
+    bad["tracks"][0]["group"] = serde_json::json!(u64::MAX);
+    let pb = d.join("bad.acsession");
+    std::fs::write(&pb, serde_json::to_string(&bad).unwrap()).unwrap();
+    let h = loaded(&pb);
+    let o = sess(&h);
+    assert_eq!(o.tracks.len(), 4, "every track");
+    for gr in &o.track_groups {
+        let m = o.group_members(gr.id);
+        assert!(!m.is_empty() && o.tracks.iter().filter(|t| t.group == Some(gr.id)).count() == m.len(), "whole: {:?}", o.track_groups);
+        assert!(gr.id <= crate::session::MAX_ID);
+    }
+    assert_eq!(o.track_groups.iter().filter(|x| x.id == g).count(), 1, "one group per id");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Every mute/solo combination of a group plays as if each member had it on, through busses and
+/// sends: a group of tracks, a group holding the bus, a group of a track routed to the bus and a
+/// track sending to it.
+#[test]
+fn group_mute_and_solo_play_as_the_members_would() {
+    let base = || {
+        let mut s = Session::new("t", 48000, 5);
+        let bus = s.tracks[3].id;
+        s.tracks[3].bus = true;
+        s.tracks[2].io.output = Session::bus_name_for(bus);
+        s.tracks[4].send.on = true;
+        s.tracks[4].send.target = Session::bus_name_for(bus);
+        s
+    };
+    let flags = |s: &Session| -> Vec<(bool, bool)> { s.snapshot(&|_| None).tracks.iter().map(|t| (t.audible, t.send_only)).collect() };
+    let mut cases = 0;
+    for members in [vec![0usize, 1], vec![3], vec![2, 4], vec![0, 3]] {
+        for own in 0..4u8 {
+            for (gm, gs) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut s = base();
+                s.tracks[0].mute = own & 1 != 0;
+                s.tracks[1].solo = own & 2 != 0;
+                let mut want = s.clone();
+                for &i in &members {
+                    want.tracks[i].mute |= gm;
+                    want.tracks[i].solo |= gs;
+                }
+                let ids: Vec<u64> = members.iter().map(|&i| s.tracks[i].id).collect();
+                let g = s.group_tracks(&ids).unwrap();
+                // grouping moved them together: compare track by track by id
+                {
+                    let gr = s.track_group_mut(g).unwrap();
+                    gr.mute = gm;
+                    gr.solo = gs;
+                }
+                let got = flags(&s);
+                let w = flags(&want);
+                for (i, t) in s.tracks.iter().enumerate() {
+                    let j = want.tracks.iter().position(|x| x.id == t.id).unwrap();
+                    assert_eq!(got[i], w[j], "members {members:?}, own {own}, group m{gm} s{gs}: track {j}");
+                }
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 64);
+}
+
+/// The sound of a session without groups, of the same session with a group whose Mute and Solo
+/// are off, and folded: bit for bit the same (by hash), and that hash as recorded before groups.
+#[test]
+fn a_quiet_group_renders_bit_exact() {
+    let rate = 48000u32;
+    let mut d = crate::audio::AudioData::new(rate, 1, rate as usize / 2);
+    for (i, v) in d.ch[0].iter_mut().enumerate() {
+        *v = 0.3 * (2.0 * std::f32::consts::PI * 330.0 * i as f32 / rate as f32).sin();
+    }
+    let data = std::sync::Arc::new(d);
+    let make = || {
+        let mut s = Session::new("t", rate, 4);
+        for (k, t) in s.tracks.iter_mut().enumerate() {
+            let mut c = Clip::test(100 + k as u64, 1, 0.01 * k as f64, 0.4);
+            c.gain_db = -3.0 * k as f32;
+            t.clips.push(c);
+            t.pan = -0.5 + 0.3 * k as f32;
+        }
+        let bus = s.tracks[3].id;
+        s.tracks[3].bus = true;
+        s.tracks[3].clips.clear();
+        s.tracks[1].send.on = true;
+        s.tracks[1].send.target = Session::bus_name_for(bus);
+        s.tracks[2].io.output = Session::bus_name_for(bus);
+        s
+    };
+    let hash = |s: &Session| -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mix = s.snapshot(&|_| Some(data.clone()));
+        let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
+        let heard = crate::tests_review::render_left(&mix, &mut cache, rate, 0.0, 40 * 512);
+        let mut hh = std::collections::hash_map::DefaultHasher::new();
+        for v in heard {
+            v.to_bits().hash(&mut hh);
+        }
+        hh.finish()
+    };
+    let plain = make();
+    let h0 = hash(&plain);
+    // the same sound as before track groups existed (recorded with 1.1.0's mix code)
+    assert_eq!(h0, PLAIN_HASH, "a session without groups renders as before");
+    let mut grouped = make();
+    let ids: Vec<u64> = grouped.tracks[1..4].iter().map(|t| t.id).collect();
+    let g = grouped.group_tracks(&ids).unwrap();
+    assert_eq!(hash(&grouped), h0, "a group with neither Mute nor Solo on");
+    grouped.set_group_folded(g, true);
+    assert_eq!(hash(&grouped), h0, "folded");
+    grouped.track_group_mut(g).unwrap().mute = true;
+    assert_ne!(hash(&grouped), h0, "the group's Mute is heard");
+}
+
+/// The hash of `a_quiet_group_renders_bit_exact`'s plain session, recorded with 1.1.0's code.
+const PLAIN_HASH: u64 = 845160994883303999;
+
+/// .sesx has no track groups: the members go out with the group's Mute on them, the window lists
+/// "track group not kept", and the conversion carries mute and solo onto the tracks.
+#[test]
+fn sesx_export_flattens_groups() {
+    let mut s = Session::new("X", 48000, 3);
+    let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+    let g = s.group_tracks(&ids[0..2]).unwrap();
+    s.track_group_mut(g).unwrap().mute = true;
+    let d = temp("sesx");
+    let p = d.join("x.sesx");
+    crate::sesx::export(&s, &[], &p).expect("written");
+    let text = std::fs::read_to_string(&p).unwrap();
+    let mutes = text.matches("name=\"mute\" parameterValue=\"1\"").count();
+    assert_eq!(mutes, 2, "both members go out muted");
+    assert!(crate::compat::issues(&s).iter().any(|i| i.contains("track group not kept")));
+    let mut c = s.clone();
+    crate::compat::convert(&mut c, 0.1);
+    assert!(c.track_groups.is_empty() && c.tracks[0].mute && c.tracks[1].mute && !c.tracks[2].mute);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The assistant sees each track's group and sets it by name (a new name makes a group, an
+/// existing one takes the track in, an empty one takes it out); the group commands run.
+#[test]
+fn the_assistant_lists_and_sets_track_groups() {
+    let mut h = border_session(&[PLAIN; 4], |_| {});
+    // the assistant may edit (Preferences > Control Surface)
+    h.app.prefs.mcp_level = 2;
+    let ctx = h.ctx.clone();
+    let call = |h: &mut Harness, name: &str, args: serde_json::Value| h.app.mcp_call(name, &args, &ctx);
+    call(&mut h, "set_track", serde_json::json!({"track": 0, "group": "Drums"})).expect("a new group");
+    call(&mut h, "set_track", serde_json::json!({"track": 2, "group": "Drums"})).expect("joins");
+    let s = sess(&h);
+    assert_eq!(s.track_groups.len(), 1);
+    assert_eq!(s.track_groups[0].name, "Drums");
+    assert_eq!(s.group_members(s.track_groups[0].id).len(), 2);
+    let list = call(&mut h, "list_tracks", serde_json::json!({})).expect("lists");
+    let tracks = list["tracks"].as_array().unwrap();
+    assert_eq!(tracks[0]["group"]["name"], "Drums");
+    assert!(tracks[3]["group"].is_null());
+    call(&mut h, "run_command", serde_json::json!({"id": "track.group_fold_all"})).expect("runs");
+    assert!(sess(&h).track_groups[0].folded);
+    call(&mut h, "set_track", serde_json::json!({"track": 0, "group": ""})).expect("leaves");
+    let s = sess(&h);
+    assert_eq!(s.group_members(s.track_groups[0].id).len(), 1);
+}
+
+/// What else works with groups: a track added or duplicated below a member joins its group,
+/// Move Track Up/Down goes within a group / out at its edge / past a whole group, deleting the
+/// picked members leaves no empty group, Same Height for All Tracks reaches the folded members,
+/// a member's automation lane shows under it (none while folded), an armed member stays armed
+/// folded, and a hidden member takes no room (all of them hidden: no header either).
+#[test]
+fn existing_track_features_keep_working_with_groups() {
+    let (mut h, g) = grouped(5, &[1, 2], |s| s.selected_track = 2);
+    let ctx = h.ctx.clone();
+    h.app.exec("track.add_below", &ctx).expect("adds");
+    assert_eq!(sess(&h).group_members(g), 1..4, "added below the last member: joins");
+    h.app.session.as_mut().unwrap().selected_track = 1;
+    h.app.exec("track.duplicate", &ctx).expect("duplicates");
+    assert_eq!(sess(&h).group_members(g), 1..5, "duplicated member: joins");
+    // Move Track Up/Down
+    let all = ids(&h);
+    h.app.session.as_mut().unwrap().selected_track = 1;
+    h.app.exec("track.move_up", &ctx).expect("moves");
+    assert_eq!(ids(&h), all, "at the group's top edge it leaves, staying in place");
+    assert_eq!(sess(&h).tracks[1].group, None);
+    assert_eq!(sess(&h).group_members(g), 2..5);
+    h.app.session.as_mut().unwrap().selected_track = 0;
+    h.app.exec("track.move_down", &ctx).expect("moves");
+    assert_eq!(sess(&h).selected_track, 1);
+    h.app.exec("track.move_down", &ctx).expect("moves");
+    assert_eq!(sess(&h).tracks[4].id, all[0], "an ungrouped track passes the whole group");
+    assert_eq!(sess(&h).group_members(g), 1..4);
+    ctrl_z(&mut h);
+    h.frames(2);
+    // delete the picked members: no empty group stays
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let r = s.group_members(g);
+        s.picked_tracks = s.tracks[r].iter().map(|t| t.id).collect();
+    }
+    assert!(h.app.delete_picked_tracks());
+    assert!(sess(&h).track_groups.is_empty(), "the group went with its last track");
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert!(sess(&h).track_group(g).is_some(), "undone");
+    // Same Height for All Tracks reaches the folded members; the lane; arming
+    {
+        let s = h.app.session.as_mut().unwrap();
+        let r = s.group_members(g);
+        s.tracks[r.start].show_vol_env = true;
+        s.tracks[r.start].io.input = "In 1".into();
+        s.tracks[r.start].arm = true;
+        s.tracks[0].height = 111.0;
+        s.touch();
+    }
+    h.frames(3);
+    let first = sess(&h).group_members(g).start;
+    let lane = h.app.multi_drag.lane_places[first].expect("a member's lane");
+    assert!((lane.bottom() - track_row(&h, first).bottom()).abs() < 0.5, "under its own row");
+    let ctx2 = h.ctx.clone();
+    h.app.session.as_mut().unwrap().selected_track = first;
+    h.app.exec("track.group_fold", &ctx2).expect("folds");
+    h.frames(2);
+    assert!(h.app.multi_drag.lane_places[first].is_none(), "no lane while folded");
+    assert!(sess(&h).tracks[first].arm && sess(&h).tracks.iter().any(|t| t.arm && t.can_record()), "an armed member still records folded");
+    crate::tests_app::double_click_border(&mut h, 0, false);
+    assert!(track_heights(&h).iter().all(|t| t.0 == 111.0), "every track, folded ones too: {:?}", track_heights(&h));
+    // hidden members
+    let s = h.app.session.as_mut().unwrap();
+    s.set_group_folded(g, false);
+    let r = s.group_members(g);
+    for i in r.clone() {
+        s.tracks[i].hidden = true;
+    }
+    let lay = rows(s);
+    assert_eq!(lay.rows[lay.group_row[0]].h, 0.0, "every member hidden: no header");
+    s.tracks[r.start].hidden = false;
+    let lay = rows(s);
+    assert_eq!(lay.rows[lay.group_row[0]].h, GROUP_HEAD_H, "one shown: the header comes back");
+}

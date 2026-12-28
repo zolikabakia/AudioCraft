@@ -451,6 +451,10 @@ pub struct Track {
     /// A bus track: other tracks' sends and outputs feed it, and it goes on to the Master.
     #[serde(default)]
     pub bus: bool,
+    /// The track group it is in (`Session::track_groups`); not written when none, so a session
+    /// without groups is saved as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
 }
 
 /// The files the clips of `tracks` play, track by track, clip by clip.
@@ -826,6 +830,10 @@ pub struct Session {
     /// together.
     #[serde(default)]
     pub groups: std::collections::BTreeMap<u64, u64>,
+    /// Track groups (a foldable folder of adjacent tracks; not the clip groups above). Their
+    /// members are side by side in `tracks` (`normalize_track_groups`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track_groups: Vec<crate::tgroups::TrackGroup>,
     /// The Master track is the one selected (its effects show in the Effects Rack).
     #[serde(skip)]
     pub master_selected: bool,
@@ -885,6 +893,8 @@ pub struct HistState {
     pub master: MasterTrack,
     pub master_db: f32,
     pub groups: std::collections::BTreeMap<u64, u64>,
+    /// The track groups, never folded here: folding is a view setting (`tgroups::hist_groups`).
+    pub track_groups: Vec<crate::tgroups::TrackGroup>,
     pub markers: Vec<Marker>,
     pub metronome: Metronome,
 }
@@ -897,6 +907,7 @@ impl Session {
             master: self.master.clone(),
             master_db: self.master_db,
             groups: self.groups.clone(),
+            track_groups: crate::tgroups::hist_groups(&self.track_groups),
             markers: self.markers.clone(),
             metronome: self.metronome.clone(),
         }
@@ -908,6 +919,13 @@ impl Session {
         self.master = h.master.clone();
         self.master_db = h.master_db;
         self.groups = h.groups.clone();
+        // a group keeps its folding: undo never folds or unfolds one (like the track heights)
+        let folded: std::collections::HashSet<u64> =
+            self.track_groups.iter().filter(|g| g.folded).map(|g| g.id).collect();
+        self.track_groups = h.track_groups.clone();
+        for g in self.track_groups.iter_mut() {
+            g.folded = folded.contains(&g.id);
+        }
         self.markers = h.markers.clone();
         self.metronome = h.metronome.clone();
         self.touch();
@@ -926,6 +944,7 @@ impl Session {
             master: MasterTrack::default(),
             metronome: Metronome::default(),
             groups: Default::default(),
+            track_groups: vec![],
             master_selected: false,
             cursor: 0.0,
             view: (0.0, 60.0),
@@ -1095,6 +1114,7 @@ impl Session {
             .iter()
             .flat_map(|t| std::iter::once(t.id).chain(t.clips.iter().map(|c| c.id)))
             .chain(self.groups.values().copied())
+            .chain(self.track_groups.iter().map(|g| g.id))
             .filter(|x| fine(*x))
             .max()
             .unwrap_or(0);
@@ -1165,6 +1185,9 @@ impl Session {
     pub fn touch(&mut self) {
         self.revision += 1;
         self.dirty = true;
+        // every edit leaves the track groups whole (a group's members side by side, no empty
+        // group); free for a session without groups
+        self.normalize_track_groups();
     }
 
     /// Multitrack selection of clips: a plain click selects one clip on its own, Ctrl+click
@@ -1303,9 +1326,12 @@ impl Session {
     /// A fresh stereo track right below track `i` (REVIEW item 152); its index.
     pub fn add_track_below(&mut self, i: usize) -> usize {
         let at = self.add_track(true);
-        let t = self.tracks.remove(at);
+        let mut t = self.tracks.remove(at);
         let to = (i + 1).min(self.tracks.len());
+        // below a group's member: it joins that group
+        t.group = self.tracks.get(i).and_then(|o| o.group);
         self.tracks.insert(to, t);
+        self.touch();
         to
     }
 
@@ -1437,6 +1463,7 @@ impl Session {
                 ..Default::default()
             },
             bus: false,
+            group: None,
         });
         self.touch();
         n
@@ -1630,7 +1657,10 @@ impl Session {
         lookup: &dyn Fn(u64) -> Option<Arc<AudioData>>,
         pre: &dyn Fn(u64) -> Option<PreRange>,
     ) -> Mix {
-        let any_solo = self.tracks.iter().any(|t| t.solo);
+        // mute and solo as played: a track's own or its group's (`track_mute_solo`); without
+        // groups exactly the tracks' own
+        let mute_solo = self.track_mute_solo();
+        let any_solo = mute_solo.iter().any(|m| m.1);
         // a bus id -> its index in the mix (busses are mixed after the tracks feeding them)
         let bus_at = |name: &str, own: u64| -> Option<usize> {
             let id = bus_ref(name)?;
@@ -1641,12 +1671,13 @@ impl Session {
         // a soloed bus keeps the tracks that feed it playing (into it): soloing a bus never
         // leaves it with nothing to play
         // (through busses feeding busses: Drums -> Drum Group -> Mix Bus)
-        let soloed_downstream = |b: usize| self.bus_path(b).iter().any(|i| self.tracks[*i].solo);
+        let soloed_downstream = |b: usize| self.bus_path(b).iter().any(|i| mute_solo[*i].1);
         let tracks = self
             .tracks
             .iter()
             .enumerate()
             .map(|(ti, t)| {
+                let (t_mute, t_solo) = mute_solo[ti];
                 let vol = undb(t.volume_db);
                 let pan = t.pan.clamp(-1.0, 1.0);
                 let pre_range = if t.prerender { pre(t.id) } else { None };
@@ -1721,12 +1752,12 @@ impl Session {
                     // a track sent nowhere ("None") is silent; busses stay audible while
                     // other tracks are soloed (they carry the soloed tracks' sends), and a
                     // track feeding a soloed bus plays into it
-                    audible: !t.mute
-                        && (t.bus || !any_solo || t.solo || feeds_out || feeds_send)
+                    audible: !t_mute
+                        && (t.bus || !any_solo || t_solo || feeds_out || feeds_send)
                         && t.io.output != "None",
                     // only its send is heard: it feeds a soloed bus that way, and is not
                     // soloed itself
-                    send_only: any_solo && !t.bus && !t.solo && !feeds_out && feeds_send,
+                    send_only: any_solo && !t.bus && !t_solo && !feeds_out && feeds_send,
                     rack,
                     fx,
                     mono: !t.stereo,

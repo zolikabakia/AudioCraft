@@ -238,9 +238,9 @@ pub fn check_session_parts(v: &serde_json::Value) -> Result<Vec<String>, String>
     if !v["name"].is_null() && v["name"].as_str().is_none() {
         bad.push("name (not text)".into());
     }
-    const KNOWN: [&str; 14] = [
+    const KNOWN: [&str; 15] = [
         "format", "name", "rate", "master_db", "markers", "files", "relative_files", "library_folder",
-        "tracks", "master", "metronome", "groups", "mix", "bits",
+        "tracks", "master", "metronome", "groups", "mix", "bits", "track_groups",
     ];
     if let Some(o) = v.as_object() {
         unknown.extend(o.keys().filter(|k| !KNOWN.contains(&k.as_str())).cloned());
@@ -252,6 +252,7 @@ pub fn check_session_parts(v: &serde_json::Value) -> Result<Vec<String>, String>
     part::<crate::session::MasterTrack>(v, "master", &mut bad, &mut unknown);
     part::<crate::session::Metronome>(v, "metronome", &mut bad, &mut unknown);
     part::<std::collections::BTreeMap<u64, u64>>(v, "groups", &mut bad, &mut unknown);
+    part::<Vec<crate::tgroups::TrackGroup>>(v, "track_groups", &mut bad, &mut unknown);
     // ids past 2^53 (a damaged or crafted file): the next id would overflow (REVIEW item 93)
     const MAX_ID: u64 = crate::session::MAX_ID;
     if let Ok(tracks) = serde_json::from_value::<Vec<Track>>(v["tracks"].clone()) {
@@ -893,10 +894,16 @@ pub enum Dialog {
         suffix: String,
         result: String,
     },
-    /// Pick a track's colour (track id, colour being edited).
+    /// Pick a track's colour (track id, colour being edited); a track group's colour when the
+    /// id is a group's (ids come from one counter).
     TrackColor {
         track: u64,
         color: [u8; 3],
+    },
+    /// Delete a track group: its tracks stay unless `tracks` is ticked.
+    DeleteGroup {
+        group: u64,
+        tracks: bool,
     },
     /// A file going into the session has another sample rate or bit depth than the session.
     /// `choice`: 1 convert the file, 2 change the session, 3 keep it as it is (plays at the
@@ -1792,6 +1799,38 @@ impl App {
                 s.selected_clips = s.selected_clip.into_iter().collect();
                 s.master.show_vol_env = true;
                 s.master.vol_env = vec![(0.0, 0.0), (3.0, -3.0), (6.0, 0.0)];
+            }
+        }
+        // Diagnostic: a track group of the second and third tracks, for screenshots of how a group
+        // looks (`--groupshot open|folded|selected|narrow`), without changing the normal demo
+        if let Some(i) = args.iter().position(|a| a == "--groupshot") {
+            let mode = args.get(i + 1).map(|s| s.as_str()).unwrap_or("open").to_string();
+            if app.session.is_none() {
+                app.ensure_mixer_session();
+            }
+            app.switch_mode(Mode::Multitrack);
+            if let Some(s) = app.session.as_mut()
+                && s.tracks.len() >= 3
+            {
+                let ids: Vec<u64> = s.tracks.iter().skip(1).take(2).map(|t| t.id).collect();
+                if let Some(g) = s.group_tracks(&ids) {
+                    if let Some(gm) = s.track_group_mut(g) {
+                        gm.name = "Effects".into();
+                    }
+                    match mode.as_str() {
+                        "folded" => {
+                            s.set_group_folded(g, true);
+                        }
+                        "selected" => {
+                            s.selected_track = 2;
+                            s.picked_tracks = vec![s.tracks[2].id];
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if mode == "narrow" {
+                app.prefs.track_header_w = crate::ui_multi::TRACK_HEADER_MIN_W;
             }
         }
         // Diagnostic: pick one whole row of clips and one row's empty spans — exactly what
@@ -5682,6 +5721,9 @@ The take is still open; save it with File > Save As."
         if let Ok(g) = serde_json::from_value(v["groups"].clone()) {
             s.groups = g;
         }
+        if let Ok(g) = serde_json::from_value(v["track_groups"].clone()) {
+            s.track_groups = g;
+        }
         if let Some(m) = v["mix"].as_u64() {
             s.mix = m.min(2) as u8;
         }
@@ -5756,9 +5798,13 @@ The take is still open; save it with File > Save As."
         let thinned = s.sanitize_loaded();
         // busses that route into each other in a loop: one goes to the Master, as it plays
         s.break_bus_loops();
-        // clip groups draw their ids from the same counter (REVIEW item 227)
-        let maxid = maxid.max(s.groups.values().copied().max().unwrap_or(0));
+        // clip groups draw their ids from the same counter (REVIEW item 227), and track groups
+        let maxid = maxid
+            .max(s.groups.values().copied().max().unwrap_or(0))
+            .max(s.track_groups.iter().map(|g| g.id).filter(|id| *id <= crate::session::MAX_ID).max().unwrap_or(0));
         s.next_id = maxid.saturating_add(1);
+        // a damaged file's groups repaired (unknown or repeated ids, members apart, empty groups)
+        s.normalize_track_groups();
         s.path = Some(path.to_path_buf());
         self.finish_open_session(s, path, missing, &unreadable);
         if thinned > 0 {
@@ -6079,6 +6125,15 @@ The take is still open; save it with File > Save As."
 
     /// A track was removed, or the session closed: windows and picks that named rack places by
     /// track index let go (the indices moved or mean nothing now; REVIEW items 141, 153).
+    /// The current track's group (a group header's click makes its first member current).
+    pub fn current_track_group(&self) -> Result<u64, String> {
+        let s = self.session.as_ref().ok_or("Open a multitrack session first.")?;
+        s.tracks
+            .get(s.selected_track)
+            .and_then(|t| t.group)
+            .ok_or_else(|| "The current track is in no group.".to_string())
+    }
+
     pub fn forget_track_windows(&mut self) {
         if self.rack_window.is_some_and(|(t, _)| !matches!(t, crate::rack::RackTarget::File(_))) {
             self.rack_window = None;
@@ -6609,7 +6664,7 @@ pub fn session_json(
         .map(|p| crate::library::relative(dir, p).map(crate::library::dot_slash))
         .collect();
     let lib = crate::library::relative(dir, &crate::library::library_root(dir, &abs));
-    serde_json::json!({
+    let mut v = serde_json::json!({
         "format": "AudioCraft Session 1",
         "name": s.name,
         "rate": s.rate,
@@ -6624,7 +6679,14 @@ pub fn session_json(
         "groups": s.groups,
         "mix": s.mix,
         "bits": s.bits,
-    })
+    });
+    // only a session with track groups says so: one without is written as before
+    if !s.track_groups.is_empty()
+        && let Some(o) = v.as_object_mut()
+    {
+        o.insert("track_groups".into(), serde_json::json!(s.track_groups));
+    }
+    v
 }
 
 impl App {

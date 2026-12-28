@@ -320,6 +320,7 @@ fn is_craft_dialog(d: &Dialog) -> bool {
             | Dialog::ClickPop { .. }
             | Dialog::ConfirmReplace { .. }
             | Dialog::ConfirmReplaceSession { .. }
+            | Dialog::DeleteGroup { .. }
             | Dialog::RecentUnopened { .. }
             | Dialog::ClearMissing { .. }
             | Dialog::Message(..)
@@ -1051,6 +1052,7 @@ impl App {
             Dialog::Gain { .. } => "Gain".to_string(),
             Dialog::Batch { .. } => "Batch Processor".to_string(),
             Dialog::TrackColor { .. } => "Track Color".to_string(),
+            Dialog::DeleteGroup { .. } => "Delete Group".to_string(),
             Dialog::RateMismatch { .. } => "Sample Rate Mismatch".to_string(),
             Dialog::NewFile { .. } => "New Audio File".to_string(),
             Dialog::ConfirmReplace { .. } | Dialog::ConfirmReplaceSession { .. } => "File Already Exists".to_string(),
@@ -1380,6 +1382,20 @@ impl App {
                 }
                 Dialog::NewFile { name, rate, channels, bits, make_default } => {
                     new_file_craft_body(ui, &title, self.editor_canvas, &mut ok, &mut close, name, rate, channels, bits, make_default);
+                }
+                Dialog::DeleteGroup { group, tracks } => {
+                    let (name, n) = self
+                        .session
+                        .as_ref()
+                        .and_then(|s| s.track_group(*group).map(|g| (g.name.clone(), s.group_members(*group).len())))
+                        .unwrap_or_default();
+                    craft_form(ui, &title, Footer::ok_cancel("Delete Group"), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new(format!("Delete the group \u{201c}{name}\u{201d}?")).show(ui);
+                        let _ = Checkbox::new(Bind::bound(tracks))
+                            .label(format!("Also delete its {n} track{}", if n == 1 { "" } else { "s" }))
+                            .show(ui);
+                        craft_note(ui, "Unticked, the tracks stay where they are, ungrouped.");
+                    });
                 }
                 Dialog::ConfirmReplace { path, .. } | Dialog::ConfirmReplaceSession { path, .. } => {
                     let what = format!("The file {} already exists.", path.display());
@@ -2405,13 +2421,25 @@ impl App {
             // Batch runs from its own Run button; OK just leaves the results on screen.
             Dialog::Batch { .. } => {}
             Dialog::TrackColor { track, color } => {
+                let mut group = false;
                 if let Some(s) = self.session.as_mut() {
                     if let Some(t) = s.tracks.iter_mut().find(|t| t.id == *track) {
                         t.color = *color;
+                    } else if let Some(g) = s.track_group_mut(*track) {
+                        g.color = *color;
+                        group = true;
                     }
                     s.touch();
                 }
-                self.session_push("Track Color");
+                self.session_push(if group { "Group Color" } else { "Track Color" });
+            }
+            Dialog::DeleteGroup { group, tracks } => {
+                let gone = self.session.as_mut().map(|s| s.delete_group(*group, *tracks)).unwrap_or(0);
+                if gone > 0 {
+                    self.forget_track_windows();
+                }
+                self.forget_track_picks();
+                self.session_push("Delete Group");
             }
             Dialog::RateMismatch {
                 file_id,

@@ -107,6 +107,15 @@ pub fn issues(s: &Session) -> Vec<String> {
     if curves::has_curves(s.master.vol_env.len(), &s.master.vol_h) {
         out.push("Master: curved volume automation".into());
     }
+    // a .sesx has no track groups: the tracks go out ungrouped, with their group's mute and solo
+    for g in &s.track_groups {
+        let n = s.group_members(g.id).len();
+        out.push(format!(
+            "{}: track group not kept ({n} track{} saved ungrouped, with the group's mute and solo on them)",
+            g.name,
+            if n == 1 { "" } else { "s" }
+        ));
+    }
     let most = crate::sesx::env_max_db();
     if s.master.vol_env.iter().any(|(_, d)| *d > most + 0.01) {
         out.push(format!("Master: volume automation above {most:+.1} dB (lowered to {most:+.1} dB)"));
@@ -128,6 +137,8 @@ fn db_of(g: f32) -> f32 {
 pub fn convert(s: &mut Session, tol_db: f32) -> usize {
     let tol = tol_db.clamp(0.01, 3.0);
     let mut written = 0;
+    // track groups: their mute and solo onto their tracks, the groups gone
+    s.flatten_track_groups();
 
     for t in s.tracks.iter_mut() {
         let eff = effective_fades(t);

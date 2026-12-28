@@ -10,6 +10,38 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.2.0 (2026-12-28)
+
+### Added
+- **Multitrack: track groups (round one).** Group Tracks (Ctrl+Shift+G, the track header's menu,
+  Multitrack > Track) puts the picked tracks, or the current one, in a group: a header row above
+  them with its name (typed in place), colour, track count, Mute, Solo and a fold arrow. Folded,
+  the tracks collapse into that row, which shows their clips as small blocks; Alt+click folds or
+  opens every group. Folding is saved with the session and is never an undo step. Tracks are
+  dragged into and out of a group by their colour strip (a set-in line in the group's colour
+  shows a drop inside), a group by its header's strip; Ungroup keeps the tracks, Delete Group
+  asks whether they go too. A group never changes the sound by itself: its Mute and Solo act as
+  if every member had them on (through busses and sends too), and a session without groups plays
+  bit for bit as before. Commands: `track.group`, `track.ungroup`, `track.group_fold`,
+  `track.group_fold_all`, `track.group_delete`. The assistant (MCP) sees each track's group and
+  sets it by name. Not in this round: a group's own volume, effects or bus, groups inside groups,
+  folding in the Mixer.
+- **Files:** sessions keep their groups (`track_groups`, and `group` on a track; neither is
+  written for a session without groups). An older AudioCraft opens a grouped session with every
+  track, without the groups. A damaged file's groups are repaired. A .sesx save writes the tracks
+  ungrouped with their group's mute and solo, and the compatibility window says so.
+- `--groupshot open|folded|selected|narrow`: a diagnostic for screenshots of a group.
+
+### Changed
+- The Multitrack editor lays out its rows in one place (group headers, tracks; folded and hidden
+  ones take no room) for drawing, scrolling, the vertical navigator, fit-all, drops and the
+  anchors that keep the view still when heights change.
+- Move Track Up/Down: inside a group a track changes places with the next member, at the group's
+  edge it leaves the group, and an ungrouped track passes a whole group. Shift+click on a track
+  header no longer picks hidden or folded tracks in between.
+
+Tests: `src/tests_groups.rs` and the unit tests in `src/tgroups.rs`.
+
 ## 1.1.0 (2026-12-28)
 
 ### Added

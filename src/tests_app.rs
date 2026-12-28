@@ -3516,7 +3516,7 @@ fn the_relink_button_opens_relink_media() {
     assert!(h.app.relink.is_some(), "the Files panel button's command opens it");
 }
 
-fn ctrl_z(h: &mut Harness) {
+pub(crate) fn ctrl_z(h: &mut Harness) {
     let m = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
     h.frames_with(
         2,
@@ -4210,7 +4210,7 @@ fn resizing_tracks_keeps_the_view_where_it_is() {
     let over = lanes.center();
     let under_mouse = |h: &Harness| {
         let s = h.app.session.as_ref().unwrap();
-        crate::ui_multi::track_anchor(&s.tracks, h.app.multi_drag.scroll_y + over.y - lanes.top())
+        crate::tgroups::rows(s).anchor(h.app.multi_drag.scroll_y + over.y - lanes.top())
     };
     let (ti, f) = under_mouse(&h);
     assert!(ti >= 5, "scrolled down: track {ti} is under the mouse");
@@ -4231,13 +4231,13 @@ fn resizing_tracks_keeps_the_view_where_it_is() {
         s.tracks[2].height = 590.0;
     }
     let spot = h.app.multi_drag.scroll_y + 100.0;
-    let at = crate::ui_multi::track_anchor(&h.app.session.as_ref().unwrap().tracks, spot);
+    let at = crate::tgroups::rows(h.app.session.as_ref().unwrap()).anchor(spot);
     h.app.resize_tracks_keeping(100.0, |s| {
         for t in s.tracks.iter_mut() {
             t.height = (t.height * 1.5).clamp(40.0, 600.0);
         }
     });
-    let again = crate::ui_multi::track_anchor(&h.app.session.as_ref().unwrap().tracks, h.app.multi_drag.scroll_y + 100.0);
+    let again = crate::tgroups::rows(h.app.session.as_ref().unwrap()).anchor(h.app.multi_drag.scroll_y + 100.0);
     assert_eq!(again.0, at.0);
     assert!((again.1 - at.1).abs() < 1e-3, "the spot stayed at the same place on screen");
 }
@@ -4259,7 +4259,7 @@ fn alt_wheel_resizes_the_tracks() {
     let steps = h.app.session_hist.len();
     let under = |h: &Harness| {
         let s = h.app.session.as_ref().unwrap();
-        crate::ui_multi::track_anchor(&s.tracks, h.app.multi_drag.scroll_y + over.y - lanes.top())
+        crate::tgroups::rows(s).anchor(h.app.multi_drag.scroll_y + over.y - lanes.top())
     };
     let spot = under(&h);
     for _ in 0..4 {
@@ -9944,7 +9944,7 @@ fn the_master_volume_line_stays_inside_its_lane() {
 
 /// A session of `flags.len()` empty tracks, 64 high with an 80-point automation lane; per track
 /// (hidden, lane open, minimized). `tweak` changes it further; then one undo step records it.
-fn border_session(flags: &[(bool, bool, bool)], tweak: impl FnOnce(&mut crate::session::Session)) -> Harness {
+pub(crate) fn border_session(flags: &[(bool, bool, bool)], tweak: impl FnOnce(&mut crate::session::Session)) -> Harness {
     let mut h = Harness::new(true, true).with_size(1600.0, 1200.0);
     h.clock = Some(100.0);
     {
@@ -9973,24 +9973,24 @@ fn border_session(flags: &[(bool, bool, bool)], tweak: impl FnOnce(&mut crate::s
 }
 
 /// Each track's (height, lane height, minimized, hidden).
-fn track_heights(h: &Harness) -> Vec<(f32, f32, bool, bool)> {
+pub(crate) fn track_heights(h: &Harness) -> Vec<(f32, f32, bool, bool)> {
     h.app.session.as_ref().unwrap().tracks.iter().map(|t| (t.height, t.auto.lane_h, t.minimized, t.hidden)).collect()
 }
 
 /// The undo steps up to the current one.
-fn hist_labels(h: &Harness) -> Vec<String> {
+pub(crate) fn hist_labels(h: &Harness) -> Vec<String> {
     h.app.session_hist.iter().take(h.app.session_hist_pos + 1).map(|e| e.0.clone()).collect()
 }
 
 /// The border under track `ti`'s clips (or under its open lane), in the middle of the clip area.
-fn border_spot(h: &Harness, ti: usize, under_lane: bool) -> Pos2 {
+pub(crate) fn border_spot(h: &Harness, ti: usize, under_lane: bool) -> Pos2 {
     let r = h.app.multi_drag.clip_places[ti];
     let y = if under_lane { h.app.multi_drag.lane_places[ti].expect("the lane is open").bottom() } else { r.bottom() };
     egui::pos2(r.center().x, y)
 }
 
 /// A real-time drag through `pts` (press at the first, release at the last).
-fn drag_path(h: &mut Harness, pts: &[Pos2]) {
+pub(crate) fn drag_path(h: &mut Harness, pts: &[Pos2]) {
     h.frames_with(1, vec![egui::Event::PointerMoved(pts[0])]);
     h.frames_with(3, vec![]);
     h.frames_with(1, vec![primary(pts[0], true)]);
@@ -10005,7 +10005,7 @@ fn drag_path(h: &mut Harness, pts: &[Pos2]) {
 }
 
 /// A double-click at `p`, as on screen (two quick clicks).
-fn double_click_at(h: &mut Harness, p: Pos2) {
+pub(crate) fn double_click_at(h: &mut Harness, p: Pos2) {
     h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
     h.frames_with(3, vec![]);
     for _ in 0..2 {
@@ -10016,7 +10016,7 @@ fn double_click_at(h: &mut Harness, p: Pos2) {
 }
 
 /// A double-click on the border under track `ti`'s clips (or its open lane).
-fn double_click_border(h: &mut Harness, ti: usize, under_lane: bool) {
+pub(crate) fn double_click_border(h: &mut Harness, ti: usize, under_lane: bool) {
     let p = border_spot(h, ti, under_lane);
     double_click_at(h, p);
 }

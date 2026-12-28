@@ -79,11 +79,14 @@ mod tests_dsp_golden;
 #[cfg(test)]
 mod tests_rules;
 #[cfg(test)]
+mod tests_groups;
+#[cfg(test)]
 mod tests_review;
 #[cfg(test)]
 mod tests_verify;
 #[cfg(test)]
 mod tests_sesx_golden;
+mod tgroups;
 mod theme;
 mod tract;
 mod tract_ui;
@@ -120,10 +123,11 @@ Usage:
                                              process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
                                              [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual|converter|console|stats|freq] [--autoshot]
-                                             [--pitch] [--selshot] [--workspace NAME]
+                                             [--pitch] [--selshot] [--workspace NAME] [--groupshot open|folded|selected|narrow]
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot,
                                              --pitch the pitch display, --selshot a multi-clip selection,
+                                             --groupshot a track group (open, folded, a member selected, a narrow header),
                                              --workspace starts in that workspace's layout
   audiocraft --probe-plugin NAME             load one plug-in in its own process and report whether it works
                                              (a diagnostic to run by hand)
@@ -175,6 +179,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "--fxshot",
     "--shot-dialog",
     "--workspace",
+    "--groupshot",
     "--probe-plugin",
     "--batch",
     "--do",
@@ -297,7 +302,7 @@ pub(crate) fn parse_args(pairs: Vec<(String, std::ffi::OsString)>) -> Parsed {
                 continue;
             }
             // app.rs reads these names again from the process arguments; skip the name here
-            "--fxshot" | "--shot-dialog" | "--workspace" => {
+            "--fxshot" | "--shot-dialog" | "--workspace" | "--groupshot" => {
                 let _ = args.next();
                 continue;
             }

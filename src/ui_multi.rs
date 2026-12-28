@@ -145,6 +145,10 @@ pub enum MDrag {
         /// Alt was held when the drag began: the track is copied, not moved.
         copy: bool,
     },
+    /// Dragging a track group by its header's colour strip (with all its tracks).
+    GroupMove {
+        id: u64,
+    },
     /// Dragging the border under a track to change its height.
     TrackH {
         ti: usize,
@@ -341,29 +345,6 @@ enum Hit {
     Gain(u64),
 }
 
-/// Where a clip's volume icon sits: its bottom-left corner.
-/// Where `y` (points from the top of the first track) falls in the tracks: (track index,
-/// fraction into its row). Past the last track: (number of tracks, points past their end).
-pub fn track_anchor(tracks: &[crate::session::Track], y: f32) -> (usize, f32) {
-    let mut top = 0.0f32;
-    for (i, t) in tracks.iter().enumerate() {
-        let h = t.shown_height();
-        if h > 0.0 && y < top + h {
-            return (i, ((y - top) / h).clamp(0.0, 1.0));
-        }
-        top += h;
-    }
-    (tracks.len(), (y - top).max(0.0))
-}
-
-/// The `y` (points from the top of the first track) of an anchor from [`track_anchor`].
-pub fn track_anchor_y(tracks: &[crate::session::Track], (i, f): (usize, f32)) -> f32 {
-    let top: f32 = tracks.iter().take(i).map(|t| t.shown_height()).sum();
-    match tracks.get(i) {
-        Some(t) => top + f * t.shown_height(),
-        None => top + f,
-    }
-}
 
 impl App {
     /// Change the tracks' heights with `resize` while the part of the tracks seen `view_y`
@@ -372,9 +353,10 @@ impl App {
     /// when the view was not at the top.
     pub fn resize_tracks_keeping(&mut self, view_y: f32, resize: impl FnOnce(&mut crate::session::Session)) {
         let Some(s) = self.session.as_mut() else { return };
-        let anchor = track_anchor(&s.tracks, self.multi_drag.scroll_y + view_y);
+        // worked out on the rows as drawn (group headers, folded and hidden tracks included)
+        let anchor = crate::tgroups::rows(s).anchor(self.multi_drag.scroll_y + view_y);
         resize(s);
-        let y = track_anchor_y(&s.tracks, anchor);
+        let y = crate::tgroups::rows(s).anchor_y(anchor);
         self.multi_drag.scroll_y = (y - view_y).max(0.0);
     }
 
@@ -423,7 +405,12 @@ pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl:
     if shift {
         let from = s.selected_track.min(s.tracks.len().saturating_sub(1));
         let (a, b) = (from.min(ti), from.max(ti));
-        let run: Vec<u64> = s.tracks[a..=b].iter().map(|t| t.id).collect();
+        // only tracks on screen: a hidden track or one folded in its group is never picked by
+        // surprise (Delete would remove it unseen)
+        let run: Vec<u64> = (a..=b)
+            .filter(|&i| i == ti || (!s.tracks[i].hidden && !s.track_folded(i)))
+            .map(|i| s.tracks[i].id)
+            .collect();
         if !ctrl {
             s.picked_tracks.clear();
         }
@@ -1072,6 +1059,24 @@ fn minimize_button(ui: &mut egui::Ui, minimized: bool) -> egui::Response {
     })
 }
 
+/// A track group's fold arrow: pointing right when folded, down when open.
+fn fold_arrow(ui: &mut egui::Ui, folded: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::click());
+    let col = if resp.hovered() { Color32::WHITE } else { theme::text_dim() };
+    let c = r.center();
+    let pts = if folded {
+        vec![pos2(c.x - 3.0, c.y - 5.0), pos2(c.x + 4.0, c.y), pos2(c.x - 3.0, c.y + 5.0)]
+    } else {
+        vec![pos2(c.x - 5.0, c.y - 3.0), pos2(c.x + 5.0, c.y - 3.0), pos2(c.x, c.y + 4.0)]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+    resp.on_hover_text(if folded {
+        "Open the group (Alt+click: every group)"
+    } else {
+        "Fold the group into this row (Alt+click: every group)"
+    })
+}
+
 /// Automation mode menu in the original's order (Off, Read, Write, Latch, Touch).
 pub fn automation_combo(
     ui: &mut egui::Ui,
@@ -1247,11 +1252,15 @@ impl App {
         let total_h = total_h.max(1.0);
         let inner = r.shrink2(vec2(2.0, 2.0));
         let scale = inner.height() / total_h.max(view_h);
-        // miniature: one bar per track in its colour
-        let mut y = inner.top();
-        for t in &s.tracks {
-            let h = t.shown_height() * scale;
-            let (_, head, _) = clip_colors(t.color);
+        // miniature: one bar per row (group headers too) in its colour
+        let lay = crate::tgroups::rows(s);
+        for r in lay.rows.iter().filter(|r| r.h > 0.0) {
+            let col = match r.kind {
+                crate::tgroups::RowKind::Group(gi) => s.track_groups.get(gi).map(|g| g.color).unwrap_or([128; 3]),
+                crate::tgroups::RowKind::Track(ti) => s.tracks.get(ti).map(|t| t.color).unwrap_or([128; 3]),
+            };
+            let (_, head, _) = clip_colors(col);
+            let (y, h) = (inner.top() + r.top * scale, r.h * scale);
             p.rect_filled(
                 Rect::from_min_size(
                     pos2(inner.left() + 3.0, y + 0.5),
@@ -1260,7 +1269,6 @@ impl App {
                 0.0,
                 head.gamma_multiply(0.6),
             );
-            y += h;
         }
         let win_top = inner.top() + self.multi_drag.scroll_y * scale;
         let win = Rect::from_min_max(
@@ -1355,19 +1363,18 @@ impl App {
         if resp.double_clicked() {
             // fit every track in the view
             if let Some(s) = self.session.as_mut() {
-                let open: f32 = s
+                // the open tracks on screen grow or shrink; the rest of the rows (group headers,
+                // minimized tracks, lanes) keep their height
+                let lay = crate::tgroups::rows(s);
+                let open_raw: f32 = s
                     .tracks
                     .iter()
-                    .filter(|t| !t.minimized)
-                    .map(|t| t.height)
-                    .sum::<f32>()
-                    .max(1.0);
-                let fixed: f32 = s
-                    .tracks
-                    .iter()
-                    .filter(|t| t.minimized)
-                    .map(|t| t.shown_height())
+                    .enumerate()
+                    .filter(|(i, t)| !t.minimized && lay.track(*i).is_some_and(|r| r.h > 0.0))
+                    .map(|(_, t)| t.height)
                     .sum();
+                let fixed = (lay.total - open_raw).max(0.0);
+                let open = open_raw.max(1.0);
                 let k = ((view_h - fixed).max(40.0) / open).max(0.01);
                 for t in s.tracks.iter_mut() {
                     t.height = (t.height * k).clamp(40.0, 600.0);
@@ -2240,20 +2247,17 @@ impl App {
             .as_ref()
             .map(|s| s.selected_gaps.clone())
             .unwrap_or_default();
-        let total_h: f32 = self
-            .session
-            .as_ref()
-            .unwrap()
-            .tracks
-            .iter()
-            .map(|t| t.shown_height())
-            .sum::<f32>()
+        // the rows (group headers, tracks; folded and hidden ones take no room): one layout
+        let lay = crate::tgroups::rows(self.session.as_ref().unwrap());
+        let total_h: f32 = lay.total
             // blank room under the last track, like the time after the session's end: the
             // last track can be scrolled up away from the bottom edge
             + (tracks_rect.height() * 0.4).max(60.0);
         let max_scroll = (total_h - tracks_rect.height()).max(0.0);
         self.multi_drag.scroll_y = self.multi_drag.scroll_y.clamp(0.0, max_scroll);
-        let mut y = tracks_rect.top() - self.multi_drag.scroll_y;
+        let base_y = tracks_rect.top() - self.multi_drag.scroll_y;
+        // a group header's colour strip was let go at this y: the group moves there
+        let mut group_drop_at: Option<(u64, f32)> = None;
         let mut lane_rects: Vec<Rect> = vec![];
         // the clips' part of each row, and the automation lane under it when open
         let mut clip_rects: Vec<Rect> = vec![];
@@ -2278,13 +2282,23 @@ impl App {
             (e.track_meters.clone(), e.in_peaks.clone())
         };
         for ti in 0..n_tracks {
-            let (th, minimized, lane_h) = {
-                let t = &self.session.as_ref().unwrap().tracks[ti];
-                (t.shown_height(), t.minimized, t.lane_height())
+            let (th, minimized, lane_h, indent, top, group_col) = {
+                let s = self.session.as_ref().unwrap();
+                let t = &s.tracks[ti];
+                let r = lay.track(ti).copied();
+                (
+                    r.map(|r| r.h).unwrap_or(0.0),
+                    t.minimized,
+                    r.map(|r| r.lane_h).unwrap_or(0.0),
+                    r.map(|r| r.indent).unwrap_or(0.0),
+                    r.map(|r| r.top).unwrap_or(lay.total),
+                    s.group_of_track(ti).map(|g| g.color),
+                )
             };
-            let row = Rect::from_min_size(pos2(full.left(), y), vec2(full.width(), th));
-            // the track's own controls sit beside its clips; the open lane gets its own header below
-            let head = Rect::from_min_max(row.min, pos2(lanes.left(), row.bottom() - lane_h));
+            let row = Rect::from_min_size(pos2(full.left(), base_y + top), vec2(full.width(), th));
+            // the track's own controls sit beside its clips (set in when it is a group's member);
+            // the open lane gets its own header below
+            let head = Rect::from_min_max(pos2(row.min.x + indent, row.min.y), pos2(lanes.left(), row.bottom() - lane_h));
             let lane = Rect::from_min_max(pos2(lanes.left(), row.top()), row.max);
             lane_rects.push(lane);
             clip_rects.push(Rect::from_min_max(
@@ -2299,8 +2313,7 @@ impl App {
             } else {
                 None
             });
-            y += th;
-            // a hidden track has no row: nothing painted, no hit areas
+            // a hidden track, or one folded in its group, has no row: nothing painted, no hit areas
             if th <= 0.0 {
                 continue;
             }
@@ -2330,6 +2343,14 @@ impl App {
                     theme::track_lane_b()
                 },
             );
+            // a group's member: the group's colour down its side
+            if let Some(c) = group_col {
+                clip_painter.rect_filled(
+                    Rect::from_min_max(row.min, pos2(row.left() + 4.0, row.bottom())),
+                    0.0,
+                    crate::theme::saturated(Color32::from_rgb(c[0], c[1], c[2])),
+                );
+            }
             // a hard divider keeps the track settings from blending into the timeline.
             // a solid 2px rect just inside the header stays crisp and cannot be hidden by a
             // playhead parked at time 0 (which used to paint over a thin stroked line).
@@ -2474,6 +2495,7 @@ impl App {
             let out_label = s.route_label(&s.tracks[ti].io.output);
             let send_label = s.route_label(&s.tracks[ti].send.target);
             let revision = s.revision;
+            let (g_mute, g_solo) = s.group_of_track(ti).map(|g| (g.mute, g.solo)).unwrap_or((false, false));
             let tr = &mut s.tracks[ti];
             let mut touched = false;
             hui.spacing_mut().item_spacing.y = 3.0;
@@ -2495,12 +2517,29 @@ impl App {
                 if r.changed() {
                     touched = true;
                 }
-                // Mute is green, Solo is yellow
-                if letter_toggle(ui, &mut tr.mute, "M", mute_on(), "Mute") {
+                // Mute is green, Solo is yellow; dimmed while the track's group decides (each
+                // keeps its own state)
+                let m = ui
+                    .scope(|ui| {
+                        if g_mute {
+                            ui.multiply_opacity(0.4);
+                        }
+                        letter_toggle(ui, &mut tr.mute, "M", mute_on(), if g_mute { "Mute (its group is muted, so this track is too)" } else { "Mute" })
+                    })
+                    .inner;
+                if m {
                     touched = true;
                     hist = Some("Mute Track");
                 }
-                if letter_toggle(ui, &mut tr.solo, "S", solo_on(), "Solo") {
+                let so = ui
+                    .scope(|ui| {
+                        if g_solo {
+                            ui.multiply_opacity(0.4);
+                        }
+                        letter_toggle(ui, &mut tr.solo, "S", solo_on(), if g_solo { "Solo (its group is soloed, so this track is too)" } else { "Solo" })
+                    })
+                    .inner;
+                if so {
                     touched = true;
                     hist = Some("Solo Track");
                 }
@@ -3157,9 +3196,211 @@ impl App {
                     header_cmd = Some((ti, "track.height_to_all"));
                     ui.close();
                 }
+                crate::cmenu::sep(ui);
+                if crate::cmenu::item(ui, true, "Group Tracks", "Ctrl+Shift+G", "").clicked() {
+                    // the picked tracks, or this one when it is not among them
+                    if let Some(id) = s.tracks.get(ti).map(|t| t.id)
+                        && !s.picked_tracks.contains(&id)
+                    {
+                        s.picked_tracks.clear();
+                    }
+                    header_cmd = Some((ti, "track.group"));
+                    ui.close();
+                }
+                if s.tracks.get(ti).is_some_and(|t| t.group.is_some())
+                    && crate::cmenu::item(ui, true, "Ungroup Tracks", "", "").clicked()
+                {
+                    header_cmd = Some((ti, "track.ungroup"));
+                    ui.close();
+                }
             });
             if self.session.as_ref().unwrap().tracks.len() != n_tracks {
                 break;
+            }
+        }
+        // ---------- track groups: a header row above each group's tracks (fold arrow, name,
+        // how many tracks, the group's Mute and Solo; colour strip to drag the group by or
+        // double-click for its colour). A folded group shows its tracks' clips small in that row.
+        if self.session.as_ref().is_some_and(|s| s.tracks.len() == n_tracks) {
+            let heads: Vec<(usize, f32, f32)> = lay
+                .rows
+                .iter()
+                .filter_map(|r| match r.kind {
+                    crate::tgroups::RowKind::Group(gi) if r.h > 0.0 => Some((gi, r.top, r.h)),
+                    _ => None,
+                })
+                .collect();
+            for (gi, top, h) in heads {
+                let row = Rect::from_min_size(pos2(full.left(), base_y + top), vec2(full.width(), h));
+                if row.bottom() < tracks_rect.top() || row.top() > tracks_rect.bottom() {
+                    continue;
+                }
+                let Some(g) = self.session.as_ref().and_then(|s| s.track_groups.get(gi)).cloned() else {
+                    continue;
+                };
+                let s = self.session.as_ref().unwrap();
+                let members = s.group_members(g.id);
+                let head = Rect::from_min_max(row.min, pos2(lanes.left(), row.bottom()));
+                let lane = Rect::from_min_max(pos2(lanes.left(), row.top()), row.max);
+                let gcol = crate::theme::saturated(Color32::from_rgb(g.color[0], g.color[1], g.color[2]));
+                let picked = !members.is_empty()
+                    && s.tracks[members.clone()].iter().all(|t| s.picked_tracks.contains(&t.id));
+                clip_painter.rect_filled(head, 0.0, if picked { theme::track_head_sel() } else { theme::track_head() });
+                clip_painter.rect_filled(head, 0.0, gcol.gamma_multiply(0.12));
+                clip_painter.rect_filled(lane, 0.0, gcol.gamma_multiply(if g.folded { 0.16 } else { 0.08 }));
+                clip_painter.rect_filled(
+                    Rect::from_min_max(pos2(lanes.left() - 2.0, row.top()), pos2(lanes.left(), row.bottom())),
+                    0.0,
+                    theme::track_divider(),
+                );
+                clip_painter.line_segment(
+                    [pos2(full.left(), row.bottom()), pos2(full.right(), row.bottom())],
+                    Stroke::new(1.0, crate::theme::gray(12)),
+                );
+                // folded: each shown member's clips as small blocks in its colour, at their times
+                if g.folded {
+                    let shown: Vec<usize> = members.clone().filter(|&i| !s.tracks[i].hidden).collect();
+                    if !shown.is_empty() {
+                        let band = ((h - 8.0) / shown.len() as f32).clamp(2.0, 8.0);
+                        let mut by = row.center().y - band * shown.len() as f32 * 0.5;
+                        let lp = clip_painter.with_clip_rect(lane.intersect(tracks_rect));
+                        for &i in &shown {
+                            let t = &s.tracks[i];
+                            let (_, headc, _) = clip_colors(t.color);
+                            for c in &t.clips {
+                                let x0 = x_of(c.start).max(lanes.left());
+                                let x1 = x_of(c.end()).min(lanes.right());
+                                if x1 <= x0 {
+                                    continue;
+                                }
+                                lp.rect_filled(
+                                    Rect::from_min_max(pos2(x0, by + 0.5), pos2(x1.max(x0 + 1.0), by + band - 0.5)),
+                                    1.0,
+                                    if c.muted { headc.gamma_multiply(0.4) } else { headc },
+                                );
+                            }
+                            by += band;
+                        }
+                    }
+                }
+                let strip = Rect::from_min_size(head.min, vec2(COLOR_STRIP_W, h));
+                clip_painter.rect_filled(strip, 0.0, gcol);
+                if head.shrink2(vec2(8.0, 4.0)).intersect(tracks_rect).height() < 10.0 {
+                    continue;
+                }
+                let hresp = ui.interact(head, ui.scope_id().with(("ghead", g.id)), Sense::click());
+                let sresp = ui.interact(strip.intersect(tracks_rect), ui.scope_id().with(("gstrip", g.id)), Sense::click_and_drag());
+                if sresp.hovered() || sresp.dragged() {
+                    ui.ctx().set_cursor_icon(if sresp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+                }
+                if sresp.double_clicked() {
+                    want_color = Some((g.id, g.color));
+                }
+                if sresp.drag_started() {
+                    self.multi_drag.drag = MDrag::GroupMove { id: g.id };
+                }
+                let sresp = sresp.on_hover_text("Drag to move the group with its tracks, double-click to change its colour");
+                if sresp.drag_stopped() {
+                    if let (MDrag::GroupMove { id }, Some(pp)) = (self.multi_drag.drag, sresp.interact_pointer_pos()) {
+                        group_drop_at = Some((id, pp.y));
+                    }
+                    self.multi_drag.drag = MDrag::None;
+                }
+                let inner_h = 20.0f32.min(h - 4.0);
+                let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                    pos2(head.left() + COLOR_STRIP_W + 5.0, row.center().y - inner_h * 0.5),
+                    pos2(head.right() - 8.0, row.center().y + inner_h * 0.5),
+                )));
+                hui.set_clip_rect(tracks_rect.intersect(head));
+                let n = members.len();
+                let s = self.session.as_mut().unwrap();
+                let mut fold_click: Option<bool> = None;
+                let mut touched = false;
+                let mut renamed = false;
+                hui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    if fold_arrow(ui, g.folded).clicked() {
+                        fold_click = Some(ui.input(|i| i.modifiers.alt));
+                    }
+                    let Some(gm) = s.track_group_mut(g.id) else { return };
+                    let w = (ui.available_width() - 2.0 * 23.0 - 22.0).max(30.0);
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut gm.name)
+                            .desired_width(w)
+                            .font(FontId::proportional(12.0)),
+                    );
+                    // one undo step when the typing ends (the name it had when typing began)
+                    let key = ui.scope_id().with(("group_name_was", g.id));
+                    if r.gained_focus() {
+                        let was = g.name.clone();
+                        ui.data_mut(|d| d.insert_temp(key, was));
+                    }
+                    if r.changed() {
+                        touched = true;
+                    }
+                    if r.lost_focus() {
+                        let was: Option<String> = ui.data(|d| d.get_temp(key));
+                        renamed = was.is_some_and(|w| w != gm.name);
+                    }
+                    ui.label(egui::RichText::new(format!("{n}")).small().color(theme::text_dim()))
+                        .on_hover_text(format!("{n} track{} in the group", if n == 1 { "" } else { "s" }));
+                    if letter_toggle(ui, &mut gm.mute, "M", mute_on(), "Mute the group (every track of it)") {
+                        touched = true;
+                        hist = Some("Mute Group");
+                    }
+                    if letter_toggle(ui, &mut gm.solo, "S", solo_on(), "Solo the group (as if every track of it were soloed)") {
+                        touched = true;
+                        hist = Some("Solo Group");
+                    }
+                });
+                if touched {
+                    s.touch();
+                }
+                if renamed {
+                    hist = Some("Rename Group");
+                }
+                // folding is a view change: never an undo step
+                match fold_click {
+                    Some(true) => {
+                        s.fold_all_groups(!g.folded);
+                    }
+                    Some(false) => {
+                        s.set_group_folded(g.id, !g.folded);
+                    }
+                    None => {}
+                }
+                if hresp.clicked() {
+                    // an open group's tracks are picked (what Delete and the track commands take);
+                    // a folded group's are out of sight, so none is (Delete never removes them
+                    // unseen): its first track just becomes the current one, for the group commands
+                    s.picked_tracks = if g.folded {
+                        vec![]
+                    } else {
+                        s.tracks[members.clone()].iter().map(|t| t.id).collect()
+                    };
+                    s.selected_track = members.start;
+                    s.master_selected = false;
+                    header_picked = true;
+                }
+                crate::cmenu::context(ui, "Track Group", &hresp, |ui| {
+                    if crate::cmenu::item(ui, true, if g.folded { "Open Group" } else { "Fold Group" }, "", "").clicked() {
+                        header_cmd = Some((members.start, "track.group_fold"));
+                        ui.close();
+                    }
+                    if crate::cmenu::item(ui, true, "Fold or Unfold All Groups", "", "").clicked() {
+                        header_cmd = Some((members.start, "track.group_fold_all"));
+                        ui.close();
+                    }
+                    crate::cmenu::sep(ui);
+                    if crate::cmenu::item(ui, true, "Ungroup Tracks", "", "").clicked() {
+                        header_cmd = Some((members.start, "track.ungroup"));
+                        ui.close();
+                    }
+                    if crate::cmenu::item(ui, true, "Delete Group...", "", "").clicked() {
+                        header_cmd = Some((members.start, "track.group_delete"));
+                        ui.close();
+                    }
+                });
             }
         }
         if header_picked {
@@ -3191,59 +3432,69 @@ impl App {
         if let Some((id, color)) = want_color {
             self.dialog = Some(crate::app::Dialog::TrackColor { track: id, color });
         }
-        if let Some((from, y, true)) = track_drop {
-            // Alt+drag: a copy of the track (its clips and effects) goes where it was dropped
-            let to = lane_rects
-                .iter()
-                .position(|r| y < r.center().y)
-                .unwrap_or(lane_rects.len());
-            if let Some(s) = self.session.as_mut()
-                && let Some(src) = s.tracks.get(from).cloned() {
+        // a dropped track goes between the rows around the pointer: into a group (under its
+        // header, between its members, over the lower half of its last one) or outside; a
+        // folded group takes nothing (the drop goes above or below it)
+        if let Some((from, y, copy)) = track_drop
+            && let Some(s) = self.session.as_mut()
+        {
+            let d = crate::tgroups::track_drop(s, &crate::tgroups::rows(s), y - base_y);
+            if copy {
+                // Alt+drag: a copy of the track (its clips and effects) goes where it was dropped
+                if let Some(src) = s.tracks.get(from).cloned() {
                     let (tid, mut nid) = (s.id(), s.next_id + 1);
-                    let copy = crate::workflows::duplicate_track(&src, format!("{} copy", src.name), tid, &mut nid);
+                    let mut copy = crate::workflows::duplicate_track(&src, format!("{} copy", src.name), tid, &mut nid);
+                    copy.group = d.group;
                     s.next_id = nid.max(s.next_id);
-                    let to = to.min(s.tracks.len());
+                    let to = d.to.min(s.tracks.len());
                     s.tracks.insert(to, copy);
                     s.selected_track = to;
                     s.picked_tracks.clear();
                     s.touch();
                     hist = Some("Duplicate Track");
                 }
-        } else if let Some((from, y, false)) = track_drop {
-            // the track goes where it was dropped (between the rows around the pointer)
-            let to = lane_rects
-                .iter()
-                .position(|r| y < r.center().y)
-                .unwrap_or(lane_rects.len());
-            if let Some(s) = self.session.as_mut()
-                && from < s.tracks.len() {
-                    let to = if to > from { to - 1 } else { to }.min(s.tracks.len() - 1);
-                    if to != from {
-                        let t = s.tracks.remove(from);
-                        s.tracks.insert(to, t);
-                        s.selected_track = to;
-                        s.touch();
-                        hist = Some("Move Track");
-                    }
-                }
-        }
-        // while a track is dragged, a line shows where it will land
-        if let MDrag::TrackMove { .. } = self.multi_drag.drag
-            && let Some(pp) = ui.ctx().pointer_latest_pos() {
-                let to = lane_rects
-                    .iter()
-                    .position(|r| pp.y < r.center().y)
-                    .unwrap_or(lane_rects.len());
-                let y = lane_rects
-                    .get(to)
-                    .map(|r| r.top())
-                    .or(lane_rects.last().map(|r| r.bottom()))
-                    .unwrap_or(tracks_rect.top());
-                clip_painter.line_segment(
-                    [pos2(full.left(), y), pos2(lanes.right(), y)],
-                    Stroke::new(2.0, theme::accent()),
-                );
+            } else if s.move_track_to(from, d.to, d.group) {
+                hist = Some("Move Track");
             }
+        }
+        // a dropped group goes between the other groups and ungrouped tracks
+        if let Some((id, y)) = group_drop_at
+            && let Some(s) = self.session.as_mut()
+        {
+            let (to, _) = crate::tgroups::group_drop(s, &crate::tgroups::rows(s), y - base_y);
+            if s.move_group_to(id, to) {
+                hist = Some("Move Group");
+            }
+        }
+        // while a track or a group is dragged, a line shows where it will land: set in, in the
+        // group's colour and with a tick at its start, when it lands inside a group
+        if let (MDrag::TrackMove { .. } | MDrag::GroupMove { .. }, Some(pp), Some(s)) =
+            (self.multi_drag.drag, ui.ctx().pointer_latest_pos(), self.session.as_ref())
+        {
+            let lay_now = crate::tgroups::rows(s);
+            let (mark_y, inside) = match self.multi_drag.drag {
+                MDrag::GroupMove { .. } => (crate::tgroups::group_drop(s, &lay_now, pp.y - base_y).1, None),
+                _ => {
+                    let d = crate::tgroups::track_drop(s, &lay_now, pp.y - base_y);
+                    (d.mark_y, d.group.and_then(|g| s.track_group(g)).map(|g| g.color))
+                }
+            };
+            let y = base_y + mark_y;
+            match inside {
+                Some(c) => {
+                    let col = crate::theme::saturated(Color32::from_rgb(c[0], c[1], c[2]));
+                    let x0 = full.left() + crate::tgroups::GROUP_INDENT + COLOR_STRIP_W;
+                    clip_painter.line_segment([pos2(x0, y), pos2(lanes.right(), y)], Stroke::new(3.0, col));
+                    clip_painter.line_segment([pos2(x0, y - 6.0), pos2(x0, y + 6.0)], Stroke::new(3.0, col));
+                }
+                None => {
+                    clip_painter.line_segment(
+                        [pos2(full.left(), y), pos2(lanes.right(), y)],
+                        Stroke::new(2.0, theme::accent()),
+                    );
+                }
+            }
+        }
         if let Some((ti, slot)) = want_slot {
             if let Some(s) = &mut self.session {
                 s.selected_track = ti;
@@ -3317,8 +3568,8 @@ impl App {
                 let Some(lane) = clip_rects.get(ti) else {
                     continue;
                 };
-                if t.hidden {
-                    // a hidden track's clips are neither drawn nor hit
+                if t.hidden || s.track_folded(ti) {
+                    // a hidden or folded track's clips are neither drawn nor hit
                     hits.extend(t.clips.iter().map(|c| (Rect::NOTHING, c.id, ti)));
                     continue;
                 }
@@ -3877,7 +4128,11 @@ impl App {
         for (ti, lr) in lane_rects.iter().enumerate() {
             // a hidden track has no border: its zone lay on the border of the visible track above
             // it and, registered later, took that track's drags
-            if self.session.as_ref().and_then(|s| s.tracks.get(ti)).is_none_or(|t| t.hidden) {
+            if self
+                .session
+                .as_ref()
+                .is_none_or(|s| s.tracks.get(ti).is_none_or(|t| t.hidden) || s.track_folded(ti))
+            {
                 continue;
             }
             let cb = clip_rects

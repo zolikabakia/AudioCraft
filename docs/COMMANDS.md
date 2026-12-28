@@ -118,6 +118,11 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.height_small` | Track Height: Small |  | Make the selected track small. |
 | `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
 | `track.height_large` | Track Height: Large |  | Make the selected track large. |
+| `track.group` | Group Tracks | Ctrl+Shift+G | Put the picked tracks (or the current track) in a new track group: a folder with its own header row that folds them away. They come together at the first one's place. A group never changes the sound by itself. |
+| `track.ungroup` | Ungroup Tracks |  | Take the current track's group apart; its tracks stay where they are. |
+| `track.group_fold` | Fold or Unfold Group |  | Fold the current track's group into its header row (which shows its clips small), or open it again. A view change: not an undo step, saved with the session. |
+| `track.group_fold_all` | Fold or Unfold All Groups |  | Fold every track group, or open them all when all are folded (Alt+click a group's arrow does the same). |
+| `track.group_delete` | Delete Group... |  | Delete the current track's group; asks whether its tracks go too (they stay unless you say so). |
 | `track.height_to_all` | Same Height for All Tracks |  | Give every track the selected track's height (and its automation lane's height when that lane is open); minimized and hidden tracks take it for when they are opened. Also: double-click a track's bottom border. |
 | `diagnostics.scan` | Diagnostics: Scan |  | Scan the current file for the problem chosen in the Diagnostics panel (clicks, clipping, silence or audio). |
 | `diagnostics.repair_all` | Diagnostics: Repair All |  | Repair, delete or mark everything the last Diagnostics scan found in the current file. |

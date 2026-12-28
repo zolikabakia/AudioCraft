@@ -797,6 +797,7 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             },
             vol_env,
             bus: is_bus,
+            group: None,
         };
         if is_bus {
             track.send.level_db = -96.0;
@@ -1076,7 +1077,10 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
             hw => format!("outputID=\"-1\" type=\"hardware\" name=\"{}\"", esc(hw)),
         }
     };
+    // a .sesx has no track groups: each track carries its group's mute and solo
+    let mute_solo = s.track_mute_solo();
     for (ti, t) in s.tracks.iter().enumerate() {
+        let (t_mute, t_solo) = mute_solo.get(ti).copied().unwrap_or((t.mute, t.solo));
         let tag = if t.bus { "busTrack" } else { "audioTrack" };
         x.push_str(&format!(
             "      <{tag} id=\"{}\" index=\"{}\" select=\"{}\" visible=\"true\">\n",
@@ -1102,7 +1106,7 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
             t.io.automation,
             t.io.monitor,
             t.arm,
-            t.solo,
+            t_solo,
             t.io.invert,
             route(out)
         ));
@@ -1220,7 +1224,7 @@ pub fn export(s: &Session, files: &[String], path: &Path) -> Result<(), String> 
         write_keys(&mut x, &pan, r, |v| (v as f64 * 100.0).round());
         x.push_str(&format!(
             "        <component componentID=\"Audition.Mute\" id=\"trackMute\" name=\"Mute\" powered=\"true\">\n          <parameter index=\"0\" name=\"mute\" parameterValue=\"{}\"/>\n        </component>\n",
-            if t.mute { 1 } else { 0 }
+            if t_mute { 1 } else { 0 }
         ));
         x.push_str(&format!("      </{tag}>\n"));
     }

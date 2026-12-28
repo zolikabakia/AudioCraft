@@ -860,7 +860,7 @@ fn tool_list() -> Value {
          "inputSchema": obj(json!({"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "minimum": 0}}), &["start", "end"]),
          "annotations": moves},
         {"name": "set_track", "title": "Change a track",
-         "description": "Change a multitrack track: its name, volume (dB, -60..+15), pan (-100 left .. 100 right), mute or solo. One undoable step.",
+         "description": "Change a multitrack track: its name, volume (dB, -60..+15), pan (-100 left .. 100 right), mute, solo, or track group (by name: an existing group takes it in, a new name makes a group, an empty name takes it out). One undoable step.",
          "annotations": moves,
          "inputSchema": obj(json!({
             "track": {"type": "integer", "minimum": 0, "description": "track index from list_tracks"},
@@ -868,7 +868,8 @@ fn tool_list() -> Value {
             "volume_db": {"type": "number", "minimum": crate::session::TRACK_DB_MIN, "maximum": crate::session::TRACK_DB_MAX},
             "pan": {"type": "number", "minimum": -100, "maximum": 100},
             "mute": {"type": "boolean"},
-            "solo": {"type": "boolean"}
+            "solo": {"type": "boolean"},
+            "group": {"type": "string", "maxLength": 64, "description": "the track group to put it in, by name (a new group when none has that name); an empty name takes it out of its group"}
          }), &["track"])},
         {"name": "get_changes", "title": "What changed since you last looked",
          "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time. At most 100 come at once: `more` says there are others after `latest`; `missed` counts changes too old to be listed any more; `restarted` means AudioCraft started again and the numbers began afresh.",
@@ -1623,8 +1624,36 @@ impl App {
                     t.solo = v;
                     changed.push("solo");
                 }
+                let group_req = args.get("group").and_then(|v| v.as_str()).map(|g| {
+                    g.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+                });
+                if group_req.is_some() {
+                    changed.push("group");
+                }
                 if changed.is_empty() {
-                    return Err("nothing to change: give name, volume_db, pan, mute or solo".into());
+                    return Err("nothing to change: give name, volume_db, pan, mute, solo or group".into());
+                }
+                if let Some(name) = group_req {
+                    let cur = s.tracks[i].group;
+                    if name.is_empty() {
+                        // out of its group, just below it
+                        if let Some(g) = cur {
+                            let end = s.group_members(g).end;
+                            s.move_track_to(i, end, None);
+                        }
+                    } else if let Some(g) = s.track_groups.iter().find(|g| g.name == name).map(|g| g.id) {
+                        if cur != Some(g) {
+                            let end = s.group_members(g).end;
+                            s.move_track_to(i, end, Some(g));
+                        }
+                    } else {
+                        let id = s.tracks[i].id;
+                        if let Some(g) = s.group_tracks(&[id])
+                            && let Some(gm) = s.track_group_mut(g)
+                        {
+                            gm.name = name;
+                        }
+                    }
                 }
                 let msg = format!("track {i} {}", changed.join(", "));
                 self.session_push("Assistant: Track");
@@ -2380,6 +2409,13 @@ impl App {
                         "pan": (t.pan * 100.0).round(),
                         "mute": t.mute,
                         "solo": t.solo,
+                        // its track group (null: none); the group's mute and solo act on it too
+                        "group": t.group.and_then(|g| s.track_group(g)).map(|g| json!({
+                            "name": g.name,
+                            "folded": g.folded,
+                            "mute": g.mute,
+                            "solo": g.solo,
+                        })),
                         "prerender": t.prerender,
                         "bus": t.bus,
                         "output": route_out(s, &t.io.output),

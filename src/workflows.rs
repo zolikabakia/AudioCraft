@@ -441,6 +441,7 @@ mod tests {
             show_vol_env: false,
             auto: Default::default(),
             bus: false,
+            group: None,
         };
         let mut next = 50;
         let copy = duplicate_track(&track, "Track 1 copy".into(), 4, &mut next);

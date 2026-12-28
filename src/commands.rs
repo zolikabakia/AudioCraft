@@ -642,6 +642,36 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Make the selected track large."
     ),
     (
+        "track.group",
+        "Group Tracks",
+        "Ctrl+Shift+G",
+        "Put the picked tracks (or the current track) in a new track group: a folder with its own header row that folds them away. They come together at the first one's place. A group never changes the sound by itself."
+    ),
+    (
+        "track.ungroup",
+        "Ungroup Tracks",
+        "",
+        "Take the current track's group apart; its tracks stay where they are."
+    ),
+    (
+        "track.group_fold",
+        "Fold or Unfold Group",
+        "",
+        "Fold the current track's group into its header row (which shows its clips small), or open it again. A view change: not an undo step, saved with the session."
+    ),
+    (
+        "track.group_fold_all",
+        "Fold or Unfold All Groups",
+        "",
+        "Fold every track group, or open them all when all are folded (Alt+click a group's arrow does the same)."
+    ),
+    (
+        "track.group_delete",
+        "Delete Group...",
+        "",
+        "Delete the current track's group; asks whether its tracks go too (they stay unless you say so)."
+    ),
+    (
         "track.height_to_all",
         "Same Height for All Tracks",
         "",
@@ -1974,20 +2004,8 @@ impl App {
                     .ok_or("Open a multitrack session first.")?;
                 let n = s.tracks.len();
                 let i = s.selected_track.min(n.saturating_sub(1));
-                let j = if up {
-                    i.checked_sub(1)
-                } else {
-                    (i + 1 < n).then_some(i + 1)
-                };
-                let Some(j) = j else {
-                    return Err(format!(
-                        "The track is already at the {}.",
-                        if up { "top" } else { "bottom" }
-                    ));
-                };
-                s.tracks.swap(i, j);
-                s.selected_track = j;
-                s.touch();
+                // with track groups: within a group, out of it at its edge, past a whole one
+                s.move_track_step(i, up)?;
                 self.forget_track_picks();
                 self.session_push("Move Track");
             }
@@ -2040,6 +2058,47 @@ impl App {
                         t.minimized = false;
                     }
                 }
+            }
+            "track.group" => {
+                self.need_session()?;
+                let s = self.session.as_mut().ok_or("Open a multitrack session first.")?;
+                let ids: Vec<u64> = if s.picked_tracks.is_empty() {
+                    s.tracks.get(s.selected_track).map(|t| vec![t.id]).unwrap_or_default()
+                } else {
+                    s.picked_tracks.clone()
+                };
+                let n = ids.iter().filter(|id| s.tracks.iter().any(|t| t.id == **id)).count();
+                s.group_tracks(&ids).ok_or("Select a track first.")?;
+                self.session_push("Group Tracks");
+                self.status = format!("{n} track{} grouped", if n == 1 { "" } else { "s" });
+            }
+            "track.ungroup" => {
+                let gid = self.current_track_group()?;
+                if let Some(s) = self.session.as_mut() {
+                    s.ungroup(gid);
+                }
+                self.session_push("Ungroup Tracks");
+            }
+            "track.group_fold" => {
+                let gid = self.current_track_group()?;
+                if let Some(s) = self.session.as_mut() {
+                    let folded = s.track_group(gid).is_some_and(|g| g.folded);
+                    // a view change: never an undo step
+                    s.set_group_folded(gid, !folded);
+                }
+            }
+            "track.group_fold_all" => {
+                self.need_session()?;
+                let s = self.session.as_mut().ok_or("Open a multitrack session first.")?;
+                if s.track_groups.is_empty() {
+                    return Err("The session has no track groups.".into());
+                }
+                let fold = s.track_groups.iter().any(|g| !g.folded);
+                s.fold_all_groups(fold);
+            }
+            "track.group_delete" => {
+                let gid = self.current_track_group()?;
+                self.dialog = Some(crate::app::Dialog::DeleteGroup { group: gid, tracks: false });
             }
             "track.height_to_all" => {
                 self.need_session()?;

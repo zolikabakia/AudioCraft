@@ -137,6 +137,16 @@ they warn you:
   time selection, and Multitrack playback stopping after the last clip once the sound has died
   away. Each Preferences page says at the top which of its settings are not connected yet
   (now only the control-surface device and parallel effects).
+- **Track groups:** pick tracks and choose Group Tracks (Ctrl+Shift+G; the track header's menu
+  or Multitrack > Track). A group is a folder with its own header row: its name (typed in place),
+  colour, the number of its tracks, and a fold arrow that folds its tracks into that one row,
+  which then shows their clips small (Alt+click folds or opens every group; folding is saved with
+  the session but is no undo step). The group's Mute and Solo act on all its tracks, which keep
+  their own buttons (dimmed while the group decides). Drag tracks into or out of a group by their
+  colour strip (the drop line is set in and in the group's colour when it lands inside), and drag
+  the header's strip to move the whole group. Ungroup keeps the tracks; Delete Group asks whether
+  they go too. A group never changes the sound by itself; a .sesx save writes the tracks
+  ungrouped with the group's mute and solo on them.
 - **Bus tracks:** Multitrack > Track > Add Stereo Bus Track. A track's send (Sends header
   view: on, level, pre/post fader) or its whole output (output menu > Bus) can feed a bus, and a
   bus can feed another bus (Drums → Drum Group → Mix Bus; never in a loop). Busses are mixed

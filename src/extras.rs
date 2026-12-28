@@ -784,12 +784,14 @@ impl App {
         let mut armed = false;
         if self.mode == Mode::Multitrack
             && let Some(s) = &self.session {
-                for t in &s.tracks {
+                // a track muted by its group is muted for monitoring too
+                let mute_solo = s.track_mute_solo();
+                for (ti, t) in s.tracks.iter().enumerate() {
                     if !t.can_record() {
                         continue;
                     }
                     armed |= t.arm || t.io.monitor;
-                    if t.io.monitor && !t.mute {
+                    if t.io.monitor && !mute_solo.get(ti).is_some_and(|m| m.0) {
                         monitors.push(crate::engine::Monitor {
                             chans: input_channels(&t.io.input),
                             gain: crate::audio::undb(t.volume_db),
