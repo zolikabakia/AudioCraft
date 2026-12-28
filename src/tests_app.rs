@@ -9878,3 +9878,64 @@ fn issue628_the_stretch_preview_follows_a_new_selection_and_an_edit() {
     assert!(h.app.extra.stretch_gen > before, "new pieces are made from the edited audio");
     h.app.stop();
 }
+
+/// The person's report (1.0.7): with the Master's volume lane open and the view scrolled past a
+/// keyframe, the Master's yellow envelope line ran left out of its lane over the Master's header
+/// (volume knob, fx, output name). The lane, its line and its name are drawn clipped to the
+/// lane now, like the tracks' lanes.
+#[test]
+fn the_master_volume_line_stays_inside_its_lane() {
+    let mut h = Harness::new(true, true);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.master.show_vol_env = true;
+        s.master.automation = 1;
+        // keyframes before, inside and after the visible range
+        s.master.vol_env = vec![(0.5, 0.0), (2.0, -6.0), (9.0, -3.0), (60.0, -12.0)];
+        s.master.vol_h.clear();
+        s.view = (6.0, 18.0);
+        s.touch();
+    }
+    h.frames(3);
+    let raw = h.raw();
+    let out = h.pass_no_hook(raw);
+    let label = shape_texts(&out.shapes)
+        .into_iter()
+        .find(|t| t.0 == "Master Volume")
+        .expect("the Master's volume lane is drawn")
+        .1;
+    // the lane's name sits 6 px into the lane
+    let lane_left = label.left() - 6.0;
+    let screen = Rect::from_min_size(Pos2::ZERO, h.size);
+    let mut reaching_left = 0;
+    for cs in &out.shapes {
+        match &cs.shape {
+            egui::Shape::Path(p)
+                if p.stroke.color == egui::epaint::ColorMode::Solid(crate::ui_multi::VOL_COL)
+                    && p.points.iter().all(|q| q.y >= label.top() - 4.0) =>
+            {
+                if p.points.iter().any(|q| q.x < lane_left - 1.0) {
+                    reaching_left += 1;
+                }
+                assert!(
+                    cs.clip_rect.left() >= lane_left - 1.0,
+                    "the Master's envelope is painted left of its lane (clip {:?}, lane starts at {lane_left})",
+                    cs.clip_rect
+                );
+                assert!(
+                    cs.clip_rect.right() <= screen.right() + 0.5,
+                    "the Master's envelope is clipped inside the window (clip {:?})",
+                    cs.clip_rect
+                );
+            }
+            egui::Shape::Text(t) if t.galley.text() == "Master Volume" => {
+                assert!(cs.clip_rect.left() >= lane_left - 1.0, "the lane's name is clipped to the lane");
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        reaching_left > 0,
+        "the view is scrolled past the first keyframe: the line's points reach left of the lane"
+    );
+}

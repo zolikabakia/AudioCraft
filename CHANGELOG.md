@@ -10,6 +10,14 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.0.7 (2026-12-28)
+
+### Fixed
+- **Multitrack, Master volume lane:** with the view scrolled or zoomed past a keyframe (or the
+  start of the envelope), the Master's yellow volume line ran left out of its lane over the
+  Master's header (volume knob, fx, output name). The lane, its line and its name are now drawn
+  clipped to the lane, like the tracks' lanes. Test: `the_master_volume_line_stays_inside_its_lane`.
+
 ## 1.0.6 (2026-12-24)
 
 ### Fixed

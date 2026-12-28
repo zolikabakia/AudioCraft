@@ -5400,12 +5400,15 @@ impl App {
                     pos2(lanes.left(), master.top() + 4.0),
                     pos2(master.right(), master.bottom() - 2.0),
                 );
-                paint_lane_bg(&p, ar);
+                // clipped to the lane, like the tracks' lanes: a keyframe left of the view sends
+                // the line over the Master's header otherwise
+                let ap = p.with_clip_rect(ar.intersect(p.clip_rect()));
+                paint_lane_bg(&ap, ar);
                 let line = {
                     let m = &self.session.as_ref().unwrap().master;
-                    paint_auto_env(&p, ar, &m.vol_env, &m.vol_h, &x_of, false, true, m.automation != 0)
+                    paint_auto_env(&ap, ar, &m.vol_env, &m.vol_h, &x_of, false, true, m.automation != 0)
                 };
-                p.text(
+                ap.text(
                     pos2(ar.left() + 6.0, ar.top() + 3.0),
                     egui::Align2::LEFT_TOP,
                     "Master Volume",
