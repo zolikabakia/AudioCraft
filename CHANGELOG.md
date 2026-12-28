@@ -10,6 +10,32 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.1.0 (2026-12-28)
+
+### Added
+- **Multitrack: Same Height for All Tracks.** Double-click a track's bottom border and every
+  track takes that track's height; the border under an open automation lane gives its lane's
+  height too. Minimized and hidden tracks stay so and take the height for when they are opened
+  or shown; a minimized track that is double-clicked opens. One undo step; the border stays
+  under the mouse. Also a command (`track.height_to_all`) in the track header's menu, beside
+  the Height entries. Tests: `double_click_on_a_track_border_gives_every_track_its_height`,
+  `double_click_under_a_lane_or_on_a_minimized_track`, `double_click_keeps_the_border_under_the_mouse`,
+  `same_height_for_all_tracks_command`.
+
+### Fixed
+- **Multitrack, track borders:** dragging a track's bottom border logged "Resize Track" but no
+  track changed height. A hidden track still had a border zone (on the border of the visible
+  track above it, and it took the drag), and with its automation lane open it also had a lane
+  lying over that track. A hidden track now has no row, lane, border or hit area, and a click on
+  a row's edge never picks one. Test: `hidden_tracks_never_take_a_visible_tracks_border_drag`,
+  `a_click_on_a_rows_edge_never_picks_a_hidden_track`.
+- **Multitrack, open automation lane:** a press right on the border between a track's clips and
+  its open lane (or on the lane's bottom border) did nothing: the lane's click area covered half
+  of the border's zone. It now stops 3 points short of both borders; its keyframes and line stay
+  clickable. Test: `the_border_over_an_open_lane_resizes_the_track`.
+- **Undo:** a border drag that ends at the height it began with adds no "Resize Track" step and
+  no longer renames the step before it. Test: `a_border_drag_that_changes_nothing_logs_nothing`.
+
 ## 1.0.7 (2026-12-28)
 
 ### Fixed

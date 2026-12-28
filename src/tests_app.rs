@@ -9939,3 +9939,296 @@ fn the_master_volume_line_stays_inside_its_lane() {
         "the view is scrolled past the first keyframe: the line's points reach left of the lane"
     );
 }
+
+// ---- 1.1.0: track borders with hidden tracks; Same Height for All Tracks
+
+/// A session of `flags.len()` empty tracks, 64 high with an 80-point automation lane; per track
+/// (hidden, lane open, minimized). `tweak` changes it further; then one undo step records it.
+fn border_session(flags: &[(bool, bool, bool)], tweak: impl FnOnce(&mut crate::session::Session)) -> Harness {
+    let mut h = Harness::new(true, true).with_size(1600.0, 1200.0);
+    h.clock = Some(100.0);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        while s.tracks.len() < flags.len() {
+            let n = s.tracks.len();
+            s.add_track_below(n - 1);
+        }
+        s.tracks.truncate(flags.len());
+        for (t, &(hidden, lane, min)) in s.tracks.iter_mut().zip(flags) {
+            t.clips.clear();
+            t.height = 64.0;
+            t.auto.lane_h = 80.0;
+            t.hidden = hidden;
+            t.show_vol_env = lane;
+            t.minimized = min;
+        }
+        s.selected_track = 0;
+        tweak(s);
+        s.touch();
+    }
+    h.frames(4);
+    h.app.session_push("Test Layout");
+    h.frames(4);
+    h
+}
+
+/// Each track's (height, lane height, minimized, hidden).
+fn track_heights(h: &Harness) -> Vec<(f32, f32, bool, bool)> {
+    h.app.session.as_ref().unwrap().tracks.iter().map(|t| (t.height, t.auto.lane_h, t.minimized, t.hidden)).collect()
+}
+
+/// The undo steps up to the current one.
+fn hist_labels(h: &Harness) -> Vec<String> {
+    h.app.session_hist.iter().take(h.app.session_hist_pos + 1).map(|e| e.0.clone()).collect()
+}
+
+/// The border under track `ti`'s clips (or under its open lane), in the middle of the clip area.
+fn border_spot(h: &Harness, ti: usize, under_lane: bool) -> Pos2 {
+    let r = h.app.multi_drag.clip_places[ti];
+    let y = if under_lane { h.app.multi_drag.lane_places[ti].expect("the lane is open").bottom() } else { r.bottom() };
+    egui::pos2(r.center().x, y)
+}
+
+/// A real-time drag through `pts` (press at the first, release at the last).
+fn drag_path(h: &mut Harness, pts: &[Pos2]) {
+    h.frames_with(1, vec![egui::Event::PointerMoved(pts[0])]);
+    h.frames_with(3, vec![]);
+    h.frames_with(1, vec![primary(pts[0], true)]);
+    for w in pts.windows(2) {
+        for k in 1..=15 {
+            h.frames_with(1, vec![egui::Event::PointerMoved(w[0] + (w[1] - w[0]) * (k as f32 / 15.0))]);
+        }
+    }
+    h.frames_with(5, vec![]);
+    h.frames_with(1, vec![primary(pts[pts.len() - 1], false)]);
+    h.frames_with(5, vec![]);
+}
+
+/// A double-click at `p`, as on screen (two quick clicks).
+fn double_click_at(h: &mut Harness, p: Pos2) {
+    h.frames_with(1, vec![egui::Event::PointerMoved(p)]);
+    h.frames_with(3, vec![]);
+    for _ in 0..2 {
+        h.frames_with(1, vec![primary(p, true)]);
+        h.frames_with(1, vec![primary(p, false)]);
+    }
+    h.frames_with(5, vec![]);
+}
+
+/// A double-click on the border under track `ti`'s clips (or its open lane).
+fn double_click_border(h: &mut Harness, ti: usize, under_lane: bool) {
+    let p = border_spot(h, ti, under_lane);
+    double_click_at(h, p);
+}
+
+/// Drags the border under track `ti`'s clips down by `dy` and checks that only that track got
+/// taller, logged as "Resize Track".
+fn drag_resizes_only(h: &mut Harness, ti: usize, dy: f32, what: &str) {
+    let before = track_heights(h);
+    let p = border_spot(h, ti, false);
+    drag_path(h, &[p, p + vec2(0.0, dy)]);
+    let after = track_heights(h);
+    for (k, (b, a)) in before.iter().zip(&after).enumerate() {
+        if k == ti {
+            assert!((a.0 - (b.0 + dy)).abs() < 1.5, "{what}: track {ti} went {} -> {} (wanted +{dy}); all: {after:?}", b.0, a.0);
+            assert_eq!(a.1, b.1, "{what}: its lane kept its height");
+        } else {
+            assert_eq!(a, b, "{what}: track {k} changed while track {ti}'s border was dragged");
+        }
+    }
+    assert_eq!(hist_labels(h).last().map(String::as_str), Some("Resize Track"), "{what}");
+}
+
+/// The person's report: dragging a track's bottom border logged "Resize Track" but no track
+/// changed height. A hidden track (no height on screen) still had a border zone, right on the
+/// visible track's above it and registered later, so the hidden track took the drag. Hidden
+/// tracks first, last and several in a row; with their lanes open too (a hidden track's lane
+/// lay over the track above and took the drag).
+#[test]
+fn hidden_tracks_never_take_a_visible_tracks_border_drag() {
+    for lanes_on_hidden in [false, true] {
+        let f = |hidden: bool| (hidden, hidden && lanes_on_hidden, false);
+        let mut h = border_session(&[f(true), f(false), f(true), f(true), f(false), f(true)], |_| {});
+        let what = if lanes_on_hidden { "hidden tracks with lanes open" } else { "hidden tracks" };
+        drag_resizes_only(&mut h, 1, 40.0, what);
+        drag_resizes_only(&mut h, 4, 30.0, what);
+        for ti in [0usize, 2, 3, 5] {
+            assert!(h.app.multi_drag.lane_places[ti].is_none(), "{what}: hidden track {ti} has no lane on screen");
+            assert!(h.app.multi_drag.clip_places[ti].height() <= 0.0, "{what}: hidden track {ti} has no row");
+        }
+    }
+}
+
+/// A click right on the top edge of the first shown track, with a hidden track before it, picks
+/// the shown track (the hidden one's empty row lay on that edge and was taken as hit).
+#[test]
+fn a_click_on_a_rows_edge_never_picks_a_hidden_track() {
+    let mut h = border_session(&[(true, false, false), (false, false, false), (false, false, false)], |s| s.selected_track = 2);
+    let r = h.app.multi_drag.clip_places[1];
+    h.click(egui::pos2(r.center().x, r.top()));
+    h.frames(3);
+    assert_eq!(h.app.session.as_ref().unwrap().selected_track, 1, "the shown track is picked");
+}
+
+/// A visible track with its automation lane open: a press right on the border between its
+/// clips and its lane resizes the track (the lane, registered later, covered the zone's lower
+/// half), right on the lane's bottom border resizes the lane, and the lane's keyframes and
+/// line still take their clicks.
+#[test]
+fn the_border_over_an_open_lane_resizes_the_track() {
+    let mut h = border_session(&[(false, true, false), (false, false, false)], |s| {
+        s.tracks[0].io.automation = 1;
+    });
+    drag_resizes_only(&mut h, 0, 30.0, "border over an open lane");
+    // the lane's bottom border changes the lane
+    let p = border_spot(&h, 0, true);
+    drag_path(&mut h, &[p, p + vec2(0.0, 25.0)]);
+    let t = track_heights(&h)[0];
+    assert!((t.1 - 105.0).abs() < 1.5 && (t.0 - 94.0).abs() < 1.5, "the lane got taller, the track kept its height: {t:?}");
+    // a click on the lane's line (no keyframes yet: a flat line) adds a keyframe there
+    let lane = h.app.multi_drag.lane_places[0].unwrap();
+    h.frames(1);
+    let raw = h.raw();
+    let out = h.pass_no_hook(raw);
+    let line_y = out
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            egui::Shape::Path(p)
+                if p.points.len() >= 2
+                    && p.points.iter().all(|q| lane.contains(*q))
+                    && p.points.iter().all(|q| (q.y - p.points[0].y).abs() < 0.5) =>
+            {
+                Some(p.points[0].y)
+            }
+            _ => None,
+        })
+        .expect("the lane's flat line is drawn");
+    h.click(egui::pos2(lane.center().x, line_y));
+    h.frames(3);
+    let tid = h.app.session.as_ref().unwrap().tracks[0].id;
+    assert_eq!(h.app.session.as_ref().unwrap().tracks[0].vol_env.len(), 1, "a click on the line adds a keyframe");
+    // that keyframe moved to the lane's top, just under the border, still takes its drag
+    h.app.session.as_mut().unwrap().tracks[0].vol_env[0].1 = 15.0;
+    h.app.session.as_mut().unwrap().touch();
+    h.frames(4);
+    let spot = key_spot(&h, crate::keys::EnvTarget::TrackVol(tid), 0).expect("the keyframe is drawn");
+    let border = h.app.multi_drag.clip_places[0].bottom();
+    assert!(spot.y - border < 8.0, "the keyframe sits by the border ({} under it)", spot.y - border);
+    let before = h.app.session.as_ref().unwrap().tracks[0].vol_env.clone();
+    let hb = track_heights(&h)[0];
+    drag_path(&mut h, &[spot, spot + vec2(30.0, 20.0)]);
+    assert_ne!(h.app.session.as_ref().unwrap().tracks[0].vol_env, before, "the keyframe moved");
+    assert_eq!(track_heights(&h)[0], hb, "the track kept its height");
+}
+
+/// A drag on a border that ends at the height it began with adds no undo step and renames
+/// none ("Resize Track" took the name of the step before it).
+#[test]
+fn a_border_drag_that_changes_nothing_logs_nothing() {
+    let mut h = border_session(&[(false, false, false), (false, false, false)], |_| {});
+    let (labels, heights) = (hist_labels(&h), track_heights(&h));
+    let p = border_spot(&h, 0, false);
+    drag_path(&mut h, &[p, p + vec2(0.0, 30.0), p]);
+    assert_eq!(track_heights(&h), heights, "back where it began");
+    assert_eq!(hist_labels(&h), labels, "no step added or renamed");
+    h.click(p);
+    h.frames(3);
+    assert_eq!(hist_labels(&h), labels, "a click on the border logs nothing");
+}
+
+/// The person's wish: a double-click on a track's bottom border gives every track that track's
+/// height. Minimized and hidden tracks stay so but take it too; one undo step, undone and
+/// redone in one go; a second double-click (nothing left to change) logs nothing; the two
+/// clicks log no "Resize Track".
+#[test]
+fn double_click_on_a_track_border_gives_every_track_its_height() {
+    let flags = [(false, false, false), (false, false, true), (true, false, false), (false, true, false), (false, false, false)];
+    let mut h = border_session(&flags, |s| s.tracks[0].height = 120.0);
+    let (labels, before) = (hist_labels(&h), track_heights(&h));
+    double_click_border(&mut h, 0, false);
+    let after = track_heights(&h);
+    for (k, t) in after.iter().enumerate() {
+        assert_eq!(t.0, 120.0, "track {k} took the height: {after:?}");
+        assert_eq!(t.1, 80.0, "track {k}: the lanes keep theirs (the border under the clips)");
+        assert_eq!((t.2, t.3), (before[k].2, before[k].3), "track {k} stays minimized/hidden as it was");
+    }
+    let mut want = labels.clone();
+    want.push("Same Height for All Tracks".into());
+    assert_eq!(hist_labels(&h), want, "one step, no Resize Track");
+    double_click_border(&mut h, 0, false);
+    assert_eq!(hist_labels(&h), want, "nothing changed: nothing logged");
+    ctrl_z(&mut h);
+    h.frames(3);
+    assert_eq!(track_heights(&h), before, "undo brings every height back");
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.redo", &ctx).expect("redo");
+    h.frames(3);
+    assert_eq!(track_heights(&h), after, "redo gives them the height again");
+}
+
+/// Under an open automation lane the double-click copies the lane's height too; on a minimized
+/// track it opens the track and uses its stored height.
+#[test]
+fn double_click_under_a_lane_or_on_a_minimized_track() {
+    let mut h = border_session(&[(false, true, false), (false, false, false), (false, false, false)], |s| {
+        s.tracks[0].height = 90.0;
+        s.tracks[0].auto.lane_h = 150.0;
+    });
+    double_click_border(&mut h, 0, true);
+    assert!(track_heights(&h).iter().all(|t| t.0 == 90.0 && t.1 == 150.0), "height and lane height: {:?}", track_heights(&h));
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Same Height for All Tracks"));
+
+    let mut h = border_session(&[(false, false, false), (false, false, true), (false, false, false)], |s| {
+        s.tracks[1].height = 130.0;
+    });
+    double_click_border(&mut h, 1, false);
+    let t = track_heights(&h);
+    assert!(!t[1].2, "the double-clicked minimized track is opened");
+    assert!(t.iter().all(|t| t.0 == 130.0), "every track takes its stored height: {t:?}");
+}
+
+/// The double-clicked border stays under the mouse when the rows above it change height with
+/// the view scrolled down.
+#[test]
+fn double_click_keeps_the_border_under_the_mouse() {
+    let mut h = border_session(&[(false, false, false); 8], |s| {
+        for t in s.tracks.iter_mut() {
+            t.height = 150.0;
+        }
+        s.tracks[4].height = 100.0;
+    });
+    h.app.multi_drag.scroll_y = 300.0;
+    h.frames(3);
+    let p = border_spot(&h, 4, false);
+    double_click_at(&mut h, p);
+    assert!(track_heights(&h).iter().all(|t| t.0 == 100.0));
+    let y = border_spot(&h, 4, false).y;
+    assert!((y - p.y).abs() < 1.5, "the border moved from {} to {y}", p.y);
+}
+
+/// The same as a command for the selected track, beside the Track Height entries: undo and
+/// redo; the lane's height comes along when the track's lane is open.
+#[test]
+fn same_height_for_all_tracks_command() {
+    assert!(crate::commands::find("track.height_to_all").is_some());
+    let mut h = border_session(&[(false, false, false), (false, true, false), (true, false, false)], |s| {
+        s.tracks[1].height = 77.0;
+        s.tracks[1].auto.lane_h = 120.0;
+        s.selected_track = 1;
+    });
+    let ctx = h.ctx.clone();
+    let before = track_heights(&h);
+    h.app.exec("track.height_to_all", &ctx).expect("runs");
+    let after = track_heights(&h);
+    assert!(after.iter().all(|t| t.0 == 77.0 && t.1 == 120.0), "{after:?}");
+    assert!(after[2].3, "the hidden track stays hidden");
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Same Height for All Tracks"));
+    let n = hist_labels(&h).len();
+    h.app.exec("track.height_to_all", &ctx).expect("runs");
+    assert_eq!(hist_labels(&h).len(), n, "nothing to change: no step");
+    h.app.exec("edit.undo", &ctx).expect("undo");
+    assert_eq!(track_heights(&h), before);
+    h.app.exec("edit.redo", &ctx).expect("redo");
+    assert_eq!(track_heights(&h), after);
+}

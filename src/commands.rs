@@ -642,6 +642,12 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Make the selected track large."
     ),
     (
+        "track.height_to_all",
+        "Same Height for All Tracks",
+        "",
+        "Give every track the selected track's height (and its automation lane's height when that lane is open); minimized and hidden tracks take it for when they are opened. Also: double-click a track's bottom border."
+    ),
+    (
         "diagnostics.scan",
         "Diagnostics: Scan",
         "",
@@ -2033,6 +2039,16 @@ impl App {
                         };
                         t.minimized = false;
                     }
+                }
+            }
+            "track.height_to_all" => {
+                self.need_session()?;
+                let s = self.session.as_ref().ok_or("Open a multitrack session first.")?;
+                let i = s.selected_track;
+                let t = s.tracks.get(i).ok_or("Select a track first.")?;
+                let lane = t.show_vol_env && !t.minimized;
+                if !self.height_to_all(i, lane, 0.0) {
+                    self.status = "Every track already has this height".into();
                 }
             }
             "diagnostics.scan" => {

@@ -118,6 +118,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.height_small` | Track Height: Small |  | Make the selected track small. |
 | `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
 | `track.height_large` | Track Height: Large |  | Make the selected track large. |
+| `track.height_to_all` | Same Height for All Tracks |  | Give every track the selected track's height (and its automation lane's height when that lane is open); minimized and hidden tracks take it for when they are opened. Also: double-click a track's bottom border. |
 | `diagnostics.scan` | Diagnostics: Scan |  | Scan the current file for the problem chosen in the Diagnostics panel (clicks, clipping, silence or audio). |
 | `diagnostics.repair_all` | Diagnostics: Repair All |  | Repair, delete or mark everything the last Diagnostics scan found in the current file. |
 | `track.duplicate` | Duplicate Track | Ctrl+Shift+D | Copy the selected track and all its clips. |

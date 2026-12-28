@@ -701,9 +701,10 @@ impl Track {
             self.height + self.lane_height()
         }
     }
-    /// Height of the open automation lane under the clips (0 when closed).
+    /// Height of the open automation lane under the clips (0 when closed, and for a minimized
+    /// or hidden track: neither shows its lane).
     pub fn lane_height(&self) -> f32 {
-        if self.show_vol_env && !self.minimized {
+        if self.show_vol_env && !self.minimized && !self.hidden {
             self.auto.lane_h.clamp(40.0, 600.0)
         } else {
             0.0

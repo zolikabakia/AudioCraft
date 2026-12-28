@@ -150,6 +150,9 @@ pub enum MDrag {
         ti: usize,
         start_h: f32,
         start_y: f32,
+        /// The track's height and minimized state before the drag: a drag that changed
+        /// neither records no undo step.
+        before: (f32, bool),
     },
     /// Moving a volume-automation point (usize::MAX is the Master lane).
     AutoPoint {
@@ -373,6 +376,43 @@ impl App {
         resize(s);
         let y = track_anchor_y(&s.tracks, anchor);
         self.multi_drag.scroll_y = (y - view_y).max(0.0);
+    }
+
+    /// Every track takes track `ti`'s height, and with `lane` its automation lane's height too
+    /// (a double-click on its bottom border, or Same Height for All Tracks). Minimized and
+    /// hidden tracks keep that state and take the height for when they are opened or shown; a
+    /// minimized `ti` is opened, with its stored height. The spot `view_y` points below the top
+    /// of the tracks' area stays where it is on screen. One undo step; false (and no step) when
+    /// nothing changed.
+    pub fn height_to_all(&mut self, ti: usize, lane: bool, view_y: f32) -> bool {
+        let Some((h, lh, was_min)) = self
+            .session
+            .as_ref()
+            .and_then(|s| s.tracks.get(ti))
+            .map(|t| (t.height, t.auto.lane_h, t.minimized))
+        else {
+            return false;
+        };
+        let changed = was_min
+            || self.session.as_ref().is_some_and(|s| {
+                s.tracks.iter().any(|t| t.height != h || (lane && t.auto.lane_h != lh))
+            });
+        if !changed {
+            return false;
+        }
+        self.resize_tracks_keeping(view_y, |s| {
+            for t in s.tracks.iter_mut() {
+                t.height = h;
+                if lane {
+                    t.auto.lane_h = lh;
+                }
+            }
+            if let Some(t) = s.tracks.get_mut(ti) {
+                t.minimized = false;
+            }
+        });
+        self.session_push("Same Height for All Tracks");
+        true
     }
 }
 
@@ -2260,6 +2300,10 @@ impl App {
                 None
             });
             y += th;
+            // a hidden track has no row: nothing painted, no hit areas
+            if th <= 0.0 {
+                continue;
+            }
             if row.bottom() < tracks_rect.top() || row.top() > tracks_rect.bottom() {
                 continue;
             }
@@ -3109,6 +3153,10 @@ impl App {
                         ui.close();
                     }
                 }
+                if crate::cmenu::item(ui, true, "Same Height for All Tracks", "", "").clicked() {
+                    header_cmd = Some((ti, "track.height_to_all"));
+                    ui.close();
+                }
             });
             if self.session.as_ref().unwrap().tracks.len() != n_tracks {
                 break;
@@ -3269,6 +3317,11 @@ impl App {
                 let Some(lane) = clip_rects.get(ti) else {
                     continue;
                 };
+                if t.hidden {
+                    // a hidden track's clips are neither drawn nor hit
+                    hits.extend(t.clips.iter().map(|c| (Rect::NOTHING, c.id, ti)));
+                    continue;
+                }
                 let (bg, headc, wavec) = clip_colors(t.color);
                 for c in &t.clips {
                     let x0 = x_of(c.start);
@@ -3819,8 +3872,14 @@ impl App {
         }
         self.host_editor_canvas(ui, resp.id);
         // the border under each track's clips makes the track taller or shorter; the border
-        // under an open automation lane changes the lane's height
+        // under an open automation lane changes the lane's height. A double-click on either gives
+        // every track this track's height (under the lane: its lane's height too).
         for (ti, lr) in lane_rects.iter().enumerate() {
+            // a hidden track has no border: its zone lay on the border of the visible track above
+            // it and, registered later, took that track's drags
+            if self.session.as_ref().and_then(|s| s.tracks.get(ti)).is_none_or(|t| t.hidden) {
+                continue;
+            }
             let cb = clip_rects
                 .get(ti)
                 .map(|r| r.bottom())
@@ -3841,7 +3900,7 @@ impl App {
                 let zr = ui.interact(
                     zone,
                     ui.scope_id().with(("track_border", ti, lane_border)),
-                    Sense::drag(),
+                    Sense::click_and_drag(),
                 );
                 if zr.hovered() || zr.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
@@ -3872,6 +3931,7 @@ impl App {
                             ti,
                             start_h: h,
                             start_y: y0,
+                            before: t.map(|t| (t.height, t.minimized)).unwrap_or((h, false)),
                         }
                     };
                 }
@@ -3883,6 +3943,7 @@ impl App {
                                 ti: dti,
                                 start_h,
                                 start_y,
+                                ..
                             } => {
                                 if let Some(t) = s.tracks.get_mut(dti) {
                                     t.minimized = false;
@@ -3902,12 +3963,28 @@ impl App {
                         }
                     }
                 if zr.drag_stopped() {
-                    // a resized track is its own undo step, so undoing a later change keeps the height
-                    if matches!(self.multi_drag.drag, MDrag::TrackH { .. }) {
+                    // a resized track is its own undo step, so undoing a later change keeps the
+                    // height; a drag that changed nothing adds (or renames) no step
+                    if let MDrag::TrackH { ti: dti, before, .. } = self.multi_drag.drag
+                        && self
+                            .session
+                            .as_ref()
+                            .and_then(|s| s.tracks.get(dti))
+                            .is_some_and(|t| (t.height, t.minimized) != before)
+                    {
                         self.session_push("Resize Track");
                     }
                     self.multi_drag.drag = MDrag::None;
                 }
+                if zr.double_clicked() {
+                    // the double-clicked border stays under the mouse
+                    self.height_to_all(ti, lane_border, yb - tracks_rect.top());
+                }
+                let _ = zr.on_hover_text(if lane_border {
+                    "Drag to make the automation lane taller or shorter; double-click to give every track this track's height and lane height"
+                } else {
+                    "Drag to make the track taller or shorter; double-click to give every track this height"
+                });
             }
         }
 
@@ -3920,8 +3997,11 @@ impl App {
         let snap_time = |x: f32| -> f64 { (t_of(x).max(0.0) * snap_rate).round() / snap_rate };
         for (ti, full_r, line) in &auto_lanes {
             let r = full_r.shrink2(vec2(0.0, 3.0));
+            // 3 points short of each edge: the borders over and under the lane (registered
+            // earlier) keep their whole zones, so a press right on a border resizes; the
+            // keyframes, registered later, stay clickable there
             let aresp = ui.interact(
-                full_r.intersect(tracks_rect),
+                full_r.shrink2(vec2(0.0, 3.0)).intersect(tracks_rect),
                 ui.scope_id().with(("autolane", *ti)),
                 Sense::click_and_drag(),
             );
@@ -4010,7 +4090,8 @@ impl App {
         let hit_test = |s: &crate::session::Session, pp: egui::Pos2| -> (Hit, Option<usize>) {
             let track = lane_rects
                 .iter()
-                .position(|r| r.contains(pp) || (pp.y >= r.top() && pp.y < r.bottom()));
+                // a hidden track's row has no height: never the one under the pointer
+                .position(|r| r.height() > 0.0 && (r.contains(pp) || (pp.y >= r.top() && pp.y < r.bottom())));
             // on a fade curve (a crossfade's hidden fade-out too): click there to shape it
             if !razor {
                 for (r, id, _) in hits.iter().rev() {
