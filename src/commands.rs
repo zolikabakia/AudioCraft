@@ -642,6 +642,12 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Make the selected track large."
     ),
     (
+        "script.stop",
+        "Stop Script",
+        "",
+        "Stop the script that is running (one an AI assistant runs): nothing of it is applied."
+    ),
+    (
         "track.group",
         "Group Tracks",
         "Ctrl+Shift+G",
@@ -2059,6 +2065,12 @@ impl App {
                     }
                 }
             }
+            "script.stop" => {
+                if self.extra.script.is_none() {
+                    return Err("No script is running.".into());
+                }
+                self.script_stop();
+            }
             "track.group" => {
                 self.need_session()?;
                 let s = self.session.as_mut().ok_or("Open a multitrack session first.")?;
@@ -2121,6 +2133,10 @@ impl App {
             }
             "track.delete" => {
                 self.need_session()?;
+                // never a track folded out of sight
+                if let Some(s) = self.session.as_ref() {
+                    s.refuse_folded(s.selected_track.min(s.tracks.len().saturating_sub(1)))?;
+                }
                 let removed = self.session.as_mut().is_some_and(|s| {
                     let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
                     s.delete_track(i).is_some()
@@ -2210,7 +2226,10 @@ impl App {
                 self.session_push("Add Volume Automation Point");
             }
             "track.automation_clear" => {
-                self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
+                let s = self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
+                if !s.master_selected {
+                    s.refuse_folded(s.selected_track)?;
+                }
                 if let Some(s) = self.session.as_mut() {
                     if s.master_selected || s.tracks.is_empty() {
                         s.master.vol_env.clear();

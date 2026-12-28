@@ -6123,8 +6123,6 @@ The take is still open; save it with File > Save As."
         Ok(())
     }
 
-    /// A track was removed, or the session closed: windows and picks that named rack places by
-    /// track index let go (the indices moved or mean nothing now; REVIEW items 141, 153).
     /// The current track's group (a group header's click makes its first member current).
     pub fn current_track_group(&self) -> Result<u64, String> {
         let s = self.session.as_ref().ok_or("Open a multitrack session first.")?;
@@ -6134,6 +6132,8 @@ The take is still open; save it with File > Save As."
             .ok_or_else(|| "The current track is in no group.".to_string())
     }
 
+    /// A track was removed, or the session closed: windows and picks that named rack places by
+    /// track index let go (the indices moved or mean nothing now; REVIEW items 141, 153).
     pub fn forget_track_windows(&mut self) {
         if self.rack_window.is_some_and(|(t, _)| !matches!(t, crate::rack::RackTarget::File(_))) {
             self.rack_window = None;

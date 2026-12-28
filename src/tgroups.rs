@@ -340,6 +340,17 @@ impl Session {
         true
     }
 
+    /// A command that would move, delete or cut what is on track `ti` while it is folded in its
+    /// group, out of sight, is refused (Move Track, Delete Track, Clear Automation, Select the
+    /// Track's Clips): nothing changes unseen.
+    pub fn refuse_folded(&self, ti: usize) -> Result<(), String> {
+        if self.track_folded(ti) {
+            Err("The track is folded in its group: open the group first.".into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Move track `i` one place up or down (Move Track Up / Down): inside its group it changes
     /// places with the next member, at the group's edge it leaves the group (it stays where it
     /// is, now outside), and an ungrouped track passes a whole group at once. A track folded out
@@ -349,9 +360,7 @@ impl Session {
         if i >= n {
             return Err("Select a track first.".into());
         }
-        if self.track_folded(i) {
-            return Err("The track is folded in its group: open the group first.".into());
-        }
+        self.refuse_folded(i)?;
         let end = || format!("The track is already at the {}.", if up { "top" } else { "bottom" });
         let to = match self.tracks[i].group {
             Some(gid) => {

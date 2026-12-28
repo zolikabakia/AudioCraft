@@ -1406,6 +1406,8 @@ impl App {
             }
             "edit.select_track_clips" => {
                 let s = self.session.as_mut().ok_or("No session is open.")?;
+                // never clips folded out of sight (Delete would remove them unseen)
+                s.refuse_folded(s.selected_track)?;
                 let t = s
                     .tracks
                     .get(s.selected_track)

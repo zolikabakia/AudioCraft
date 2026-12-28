@@ -105,6 +105,9 @@ pub struct RecMemory {
 pub type StretchSource = (u64, u64, Option<(f64, f64)>);
 
 pub struct Extras {
+    /// The script running now, a slice each frame (`src/script.rs`), and how the last one ended.
+    pub script: Option<crate::script::ScriptJob>,
+    pub script_last: Option<crate::script::ScriptReport>,
     /// Window > Console: its filter text, "warnings and errors only", and the lines seen.
     pub console_filter: String,
     pub console_errors_only: bool,
@@ -317,6 +320,8 @@ pub struct Extras {
 impl Default for Extras {
     fn default() -> Self {
         Extras {
+            script: None,
+            script_last: None,
             console_filter: String::new(),
             console_errors_only: false,
             console_seen: 0,

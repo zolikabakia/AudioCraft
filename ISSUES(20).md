@@ -15,7 +15,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Open | 2026-12-28 |  |
+| 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed in part | 2026-12-28 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -108,7 +108,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
-- **Status:** Open
+- **Status:** Fixed in part (round one: the engine and the assistant's tools; round two, the window, is next)
+- **Fixed:** 1.3.0, round one: `src/script.rs` runs Luau (mlua 0.12.3, luau0-src 0.24.1+luau748, vendored) in Luau's sandbox, a fresh state per run, on a copy of the session, a slice a frame on the window's thread (never the audio thread); its result is one undo step, an error / Stop (Multitrack > Stop Script, `script.stop`) / limit (10 s, 64 MB, 64 KB of output, 200,000 edits) changes nothing, a trial run lists what would change, an edit made meanwhile is never overwritten. The API (session, tracks, clips, groups, markers, selection, playhead, tempo, automation, effects, print, a seeded random) reuses the assistant's editing tools (`mcp::op_*`). MCP: `run_script` (trial = reading, a run = Edit level; the Allow window shows the name and the code; history "Assistant: <name>") and `script_help` (docs/SCRIPTING.md, whose examples a test runs). Builds on Windows; Linux (zig 2.28) and macOS (aarch64) compiled from a probe. Tests: `src/tests_script.rs`. Left: round two (the Script window with shared editing and saved scripts).
 - **Found:** 2026-12-28, version 1.1.0 (asked for by the person; a new feature, not a bug)
 - **Note:** 2026-12-28: to be built after track groups, so scripts can use groups too.
 

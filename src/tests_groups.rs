@@ -402,6 +402,33 @@ fn folded_rows_take_no_clicks_hits_or_picks() {
     assert!(sess(&h).track_group(g).unwrap().folded);
 }
 
+/// 1.3.0: Delete Track, Clear Automation and Select the Track's Clips refuse a current track that
+/// is folded out of sight (Delete Track took it unseen), and change nothing.
+#[test]
+fn commands_on_a_folded_current_track_change_nothing_unseen() {
+    let (mut h, _) = grouped(3, &[1, 2], |s| {
+        let id = s.id();
+        s.tracks[1].clips.push(Clip::test(id, 1, 0.0, 2.0));
+        s.tracks[1].vol_env = vec![(0.0, -3.0)];
+        s.selected_track = 1;
+    });
+    let ctx = h.ctx.clone();
+    h.app.exec("track.group_fold", &ctx).expect("folds");
+    let (all, labels) = (ids(&h), hist_labels(&h));
+    for cmd in ["track.delete", "track.automation_clear", "edit.select_track_clips"] {
+        let r = h.app.exec(cmd, &ctx);
+        assert!(r.as_ref().is_err_and(|e| e.contains("open the group first")), "{cmd}: {r:?}");
+    }
+    assert_eq!(ids(&h), all, "no track deleted");
+    assert_eq!(sess(&h).tracks[1].vol_env, vec![(0.0, -3.0)], "the automation stays");
+    assert!(sess(&h).selected_clips.is_empty(), "no hidden clip selected");
+    assert_eq!(hist_labels(&h), labels);
+    // open, they work again
+    h.app.exec("track.group_fold", &ctx).expect("opens");
+    h.app.exec("track.delete", &ctx).expect("deletes");
+    assert_eq!(ids(&h).len(), 2);
+}
+
 fn temp(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("audiocraft-groups-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);

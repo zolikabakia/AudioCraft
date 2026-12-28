@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -13,6 +13,8 @@ cpal = "0.18.2"
 # MIDI devices: the input and output chosen in Preferences > Audio Hardware, and the MIDI In /
 # Out lights (src/midi.rs; ISSUES.md #324)
 midir = "0.11"
+# scripts (src/script.rs, issue #883): Luau, the sandboxed Lua, built from source by mlua (no system Lua)
+mlua = { version = "0.12.3", features = ["luau"] }
 eframe = { version = "0.37.0", features = ["glow"] }
 egui = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }

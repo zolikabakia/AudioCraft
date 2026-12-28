@@ -57,6 +57,7 @@ mod finder;
 mod rtkit;
 mod session;
 mod sessions;
+mod script;
 mod sesx;
 mod shortcuts;
 mod spectral;
@@ -82,6 +83,8 @@ mod tests_rules;
 mod tests_groups;
 #[cfg(test)]
 mod tests_review;
+#[cfg(test)]
+mod tests_script;
 #[cfg(test)]
 mod tests_verify;
 #[cfg(test)]

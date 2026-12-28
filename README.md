@@ -137,6 +137,14 @@ they warn you:
   time selection, and Multitrack playback stopping after the last clip once the sound has died
   away. Each Preferences page says at the top which of its settings are not connected yet
   (now only the control-surface device and parallel effects).
+- **Scripts (Luau):** an AI assistant connected over MCP can do a whole edit in one go with a
+  script (`run_script`; `script_help` gives the API, `docs/SCRIPTING.md`): loops and conditions over
+  tracks, clips, groups, markers, automation and effects, in seconds and dB. A script works on a
+  copy of the session and goes in as one undo step ("Assistant: <name>"); an error, a limit (10 s,
+  64 MB) or Multitrack > Stop Script changes nothing, and a trial run only lists what would change.
+  It never reaches files, the network, other programs, saving or the transport, and it never holds
+  up the window or touches the audio. Permission levels as for the other tools: at the levels that
+  ask, you see the script's name and code before you allow it. A Script window for you is next.
 - **Track groups:** pick tracks and choose Group Tracks (Ctrl+Shift+G; the track header's menu
   or Multitrack > Track). A group is a folder with its own header row: its name (typed in place),
   colour, the number of its tracks, and a fold arrow that folds its tracks into that one row,
@@ -548,6 +556,10 @@ MIDI devices (Edit > Preferences > Audio Hardware, the MIDI In / Out lights) are
 On Linux the track workers ask rtkit, the desktop's real-time broker, for real-time priority
 over D-Bus with the **zbus** crate (MIT, pure Rust; the accessibility support already uses it),
 so no D-Bus library is linked.
+Scripts run on **Luau** (MIT, © Roblox Corporation, with code from Lua 5.1, MIT, © Lua.org,
+PUC-Rio), built from source by the **luau0-src** crate (MIT) and embedded with **mlua** and
+**mlua-sys** (MIT, © Aleksandr Orlenko), which use **bstr** (MIT or Apache-2.0) and
+**maybe-dangling** (Zlib, MIT or Apache-2.0); their texts are in `THIRD-PARTY-LICENSES.txt`.
 The extra colour themes take their colour values from **PhotoCraft** (© 2026 ArtCraft Team and the
 PhotoCraft contributors) and **VectorCraft** 0.24.1 (© 2026 ArtCraft Team and the VectorCraft
 contributors), both licensed MIT OR Apache-2.0; PhotoCraft's Solarized Dark uses Ethan Schoonover's

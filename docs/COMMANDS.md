@@ -118,6 +118,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.height_small` | Track Height: Small |  | Make the selected track small. |
 | `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
 | `track.height_large` | Track Height: Large |  | Make the selected track large. |
+| `script.stop` | Stop Script |  | Stop the script that is running (one an AI assistant runs): nothing of it is applied. |
 | `track.group` | Group Tracks | Ctrl+Shift+G | Put the picked tracks (or the current track) in a new track group: a folder with its own header row that folds them away. They come together at the first one's place. A group never changes the sound by itself. |
 | `track.ungroup` | Ungroup Tracks |  | Take the current track's group apart; its tracks stay where they are. |
 | `track.group_fold` | Fold or Unfold Group |  | Fold the current track's group into its header row (which shows its clips small), or open it again. A view change: not an undo step, saved with the session. |

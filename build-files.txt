@@ -38,6 +38,8 @@ tests/golden/*.json
 # (vendor/craft-libs: Cargo.toml reads it from there), craft-audio-dsp, egui, winit, vectorcraft,
 # soundcraft.
 vendor/
+# (vendor/crates holds mlua, mlua-sys, luau0-src (Luau's C++ source, built by cc), bstr and
+# maybe-dangling for scripts: MIT, Zlib/MIT/Apache-2.0; listed in THIRD-PARTY-LICENSES.txt)
 # Never package build output (named folders only: vendor/crates/cc/src/target is source code)
 !target/
 !target-alt/

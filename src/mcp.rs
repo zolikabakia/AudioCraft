@@ -59,7 +59,7 @@ const NO_BATCHES_FROM: &str = "2025-06-18";
 /// Sessions remembered at the same time (the oldest is forgotten first).
 const MAX_SESSIONS: usize = 64;
 /// The tools AudioCraft offers.
-const TOOL_NAMES: [&str; 26] = [
+const TOOL_NAMES: [&str; 28] = [
     "get_state",
     "list_tracks",
     "list_commands",
@@ -86,6 +86,8 @@ const TOOL_NAMES: [&str; 26] = [
     "get_automation",
     "set_automation",
     "set_curve",
+    "run_script",
+    "script_help",
 ];
 /// Changes kept for `get_changes` (the oldest go first).
 const MAX_ACTIVITY: usize = 500;
@@ -871,6 +873,18 @@ fn tool_list() -> Value {
             "solo": {"type": "boolean"},
             "group": {"type": "string", "maxLength": 64, "description": "the track group to put it in, by name (a new group when none has that name); an empty name takes it out of its group"}
          }), &["track"])},
+        {"name": "run_script", "title": "Run a script",
+         "description": "Run a Luau script (see script_help for the API) on a copy of the multitrack session: with no error its changes go in at once as ONE undoable step named \"Assistant: <name>\"; an error, a limit (10 s, 64 MB, 64 KB of output) or Stop changes nothing. trial = true runs it without applying and lists what would change (it only reads). The answer: output (what it printed), changes, error and line. If the person edits the session while it runs, nothing is applied (stale): run it again.",
+         "annotations": moves,
+         "inputSchema": obj(json!({
+            "code": {"type": "string", "description": "the script (Luau)"},
+            "name": {"type": "string", "maxLength": 64, "description": "a short name: the undo step and the person's Allow window show it"},
+            "trial": {"type": "boolean", "description": "only list what would change"},
+            "seed": {"type": "integer", "minimum": 0, "description": "start of math.random (the same seed gives the same numbers)"}
+         }), &["code"])},
+        {"name": "script_help", "title": "The script API",
+         "description": "The whole API run_script offers, with examples (the same page as AudioCraft's docs/SCRIPTING.md).",
+         "inputSchema": obj(json!({}), &[]), "annotations": looks},
         {"name": "get_changes", "title": "What changed since you last looked",
          "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time. At most 100 come at once: `more` says there are others after `latest`; `missed` counts changes too old to be listed any more; `restarted` means AudioCraft started again and the numbers began afresh.",
          "inputSchema": obj(json!({"since": {"type": "integer", "minimum": 0}}), &[]), "annotations": looks},
@@ -952,6 +966,9 @@ fn tool_list() -> Value {
 pub fn call_level(name: &str, args: &Value) -> Option<u8> {
     match name {
         "get_state" | "list_tracks" | "list_commands" | "get_changes" | "list_effects" | "get_effects" => Some(0),
+        // a trial run only reads; a run edits
+        "script_help" => Some(0),
+        "run_script" => Some(if args.get("trial").and_then(|v| v.as_bool()) == Some(true) { 0 } else { 2 }),
         "set_playhead" | "set_selection" => Some(1),
         "get_automation" => Some(0),
         "set_track" | "add_track" | "add_clip" | "move_clip" | "set_clip" | "remove_clip" | "add_marker"
@@ -1094,10 +1111,7 @@ impl App {
                         shown: None,
                     });
                 }
-                None => {
-                    let a = self.mcp_handle(&req.msg, ctx);
-                    let _ = req.reply.send(a);
-                }
+                None => self.mcp_answer(req.msg, req.reply, ctx),
             }
         }
         // unanswered for a minute: declined
@@ -1209,7 +1223,10 @@ impl App {
                 crate::cw::window_header(ui, "AI assistant request", false);
                 crate::cw::label(ui, "An AI assistant connected over MCP wants to:");
                 ui.add_space(4.0);
-                crate::cw::text_as(ui, &what, crate::cw::Look::new().strong());
+                // a long request (a script's code) scrolls: all of it can be read before Allow
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    crate::cw::text_as(ui, &what, crate::cw::Look::new().strong());
+                });
                 ui.add_space(4.0);
                 crate::cw::text_as(ui, format!(
                         "{undo} Declined in {left} s if you don't answer.{}",
@@ -1280,8 +1297,43 @@ impl App {
             return;
         }
         self.mcp_log(format!("allowed: {}", p.what));
-        let a = self.mcp_handle(&p.msg, ctx);
-        let _ = p.reply.send(a);
+        self.mcp_answer(p.msg, p.reply, ctx);
+    }
+
+    /// Answer a request: at once, or (run_script) when its script has run, a slice a frame,
+    /// so the window never waits for it. A run_script inside a batch is refused (it would hold the
+    /// window up).
+    fn mcp_answer(&mut self, msg: Value, reply: mpsc::Sender<Option<Value>>, ctx: &egui::Context) {
+        let script = |m: &Value| tool_call(m).is_some_and(|(n, _)| n == "run_script");
+        if msg.is_array() && each_request(&msg).iter().any(script) {
+            let _ = reply.send(refuse(&msg, "run_script runs on its own: send it alone, not in a batch"));
+            return;
+        }
+        if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call")
+            && let Some((name, args)) = tool_call(&msg)
+            && name == "run_script"
+            && call_level(&name, &args).is_some_and(|l| l <= self.prefs.mcp_level)
+        {
+            let started = crate::script::opts_from_args(&args).and_then(|opts| {
+                let code = args.get("code").and_then(|v| v.as_str()).ok_or("code must be the script's text")?.to_string();
+                let label = format!("Assistant: {}", opts.name);
+                self.script_start(&code, opts, label).map_err(|r| r.error.unwrap_or_default())
+            });
+            match started {
+                Ok(()) => {
+                    self.mcp_log(format!("running: {}", describe_call(&name, &args).lines().next().unwrap_or("")));
+                    if let Some(j) = self.extra.script.as_mut() {
+                        j.reply = Some((msg, reply));
+                    }
+                }
+                Err(e) => {
+                    let _ = reply.send(Some(tool_answer(&msg, Err(e))));
+                }
+            }
+            return;
+        }
+        let a = self.mcp_handle(&msg, ctx);
+        let _ = reply.send(a);
     }
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
@@ -1537,6 +1589,14 @@ impl App {
                     .collect();
                 Ok(json!({"commands": v}))
             }
+            "script_help" => Ok(json!({"text": crate::script::HELP})),
+            // a call made here directly (not over the server, where it runs a slice a frame)
+            "run_script" => {
+                let opts = crate::script::opts_from_args(args)?;
+                let code = args.get("code").and_then(|v| v.as_str()).ok_or("code must be the script's text")?.to_string();
+                let label = format!("Assistant: {}", opts.name);
+                Ok(self.run_script_now(&code, opts, &label).to_json())
+            }
             "run_command" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 // a window waiting for the person (a Sample Rate question, a half-filled New
@@ -1599,65 +1659,10 @@ impl App {
                 Ok(format!("selected {a:.3}-{b:.3} s").into())
             }
             "set_track" => {
-                let i = index_arg(args, "track", "track must be a track index")?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let t = s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?;
-                let mut changed = vec![];
-                if let Some(n) = clean_name(args.get("name")) {
-                    t.name = n;
-                    changed.push("name");
-                }
-                if let Some(v) = number(args.get("volume_db")) {
-                    t.volume_db = (v as f32)
-                        .clamp(crate::session::TRACK_DB_MIN, crate::session::TRACK_DB_MAX);
-                    changed.push("volume");
-                }
-                if let Some(v) = number(args.get("pan")) {
-                    t.pan = (v as f32 / 100.0).clamp(-1.0, 1.0);
-                    changed.push("pan");
-                }
-                if let Some(v) = args.get("mute").and_then(|v| v.as_bool()) {
-                    t.mute = v;
-                    changed.push("mute");
-                }
-                if let Some(v) = args.get("solo").and_then(|v| v.as_bool()) {
-                    t.solo = v;
-                    changed.push("solo");
-                }
-                let group_req = args.get("group").and_then(|v| v.as_str()).map(|g| {
-                    g.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
-                });
-                if group_req.is_some() {
-                    changed.push("group");
-                }
-                if changed.is_empty() {
-                    return Err("nothing to change: give name, volume_db, pan, mute, solo or group".into());
-                }
-                if let Some(name) = group_req {
-                    let cur = s.tracks[i].group;
-                    if name.is_empty() {
-                        // out of its group, just below it
-                        if let Some(g) = cur {
-                            let end = s.group_members(g).end;
-                            s.move_track_to(i, end, None);
-                        }
-                    } else if let Some(g) = s.track_groups.iter().find(|g| g.name == name).map(|g| g.id) {
-                        if cur != Some(g) {
-                            let end = s.group_members(g).end;
-                            s.move_track_to(i, end, Some(g));
-                        }
-                    } else {
-                        let id = s.tracks[i].id;
-                        if let Some(g) = s.group_tracks(&[id])
-                            && let Some(gm) = s.track_group_mut(g)
-                        {
-                            gm.name = name;
-                        }
-                    }
-                }
-                let msg = format!("track {i} {}", changed.join(", "));
+                let r = op_set_track(s, args)?;
                 self.session_push("Assistant: Track");
-                Ok(msg.into())
+                Ok(r)
             }
             "get_changes" => {
                 self.note_changes("you");
@@ -1696,17 +1701,10 @@ impl App {
             }
             "list_effects" => Ok(json!({"effects": effect_names()})),
             "add_track" => {
-                let stereo = args.get("stereo").and_then(|v| v.as_bool()).unwrap_or(true);
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                if s.tracks.len() >= 256 {
-                    return Err("the session has 256 tracks already".into());
-                }
-                let i = s.add_track(stereo);
-                if let Some(n) = clean_name(args.get("name")) {
-                    s.tracks[i].name = n;
-                }
+                let r = op_add_track(s, args)?;
                 self.session_push("Assistant: Add Track");
-                Ok(json!({"track": i}))
+                Ok(r)
             }
             "add_clip" => {
                 let want = args.get("file").and_then(|v| v.as_str()).ok_or("file must be the name of an open file")?;
@@ -1756,129 +1754,22 @@ impl App {
                 Ok(json!({"track": track, "clip": clip}))
             }
             "move_clip" => {
-                let (ti, ci) = clip_ref(args)?;
-                let start = seconds(args.get("start")).ok_or("start must be seconds, 0 or more")?;
-                let to = args.get("to_track").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(ti);
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                if to >= s.tracks.len() {
-                    return Err(format!("there is no track {to}"));
-                }
-                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
-                if ci >= t.clips.len() {
-                    return Err(format!("track {ti} has no clip {ci}"));
-                }
-                // a grouped clip moves with its group, each clip on its own track, as a drag
-                // moves them (ISSUES #396: one clip left its group behind)
-                let (cid, from) = (t.clips[ci].id, t.clips[ci].start);
-                let members = s.groups.get(&cid).map(|g| s.groups.iter().filter(|(_, v)| *v == g).map(|(k, _)| *k).collect::<Vec<u64>>()).unwrap_or_default();
-                if members.len() > 1 {
-                    if to != ti {
-                        return Err(format!("clip {ci} of track {ti} is grouped with {} other clip(s): it moves with its group on its own tracks (leave to_track out), or ask the person to ungroup it", members.len() - 1));
-                    }
-                    let earliest = s.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| members.contains(&c.id)).map(|c| c.start).fold(f64::INFINITY, f64::min);
-                    let delta = (start - from).max(-earliest);
-                    for c in s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| members.contains(&c.id)) {
-                        c.start += delta;
-                    }
-                    self.session_push("Assistant: Move Clip");
-                    return Ok(json!({"track": ti, "clip": ci, "group": members.len()}));
-                }
-                let mut c = t.clips.remove(ci);
-                // the person's selected clip moved: its track is selected with it, as a drag does
-                if s.selected_clip == Some(c.id) {
-                    s.selected_track = to;
-                }
-                c.start = start;
-                s.tracks[to].clips.push(c);
-                let at = s.tracks[to].clips.len() - 1;
+                let r = op_move_clip(s, args)?;
                 self.session_push("Assistant: Move Clip");
-                Ok(json!({"track": to, "clip": at}))
+                Ok(r)
             }
             "set_clip" => {
-                let (ti, ci) = clip_ref(args)?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let c = s.tracks.get_mut(ti).and_then(|t| t.clips.get_mut(ci)).ok_or_else(|| format!("track {ti} has no clip {ci}"))?;
-                let mut changed = vec![];
-                if let Some(n) = clean_name(args.get("name")) {
-                    c.name = n;
-                    changed.push("name");
-                }
-                if let Some(g) = number(args.get("gain_db")) {
-                    c.gain_db = (g as f32).clamp(-60.0, 24.0);
-                    changed.push("gain");
-                }
-                if let Some(m) = args.get("mute").and_then(|v| v.as_bool()) {
-                    c.muted = m;
-                    changed.push("mute");
-                }
-                // the stretch first: the fades asked for are fitted into the new length
-                if let Some(p) = number(args.get("stretch_percent")) {
-                    // the same audio over a longer or shorter time, as the stretch handle does
-                    let source = c.len * c.speed;
-                    c.speed = (100.0 / p.clamp(10.0, 1000.0)).clamp(0.1, 10.0);
-                    c.len = source / c.speed;
-                    c.keep_fades_apart();
-                    changed.push("stretch");
-                }
-                // as the fade drags allow: together no longer than the clip; a fade asked for in
-                // this call wins over the other fade's old length
-                let (fin, fout) = (seconds(args.get("fade_in")), seconds(args.get("fade_out")));
-                if fin.is_some() || fout.is_some() {
-                    let len = c.len.max(0.0);
-                    let mut a = fin.unwrap_or(c.fade_in).clamp(0.0, len);
-                    let mut b = fout.unwrap_or(c.fade_out).clamp(0.0, len);
-                    if a + b > len {
-                        match (fin.is_some(), fout.is_some()) {
-                            (true, false) => b = len - a,
-                            (false, true) => a = len - b,
-                            _ => (a, b) = crate::session::fit_fades(a, b, len),
-                        }
-                    }
-                    (c.fade_in, c.fade_out) = (a, b);
-                }
-                if fin.is_some() {
-                    c.auto_in = false;
-                    changed.push("fade-in");
-                }
-                if fout.is_some() {
-                    c.auto_out = false;
-                    changed.push("fade-out");
-                }
-                if let Some(v) = number(args.get("fade_in_shape")) {
-                    c.curves.fin_shape = (v as f32).clamp(-1.0, 1.0);
-                    changed.push("fade-in shape");
-                }
-                if let Some(v) = number(args.get("fade_out_shape")) {
-                    c.curves.fout_shape = (v as f32).clamp(-1.0, 1.0);
-                    changed.push("fade-out shape");
-                }
-                if changed.is_empty() {
-                    return Err("nothing to change: give name, gain_db, mute, fade_in, fade_out, fade_in_shape, fade_out_shape or stretch_percent".into());
-                }
-                let msg = format!("clip {ci} of track {ti}: {}", changed.join(", "));
+                let r = op_set_clip(s, args)?;
                 self.session_push("Assistant: Clip");
-                Ok(msg.into())
+                Ok(r)
             }
             "remove_clip" => {
-                let (ti, ci) = clip_ref(args)?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
-                if ci >= t.clips.len() {
-                    return Err(format!("track {ti} has no clip {ci}"));
-                }
-                // one clip of a group is not taken out alone (ISSUES #396)
-                let cid = t.clips[ci].id;
-                let grouped = s.groups.get(&cid).is_some_and(|g| s.groups.values().filter(|v| *v == g).count() > 1);
-                if grouped {
-                    return Err(format!("clip {ci} of track {ti} is in a clip group: ask the person to ungroup it (or to remove the group) first"));
-                }
-                let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
-                let c = t.clips.remove(ci);
-                if s.selected_clip == Some(c.id) {
-                    s.selected_clip = None;
-                }
+                let r = op_remove_clip(s, args)?;
                 self.session_push("Assistant: Remove Clip");
-                Ok(format!("removed clip {ci} ({}) from track {ti}", c.name).into())
+                Ok(r)
             }
             "add_marker" => {
                 let t = seconds(args.get("seconds")).ok_or("seconds must be 0 or more")?;
@@ -1887,11 +1778,9 @@ impl App {
                 // (REVIEW item 215)
                 let t = match self.mode {
                     crate::app::Mode::Multitrack => {
-                        let n = self.session.as_ref().ok_or("no session is open")?.markers.len();
-                        let name = given.unwrap_or_else(|| self.prefs.marker_name(n + 1));
+                        let prefs = &self.prefs;
                         let s = self.session.as_mut().ok_or("no session is open")?;
-                        s.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
-                        s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+                        let t = op_add_marker(s, args, &|n| prefs.marker_name(n))?;
                         // an undo step, as the Allow window promises (REVIEW item 85)
                         self.session_push("Assistant: Add Marker");
                         t
@@ -1909,24 +1798,10 @@ impl App {
                 Ok(format!("marker at {t:.3} s").into())
             }
             "add_effect" => {
-                let want = args.get("effect").and_then(|v| v.as_str()).ok_or("effect must be a name from list_effects")?;
-                let effect = effect_named(want).ok_or_else(|| format!("no effect is called {want} (see list_effects)"))?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let rack = match args.get("track") {
-                    Some(Value::String(m)) if m.eq_ignore_ascii_case("master") => &mut s.master.rack,
-                    Some(v) => {
-                        let i = v.as_u64().ok_or("track must be a track index or \"master\"")? as usize;
-                        &mut s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?.rack
-                    }
-                    None => return Err("track is needed".into()),
-                };
-                if rack.len() >= crate::rack::MAX_SLOTS {
-                    return Err(format!("that rack is full ({} effects)", crate::rack::MAX_SLOTS));
-                }
-                let label = effect.name().to_string();
-                rack.push(crate::dsp::EffectSlot::new(effect));
+                let r = op_add_effect(s, args)?;
                 self.session_push("Assistant: Add Effect");
-                Ok(format!("added {label}").into())
+                Ok(r)
             }
             "get_effects" => {
                 let target = self.mcp_rack(args)?;
@@ -1954,40 +1829,8 @@ impl App {
             }
             "set_effect" => {
                 let (target, slot, mut slots) = self.mcp_rack_slot(args)?;
-                let e = &mut slots[slot];
-                let mut changed = vec![];
-                if let Some(want) = args.get("param").and_then(|v| v.as_str()) {
-                    let v = number(args.get("value")).ok_or("value must be a number")?;
-                    let k = find_knob(&e.effect, want).ok_or_else(|| {
-                        let names: Vec<String> = knobs(&e.effect).into_iter().map(|k| k.path).collect();
-                        format!("{} has no knob {want}; its knobs: {}", e.effect.name(), names.join(", "))
-                    })?;
-                    // `fit`: a plug-in's NaN or reversed range made `clamp` panic (REVIEW 214)
-                    if !(k.min.is_finite() && k.max.is_finite()) {
-                        return Err(format!("{} reports no usable range for {}", e.effect.name(), k.path));
-                    }
-                    let v = crate::audio::fit(v as f32, k.min.min(k.max), k.max.max(k.min));
-                    if !e.effect.set_auto_param(&k.path, v) {
-                        return Err(format!("{} could not take {} = {v}", e.effect.name(), k.path));
-                    }
-                    // what was stored, after the effect's own safe limits (REVIEW item 201)
-                    let stored = e.effect.auto_params().into_iter().find(|p| p.0 == k.path).map(|p| p.2).unwrap_or(v);
-                    changed.push(format!("{} {stored}", k.name));
-                } else if args.get("value").is_some() {
-                    return Err("give `param` with `value` (see get_effects)".into());
-                }
-                if let Some(on) = args.get("enabled").and_then(|v| v.as_bool()) {
-                    e.enabled = on;
-                    changed.push(if on { "on".into() } else { "off".into() });
-                }
-                if let Some(m) = number(args.get("mix")) {
-                    e.mix = (m as f32).clamp(0.0, 1.0);
-                    changed.push(format!("mix {:.2}", e.mix));
-                }
-                if changed.is_empty() {
-                    return Err("nothing to change: give param and value, enabled or mix".into());
-                }
-                let msg = format!("{} (slot {slot}): {}", e.effect.name(), changed.join(", "));
+                let changed = op_set_effect_slot(&mut slots[slot], args)?;
+                let msg = format!("{} (slot {slot}): {changed}", slots[slot].effect.name());
                 self.mcp_rack_set(target, slots, "Assistant: Effect Setting");
                 Ok(msg.into())
             }
@@ -2020,16 +1863,11 @@ impl App {
                 Ok(format!("{label} moved from slot {slot} to slot {to}").into())
             }
             "remove_track" => {
-                let i = index_arg(args, "track", "track must be a track index")?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                if i >= s.tracks.len() {
-                    return Err(format!("there is no track {i}"));
-                }
-                // the person's selected track stays the same track (REVIEW item 84)
-                let t = s.delete_track(i).ok_or_else(|| format!("there is no track {i}"))?;
+                let r = op_remove_track(s, args)?;
                 self.forget_track_windows();
                 self.session_push("Assistant: Delete Track");
-                Ok(format!("deleted track {i} ({}); the tracks after it moved up one", t.name).into())
+                Ok(r)
             }
             "add_bus" => {
                 let s = self.session.as_mut().ok_or("no session is open")?;
@@ -2044,71 +1882,11 @@ impl App {
                 Ok(json!({"track": i}))
             }
             "set_routing" => {
-                let i = index_arg(args, "track", "track must be a track index")?;
                 let hardware = self.output_pairs();
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let is_bus = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?.bus;
-                let send_args = ["send_to", "send_on", "send_db", "send_pre_fader"];
-                if is_bus && send_args.iter().any(|k| args.get(*k).is_some()) {
-                    return Err("a bus has no send".into());
-                }
-                // every argument is checked before anything changes: an error never leaves half
-                // a routing behind (REVIEW item 82)
-                let out = match args.get("output") {
-                    Some(v) => {
-                        let out = route_named(s, v, &hardware, true)?;
-                        if is_bus {
-                            // a bus may feed another bus, never one that leads back to it
-                            if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id))
-                                && (target == i || s.bus_path(target).contains(&i)) {
-                                    return Err("that would route the bus back into itself".into());
-                                }
-                        }
-                        Some(out)
-                    }
-                    None => None,
-                };
-                let to = match args.get("send_to") {
-                    Some(v) => Some(route_named(s, v, &[], false)?),
-                    None => None,
-                };
-                if args.get("send_on").and_then(|v| v.as_bool()) == Some(true)
-                    && to.as_deref().unwrap_or(s.tracks[i].send.target.as_str()) == "None"
-                {
-                    return Err("the send has no bus yet: give send_to".into());
-                }
-                let mut changed = vec![];
-                if let Some(out) = out {
-                    s.tracks[i].io.output = out;
-                    changed.push(format!("output {}", s.route_label(&s.tracks[i].io.output)));
-                }
-                if let Some(to) = to {
-                    let t = &mut s.tracks[i];
-                    // choosing a bus switches the send on, as in the send menu
-                    t.send.on = to != "None";
-                    t.send.target = to;
-                    changed.push(format!("send to {}", s.route_label(&s.tracks[i].send.target)));
-                }
-                let t = &mut s.tracks[i];
-                if let Some(on) = args.get("send_on").and_then(|v| v.as_bool()) {
-                    t.send.on = on;
-                    changed.push(format!("send {}", if on { "on" } else { "off" }));
-                }
-                if let Some(d) = number(args.get("send_db")) {
-                    t.send.level_db = (d as f32).clamp(-96.0, 15.0);
-                    changed.push(format!("send level {:.1} dB", t.send.level_db));
-                }
-                if let Some(pre) = args.get("send_pre_fader").and_then(|v| v.as_bool()) {
-                    t.send.pre_fader = pre;
-                    changed.push(if pre { "send pre-fader".into() } else { "send post-fader".into() });
-                }
-                if changed.is_empty() {
-                    return Err("nothing to change: give output, send_to, send_on, send_db or send_pre_fader".into());
-                }
-                s.touch();
-                let msg = format!("track {i}: {}", changed.join(", "));
+                let r = op_set_routing(s, args, &hardware)?;
                 self.session_push("Assistant: Routing");
-                Ok(msg.into())
+                Ok(r)
             }
             "get_automation" => {
                 let s = self.session.as_ref().ok_or("no session is open")?;
@@ -2150,37 +1928,10 @@ impl App {
                 Ok(json!({"track": i, "mode": mode, "envelopes": env, "automatable": automatable}))
             }
             "set_automation" => {
-                let param = args
-                    .get("param")
-                    .and_then(|v| v.as_str())
-                    .ok_or("param must be \"volume\", \"pan\" or a param from get_automation")?
-                    .trim()
-                    .to_string();
-                let raw = args.get("keyframes").and_then(|v| v.as_array()).ok_or("keyframes must be a list of [seconds, value] or keyframe objects")?;
-                if raw.len() > 2000 {
-                    return Err("at most 2000 keyframes".into());
-                }
-                let default_curve = match args.get("curve") {
-                    Some(v) => Some(curve_named(v)?),
-                    None => None,
-                };
-                let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
                 let s = self.session.as_mut().ok_or("no session is open")?;
-                let (n, curved, what, key) = {
-                    let e = env_target(s, args, &param, true)?;
-                    let (env, hs) = build_env(specs, &e);
-                    let n = env.len();
-                    let curved = hs.iter().filter(|h| h.on || h.hold).count();
-                    *e.env = env;
-                    *e.hs = hs;
-                    (n, curved, e.what.clone(), e.key.clone())
-                };
-                show_lane(s, args, &param, key.as_deref(), n);
-                // (no touch here: `session_push` marks the session changed when something did;
-                // the same keyframes again left it marked modified, ISSUES #501)
-                let msg = format!("{what}: {n} keyframes{}", if curved > 0 { format!(", {curved} curved or held") } else { String::new() });
+                let r = op_set_automation(s, args)?;
                 self.session_push("Assistant: Automation");
-                Ok(msg.into())
+                Ok(r)
             }
             "set_curve" => {
                 let param = args
@@ -2976,6 +2727,384 @@ fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f
     v
 }
 
+// ---- the editing tools on a session, shared by the assistant's tools and scripts
+
+/// Change a track: name, volume_db, pan (-100..100), mute, solo, group (by name). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_set_track(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let i = index_arg(args, "track", "track must be a track index")?;
+    let t = s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?;
+    let mut changed = vec![];
+    if let Some(n) = clean_name(args.get("name")) {
+        t.name = n;
+        changed.push("name");
+    }
+    if let Some(v) = number(args.get("volume_db")) {
+        t.volume_db = (v as f32)
+            .clamp(crate::session::TRACK_DB_MIN, crate::session::TRACK_DB_MAX);
+        changed.push("volume");
+    }
+    if let Some(v) = number(args.get("pan")) {
+        t.pan = (v as f32 / 100.0).clamp(-1.0, 1.0);
+        changed.push("pan");
+    }
+    if let Some(v) = args.get("mute").and_then(|v| v.as_bool()) {
+        t.mute = v;
+        changed.push("mute");
+    }
+    if let Some(v) = args.get("solo").and_then(|v| v.as_bool()) {
+        t.solo = v;
+        changed.push("solo");
+    }
+    let group_req = args.get("group").and_then(|v| v.as_str()).map(|g| {
+        g.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+    });
+    if group_req.is_some() {
+        changed.push("group");
+    }
+    if changed.is_empty() {
+        return Err("nothing to change: give name, volume_db, pan, mute, solo or group".into());
+    }
+    if let Some(name) = group_req {
+        let cur = s.tracks[i].group;
+        if name.is_empty() {
+            // out of its group, just below it
+            if let Some(g) = cur {
+                let end = s.group_members(g).end;
+                s.move_track_to(i, end, None);
+            }
+        } else if let Some(g) = s.track_groups.iter().find(|g| g.name == name).map(|g| g.id) {
+            if cur != Some(g) {
+                let end = s.group_members(g).end;
+                s.move_track_to(i, end, Some(g));
+            }
+        } else {
+            let id = s.tracks[i].id;
+            if let Some(g) = s.group_tracks(&[id])
+                && let Some(gm) = s.track_group_mut(g)
+            {
+                gm.name = name;
+            }
+        }
+    }
+    let msg = format!("track {i} {}", changed.join(", "));
+    Ok(msg.into())
+}
+
+/// Add a track (stereo unless `stereo` is false), named `name` if given. Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_add_track(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let stereo = args.get("stereo").and_then(|v| v.as_bool()).unwrap_or(true);
+    if s.tracks.len() >= 256 {
+        return Err("the session has 256 tracks already".into());
+    }
+    let i = s.add_track(stereo);
+    if let Some(n) = clean_name(args.get("name")) {
+        s.tracks[i].name = n;
+    }
+    Ok(json!({"track": i}))
+}
+
+/// Change a clip: name, gain_db, mute, fades, fade shapes, stretch_percent. Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_set_clip(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let (ti, ci) = clip_ref(args)?;
+    let c = s.tracks.get_mut(ti).and_then(|t| t.clips.get_mut(ci)).ok_or_else(|| format!("track {ti} has no clip {ci}"))?;
+    let mut changed = vec![];
+    if let Some(n) = clean_name(args.get("name")) {
+        c.name = n;
+        changed.push("name");
+    }
+    if let Some(g) = number(args.get("gain_db")) {
+        c.gain_db = (g as f32).clamp(-60.0, 24.0);
+        changed.push("gain");
+    }
+    if let Some(m) = args.get("mute").and_then(|v| v.as_bool()) {
+        c.muted = m;
+        changed.push("mute");
+    }
+    // the stretch first: the fades asked for are fitted into the new length
+    if let Some(p) = number(args.get("stretch_percent")) {
+        // the same audio over a longer or shorter time, as the stretch handle does
+        let source = c.len * c.speed;
+        c.speed = (100.0 / p.clamp(10.0, 1000.0)).clamp(0.1, 10.0);
+        c.len = source / c.speed;
+        c.keep_fades_apart();
+        changed.push("stretch");
+    }
+    // as the fade drags allow: together no longer than the clip; a fade asked for in
+    // this call wins over the other fade's old length
+    let (fin, fout) = (seconds(args.get("fade_in")), seconds(args.get("fade_out")));
+    if fin.is_some() || fout.is_some() {
+        let len = c.len.max(0.0);
+        let mut a = fin.unwrap_or(c.fade_in).clamp(0.0, len);
+        let mut b = fout.unwrap_or(c.fade_out).clamp(0.0, len);
+        if a + b > len {
+            match (fin.is_some(), fout.is_some()) {
+                (true, false) => b = len - a,
+                (false, true) => a = len - b,
+                _ => (a, b) = crate::session::fit_fades(a, b, len),
+            }
+        }
+        (c.fade_in, c.fade_out) = (a, b);
+    }
+    if fin.is_some() {
+        c.auto_in = false;
+        changed.push("fade-in");
+    }
+    if fout.is_some() {
+        c.auto_out = false;
+        changed.push("fade-out");
+    }
+    if let Some(v) = number(args.get("fade_in_shape")) {
+        c.curves.fin_shape = (v as f32).clamp(-1.0, 1.0);
+        changed.push("fade-in shape");
+    }
+    if let Some(v) = number(args.get("fade_out_shape")) {
+        c.curves.fout_shape = (v as f32).clamp(-1.0, 1.0);
+        changed.push("fade-out shape");
+    }
+    if changed.is_empty() {
+        return Err("nothing to change: give name, gain_db, mute, fade_in, fade_out, fade_in_shape, fade_out_shape or stretch_percent".into());
+    }
+    let msg = format!("clip {ci} of track {ti}: {}", changed.join(", "));
+    Ok(msg.into())
+}
+
+/// Move a clip to `start` (and `to_track`); a grouped clip moves with its group. Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_move_clip(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let (ti, ci) = clip_ref(args)?;
+    let start = seconds(args.get("start")).ok_or("start must be seconds, 0 or more")?;
+    let to = args.get("to_track").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(ti);
+    if to >= s.tracks.len() {
+        return Err(format!("there is no track {to}"));
+    }
+    let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
+    if ci >= t.clips.len() {
+        return Err(format!("track {ti} has no clip {ci}"));
+    }
+    // a grouped clip moves with its group, each clip on its own track, as a drag
+    // moves them (ISSUES #396: one clip left its group behind)
+    let (cid, from) = (t.clips[ci].id, t.clips[ci].start);
+    let members = s.groups.get(&cid).map(|g| s.groups.iter().filter(|(_, v)| *v == g).map(|(k, _)| *k).collect::<Vec<u64>>()).unwrap_or_default();
+    if members.len() > 1 {
+        if to != ti {
+            return Err(format!("clip {ci} of track {ti} is grouped with {} other clip(s): it moves with its group on its own tracks (leave to_track out), or ask the person to ungroup it", members.len() - 1));
+        }
+        let earliest = s.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| members.contains(&c.id)).map(|c| c.start).fold(f64::INFINITY, f64::min);
+        let delta = (start - from).max(-earliest);
+        for c in s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| members.contains(&c.id)) {
+            c.start += delta;
+        }
+        return Ok(json!({"track": ti, "clip": ci, "group": members.len()}));
+    }
+    let mut c = t.clips.remove(ci);
+    // the person's selected clip moved: its track is selected with it, as a drag does
+    if s.selected_clip == Some(c.id) {
+        s.selected_track = to;
+    }
+    c.start = start;
+    s.tracks[to].clips.push(c);
+    let at = s.tracks[to].clips.len() - 1;
+    Ok(json!({"track": to, "clip": at}))
+}
+
+/// Remove a clip (never one clip of a clip group alone). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_remove_clip(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let (ti, ci) = clip_ref(args)?;
+    let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
+    if ci >= t.clips.len() {
+        return Err(format!("track {ti} has no clip {ci}"));
+    }
+    // one clip of a group is not taken out alone (ISSUES #396)
+    let cid = t.clips[ci].id;
+    let grouped = s.groups.get(&cid).is_some_and(|g| s.groups.values().filter(|v| *v == g).count() > 1);
+    if grouped {
+        return Err(format!("clip {ci} of track {ti} is in a clip group: ask the person to ungroup it (or to remove the group) first"));
+    }
+    let t = s.tracks.get_mut(ti).ok_or_else(|| format!("there is no track {ti}"))?;
+    let c = t.clips.remove(ci);
+    if s.selected_clip == Some(c.id) {
+        s.selected_clip = None;
+    }
+    Ok(format!("removed clip {ci} ({}) from track {ti}", c.name).into())
+}
+
+/// Add the effect named `effect` to a track's rack (or the master's). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_add_effect(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let want = args.get("effect").and_then(|v| v.as_str()).ok_or("effect must be a name from list_effects")?;
+    let effect = effect_named(want).ok_or_else(|| format!("no effect is called {want} (see list_effects)"))?;
+    let rack = match args.get("track") {
+        Some(Value::String(m)) if m.eq_ignore_ascii_case("master") => &mut s.master.rack,
+        Some(v) => {
+            let i = v.as_u64().ok_or("track must be a track index or \"master\"")? as usize;
+            &mut s.tracks.get_mut(i).ok_or_else(|| format!("there is no track {i}"))?.rack
+        }
+        None => return Err("track is needed".into()),
+    };
+    if rack.len() >= crate::rack::MAX_SLOTS {
+        return Err(format!("that rack is full ({} effects)", crate::rack::MAX_SLOTS));
+    }
+    let label = effect.name().to_string();
+    rack.push(crate::dsp::EffectSlot::new(effect));
+    Ok(format!("added {label}").into())
+}
+
+/// Replace an envelope's keyframes (volume, pan, or a parameter lane). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let param = args
+        .get("param")
+        .and_then(|v| v.as_str())
+        .ok_or("param must be \"volume\", \"pan\" or a param from get_automation")?
+        .trim()
+        .to_string();
+    let raw = args.get("keyframes").and_then(|v| v.as_array()).ok_or("keyframes must be a list of [seconds, value] or keyframe objects")?;
+    if raw.len() > 2000 {
+        return Err("at most 2000 keyframes".into());
+    }
+    let default_curve = match args.get("curve") {
+        Some(v) => Some(curve_named(v)?),
+        None => None,
+    };
+    let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
+    let (n, curved, what, key) = {
+        let e = env_target(s, args, &param, true)?;
+        let (env, hs) = build_env(specs, &e);
+        let n = env.len();
+        let curved = hs.iter().filter(|h| h.on || h.hold).count();
+        *e.env = env;
+        *e.hs = hs;
+        (n, curved, e.what.clone(), e.key.clone())
+    };
+    show_lane(s, args, &param, key.as_deref(), n);
+    // (no touch here: `session_push` marks the session changed when something did;
+    // the same keyframes again left it marked modified, ISSUES #501)
+    let msg = format!("{what}: {n} keyframes{}", if curved > 0 { format!(", {curved} curved or held") } else { String::new() });
+    Ok(msg.into())
+}
+
+/// Delete track `track` (busses pointing at it go back to the Master). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_remove_track(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let i = index_arg(args, "track", "track must be a track index")?;
+    if i >= s.tracks.len() {
+        return Err(format!("there is no track {i}"));
+    }
+    // the person's selected track stays the same track (REVIEW item 84)
+    let t = s.delete_track(i).ok_or_else(|| format!("there is no track {i}"))?;
+    Ok(format!("deleted track {i} ({}); the tracks after it moved up one", t.name).into())
+}
+
+/// Change a track's output and send (`hardware`: the outputs the person has). Shared by the assistant's tool and scripts (`src/script.rs`).
+pub(crate) fn op_set_routing(s: &mut crate::session::Session, args: &Value, hardware: &[String]) -> Result<Value, String> {
+    let i = index_arg(args, "track", "track must be a track index")?;
+    let is_bus = s.tracks.get(i).ok_or_else(|| format!("there is no track {i}"))?.bus;
+    let send_args = ["send_to", "send_on", "send_db", "send_pre_fader"];
+    if is_bus && send_args.iter().any(|k| args.get(*k).is_some()) {
+        return Err("a bus has no send".into());
+    }
+    // every argument is checked before anything changes: an error never leaves half
+    // a routing behind (REVIEW item 82)
+    let out = match args.get("output") {
+        Some(v) => {
+            let out = route_named(s, v, hardware, true)?;
+            if is_bus {
+                // a bus may feed another bus, never one that leads back to it
+                if let Some(target) = crate::session::bus_ref(&out).and_then(|id| s.tracks.iter().position(|b| b.id == id))
+                    && (target == i || s.bus_path(target).contains(&i)) {
+                        return Err("that would route the bus back into itself".into());
+                    }
+            }
+            Some(out)
+        }
+        None => None,
+    };
+    let to = match args.get("send_to") {
+        Some(v) => Some(route_named(s, v, &[], false)?),
+        None => None,
+    };
+    if args.get("send_on").and_then(|v| v.as_bool()) == Some(true)
+        && to.as_deref().unwrap_or(s.tracks[i].send.target.as_str()) == "None"
+    {
+        return Err("the send has no bus yet: give send_to".into());
+    }
+    let mut changed = vec![];
+    if let Some(out) = out {
+        s.tracks[i].io.output = out;
+        changed.push(format!("output {}", s.route_label(&s.tracks[i].io.output)));
+    }
+    if let Some(to) = to {
+        let t = &mut s.tracks[i];
+        // choosing a bus switches the send on, as in the send menu
+        t.send.on = to != "None";
+        t.send.target = to;
+        changed.push(format!("send to {}", s.route_label(&s.tracks[i].send.target)));
+    }
+    let t = &mut s.tracks[i];
+    if let Some(on) = args.get("send_on").and_then(|v| v.as_bool()) {
+        t.send.on = on;
+        changed.push(format!("send {}", if on { "on" } else { "off" }));
+    }
+    if let Some(d) = number(args.get("send_db")) {
+        t.send.level_db = (d as f32).clamp(-96.0, 15.0);
+        changed.push(format!("send level {:.1} dB", t.send.level_db));
+    }
+    if let Some(pre) = args.get("send_pre_fader").and_then(|v| v.as_bool()) {
+        t.send.pre_fader = pre;
+        changed.push(if pre { "send pre-fader".into() } else { "send post-fader".into() });
+    }
+    if changed.is_empty() {
+        return Err("nothing to change: give output, send_to, send_on, send_db or send_pre_fader".into());
+    }
+    s.touch();
+    let msg = format!("track {i}: {}", changed.join(", "));
+    Ok(msg.into())
+}
+
+/// Add a session marker at `seconds` (named `name`, or `default_name(its number)`); the time
+/// stored. Shared by the assistant's tool and scripts.
+pub(crate) fn op_add_marker(s: &mut crate::session::Session, args: &Value, default_name: &dyn Fn(usize) -> String) -> Result<f64, String> {
+    let t = seconds(args.get("seconds")).ok_or("seconds must be 0 or more")?;
+    let name = clean_name(args.get("name")).unwrap_or_else(|| default_name(s.markers.len() + 1));
+    s.markers.push(crate::session::Marker { name, time: t, duration: 0.0 });
+    s.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+    Ok(t)
+}
+
+/// Change one effect slot: `param` with `value` (within its range), `enabled`, `mix`; what
+/// changed, in words. Shared by the assistant's tool and scripts.
+pub(crate) fn op_set_effect_slot(e: &mut crate::dsp::EffectSlot, args: &Value) -> Result<String, String> {
+    let mut changed = vec![];
+    if let Some(want) = args.get("param").and_then(|v| v.as_str()) {
+        let v = number(args.get("value")).ok_or("value must be a number")?;
+        let k = find_knob(&e.effect, want).ok_or_else(|| {
+            let names: Vec<String> = knobs(&e.effect).into_iter().map(|k| k.path).collect();
+            format!("{} has no knob {want}; its knobs: {}", e.effect.name(), names.join(", "))
+        })?;
+        // `fit`: a plug-in's NaN or reversed range made `clamp` panic (REVIEW 214)
+        if !(k.min.is_finite() && k.max.is_finite()) {
+            return Err(format!("{} reports no usable range for {}", e.effect.name(), k.path));
+        }
+        let v = crate::audio::fit(v as f32, k.min.min(k.max), k.max.max(k.min));
+        if !e.effect.set_auto_param(&k.path, v) {
+            return Err(format!("{} could not take {} = {v}", e.effect.name(), k.path));
+        }
+        // what was stored, after the effect's own safe limits (REVIEW item 201)
+        let stored = e.effect.auto_params().into_iter().find(|p| p.0 == k.path).map(|p| p.2).unwrap_or(v);
+        changed.push(format!("{} {stored}", k.name));
+    } else if args.get("value").is_some() {
+        return Err("give `param` with `value` (see get_effects)".into());
+    }
+    if let Some(on) = args.get("enabled").and_then(|v| v.as_bool()) {
+        e.enabled = on;
+        changed.push(if on { "on".into() } else { "off".into() });
+    }
+    if let Some(m) = number(args.get("mix")) {
+        e.mix = (m as f32).clamp(0.0, 1.0);
+        changed.push(format!("mix {:.2}", e.mix));
+    }
+    if changed.is_empty() {
+        return Err("nothing to change: give param and value, enabled or mix".into());
+    }
+    Ok(changed.join(", "))
+}
+
 /// The (track, clip) indices of a clip tool's arguments.
 fn clip_ref(args: &Value) -> Result<(usize, usize), String> {
     let t = index_arg(args, "track", "track must be a track index")?;
@@ -2993,9 +3122,19 @@ fn effect_names() -> Vec<Value> {
     v
 }
 
+/// The names add_effect knows (AudioCraft's own effects, then the built-in plug-ins).
+pub(crate) fn effect_list() -> Vec<String> {
+    effect_names().into_iter().filter_map(|v| v["name"].as_str().map(str::to_string)).collect()
+}
+
+/// The setting names (`param` of set_effect) effect `e` has.
+pub(crate) fn knob_paths(e: &crate::dsp::Effect) -> Vec<String> {
+    knobs(e).into_iter().map(|k| k.path).collect()
+}
+
 /// The effect called `name` (any letter case), or the built-in plug-in of that id, with its
 /// default settings.
-fn effect_named(name: &str) -> Option<crate::dsp::Effect> {
+pub(crate) fn effect_named(name: &str) -> Option<crate::dsp::Effect> {
     let n = name.trim();
     if let Some(e) = crate::plugins::builtin_list().into_iter().find(|e| e.id == n) {
         return Some(crate::plugins::effect_for(&e));
@@ -3013,7 +3152,7 @@ fn effect_named(name: &str) -> Option<crate::dsp::Effect> {
 
 /// A tools/call answer: text, data (as structured content plus the same JSON as text, for
 /// assistants that only read text), or an error the assistant can read.
-fn tool_answer(m: &Value, r: Result<Value, String>) -> Value {
+pub(crate) fn tool_answer(m: &Value, r: Result<Value, String>) -> Value {
     let id = m.get("id").cloned().unwrap_or(Value::Null);
     let result = match r {
         Ok(Value::String(t)) => json!({"content": [{"type": "text", "text": t}], "isError": false}),
@@ -3054,6 +3193,17 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
 /// A short readable description of a tool call for the log and the Allow window.
 fn describe_call(name: &str, args: &Value) -> String {
     match name {
+        // the script's name and its whole code: the person reads it before allowing it
+        "run_script" => {
+            let code = args.get("code").and_then(|v| v.as_str()).unwrap_or("");
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("script");
+            let trial = args.get("trial").and_then(|v| v.as_bool()) == Some(true);
+            format!(
+                "{} the script \"{name}\" ({} lines):\n{code}",
+                if trial { "trial-run (nothing applied)" } else { "run" },
+                code.lines().count()
+            )
+        }
         "run_command" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("?");
             match crate::commands::find(id) {

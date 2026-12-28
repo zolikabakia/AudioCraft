@@ -10,6 +10,37 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.3.0 (2026-12-28)
+
+### Added
+- **Scripts, round one (#883): the engine and the assistant's tools.** An AI assistant can run a
+  Luau script (`run_script`) that does a whole edit in one go; `script_help` gives the API
+  (`docs/SCRIPTING.md`, whose every example a test runs). A script works on a copy of the session:
+  with no error its changes go in as one undo step ("Assistant: <name>"); an error, a limit (10 s
+  of script time, 64 MB, 64 KB of output, 200,000 edits) or Stop (Multitrack > Stop Script,
+  `script.stop`, shown while a script runs) changes nothing. A trial run only lists what would
+  change (it counts as reading); a run needs the Edit level, and at the levels that ask the Allow
+  window shows the script's name and whole code. If the session is edited while a script runs, its
+  result is not applied over the edit. Scripts run in Luau's sandbox in a fresh state each time,
+  a slice per frame on the window's thread: the window never waits, the audio thread is never
+  touched. The API (session, tracks, clips, groups, markers, selection, playhead, tempo, volume and
+  pan automation, effects, print, a seeded random) uses the same editing functions as the
+  assistant's tools; wrong names give the line and "did you mean". A script editing 5,000 clips
+  (15,000 edits) took 23 ms here.
+- Luau (MIT) through mlua 0.12.3 (MIT), vendored with luau0-src, bstr and maybe-dangling.
+
+### Changed
+- The assistant's editing tools (set_track, add_track, remove_track, set_clip, move_clip,
+  remove_clip, add_marker, add_effect, set_effect, set_routing, set_automation) are now functions
+  on the session that scripts share; their answers are unchanged.
+
+### Fixed
+- Delete Track, Clear Automation and Select All Clips in Selected Track refuse a current track
+  folded in its group (Delete Track deleted it out of sight). Test:
+  `commands_on_a_folded_current_track_change_nothing_unseen`.
+
+Tests: `src/tests_script.rs`.
+
 ## 1.2.0 (2026-12-28)
 
 ### Added

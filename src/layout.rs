@@ -552,6 +552,10 @@ impl eframe::App for App {
         if self.screenshot.is_none() || cfg!(test) {
             self.mcp_service(&ctx);
         }
+        // a running script: one slice a frame (it never holds up the window or the audio)
+        if self.extra.script.is_some() {
+            self.script_tick(Some(&ctx));
+        }
         // panels in windows of their own (New Window, Undock Panel, dual monitor)
         self.float_windows(&ctx);
         // panels floating over the main window
@@ -1829,6 +1833,11 @@ impl App {
                 craft_ui::menu::MenuTitle::new("Multitrack", |ui| {
                     let mut guard = me.borrow_mut();
                     let this: &mut App = &mut guard;
+                    // only while a script runs (an assistant's): Stop
+                    if this.extra.script.is_some() {
+                        this.menu_cmd(ui, true, "Stop Script", "script.stop", &ctx);
+                        crate::cmenu::sep(ui);
+                    }
                     crate::cmenu::submenu(ui, "Track", |ui| {
                     this.menu_cmd(ui, true, "Add Mono Audio Track", "track.add_mono", &ctx);
                     this.menu_cmd(ui, true, "Add Stereo Audio Track", "track.add_stereo", &ctx);
