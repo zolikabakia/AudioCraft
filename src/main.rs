@@ -27,6 +27,7 @@ mod filecmds;
 mod fx2;
 mod fx3;
 mod fxcraft;
+mod fxextra;
 mod fx_ui;
 mod icon;
 mod imports;

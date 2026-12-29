@@ -11,17 +11,17 @@ use std::f32::consts::PI;
 /// At least `n` entries in `v`, new ones made by `init`. `init` runs only when entries are
 /// missing: given a value, a `vec![...]` was built and freed on every block, on the audio
 /// thread (REVIEW item 38).
-fn ensure<T>(v: &mut Vec<T>, n: usize, init: impl Fn() -> T) {
+pub(crate) fn ensure<T>(v: &mut Vec<T>, n: usize, init: impl Fn() -> T) {
     while v.len() < n {
         v.push(init());
     }
 }
 
-fn frames(buf: &[Vec<f32>]) -> usize {
+pub(crate) fn frames(buf: &[Vec<f32>]) -> usize {
     buf.first().map(|c| c.len()).unwrap_or(0)
 }
 
-fn coef(ms: f32, rate: f32) -> f32 {
+pub(crate) fn coef(ms: f32, rate: f32) -> f32 {
     (-1.0 / ((ms.max(0.01) / 1000.0) * rate)).exp()
 }
 
@@ -320,7 +320,7 @@ pub fn declick(x: &mut [f32], sensitivity: f32) -> usize {
 
 /// `declick` with its working buffers given (kept by the playing Click Remover, so nothing is
 /// allocated on the audio thread; REVIEW item 38).
-fn declick_with(x: &mut [f32], sensitivity: f32, res: &mut Vec<f32>, total: &mut Vec<f64>) -> usize {
+pub(crate) fn declick_with(x: &mut [f32], sensitivity: f32, res: &mut Vec<f32>, total: &mut Vec<f64>) -> usize {
     let n = x.len();
     if n < 16 {
         return 0;
@@ -373,10 +373,10 @@ fn declick_with(x: &mut [f32], sensitivity: f32, res: &mut Vec<f32>, total: &mut
 // ---------------------------------------------------------------- chains of the above
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn tone(n: usize, hz: f32) -> Vec<Vec<f32>> {
+    pub(crate) fn tone(n: usize, hz: f32) -> Vec<Vec<f32>> {
         vec![
             (0..n)
                 .map(|i| (2.0 * PI * hz * i as f32 / 48000.0).sin() * 0.5)

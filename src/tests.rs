@@ -96,7 +96,7 @@ fn every_effect_runs_at_low_sample_rates() {
         makeup: 0.0,
     });
     fx.push(Effect::CenterChannel { extract: false, level_db: -40.0, lo_hz: 2000.0, hi_hz: 1000.0 });
-    fx.push(Effect::GuitarSuite { comp: 0.5, drive: 0.5, cab_hz: 8000.0, mix: 1.0 });
+    fx.push(Effect::GuitarSuite { tone_hz: None, comp: 0.5, drive: 0.5, cab_hz: 8000.0, mix: 1.0 });
     fx.push(Effect::DeEsser { freq: 10000.0, threshold: -30.0, reduction: 12.0 });
     fx.push(Effect::ScientificFilter { kind: 2, order: 8, f1: 20000.0, f2: 20000.0, gain_db: 0.0 });
     for rate in [1000, 4000, 6000, 8000, 48000] {
@@ -2603,7 +2603,7 @@ fn plugin_window_edits_are_not_echoed_back() {
 #[test]
 fn automated_reverb_keeps_its_tail() {
     let rev = |room: f32| {
-        EffectSlot::new(Effect::Reverb {
+        EffectSlot::new(Effect::Reverb { width: None,
             room,
             damping: 0.3,
             mix: 1.0,
@@ -2803,7 +2803,7 @@ fn delayed_effects_are_compensated_when_applied() {
         ("craft FFT filter", plugin("craft:fft_filter")),
         ("craft maximizer", plugin("craft:maximizer")),
         ("old SoundCraft pitch shifter id", plugin("pitch_shifter")),
-        ("spectral noise reduction", Effect::SpectralRepair { mode: 1, amount: 0.2, reduce_db: 3.0 }),
+        ("spectral noise reduction", Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 0.2, reduce_db: 3.0 }),
         (
             "phase curve (FFT)",
             Effect::PhaseShifter {
@@ -3099,7 +3099,7 @@ fn bench_effects() {
 
 /// `chans` through `p` in blocks of the sizes `steps` gives in turn (uneven buffers, as the
 /// audio thread hands them over): what comes out.
-fn run_uneven(p: &mut dyn crate::dsp::Processor, chans: &[Vec<f32>], steps: &[usize]) -> Vec<Vec<f32>> {
+pub(crate) fn run_uneven(p: &mut dyn crate::dsp::Processor, chans: &[Vec<f32>], steps: &[usize]) -> Vec<Vec<f32>> {
     let n = chans[0].len();
     let mut out = vec![Vec::new(); chans.len()];
     let mut at = 0;
@@ -3137,9 +3137,9 @@ fn stereo_spectral_effects_keep_each_channel_as_it_is_alone() {
     let r: Vec<f32> = (0..n).map(|i| (i as f32 * 0.011).sin() * 0.2 + (((i * 104729) % 997) as f32 / 997.0 - 0.5) * 0.08).collect();
     let run = |p: &mut dyn crate::dsp::Processor, chans: Vec<Vec<f32>>| run_uneven(p, &chans, &[512, 100, 2048, 37, 1000]);
     let effects = [
-        crate::dsp::Effect::SpectralRepair { mode: 1, amount: 1.0, reduce_db: 20.0 },
-        crate::dsp::Effect::SpectralRepair { mode: 2, amount: 1.0, reduce_db: 20.0 },
-        crate::dsp::Effect::SpectralRepair { mode: 3, amount: 1.0, reduce_db: 20.0 },
+        crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 1.0, reduce_db: 20.0 },
+        crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode: 2, amount: 1.0, reduce_db: 20.0 },
+        crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode: 3, amount: 1.0, reduce_db: 20.0 },
     ];
     let mut makers: Vec<Box<dyn Fn() -> Box<dyn crate::dsp::Processor>>> =
         effects.iter().map(|e| { let e = e.clone(); Box::new(move || e.make(48000.0)) as Box<dyn Fn() -> Box<dyn crate::dsp::Processor>> }).collect();

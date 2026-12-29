@@ -639,7 +639,8 @@ mod tests {
     fn variants() -> Vec<Effect> {
         let mut v = vec![];
         for e in Effect::all_defaults() {
-            if matches!(e, Effect::Plugin { .. } | Effect::Imported { .. }) {
+            // (the Extras play AudioCraft's 1.4.0 code: `fxextra`'s tests)
+            if matches!(e, Effect::Plugin { .. } | Effect::Imported { .. } | Effect::Extra(_)) {
                 continue;
             }
             let mut moved = e.clone();
@@ -650,7 +651,7 @@ mod tests {
             v.push(moved);
         }
         for mode in 0..4 {
-            v.push(Effect::SpectralRepair { mode, amount: 1.2, reduce_db: 20.0 });
+            v.push(Effect::SpectralRepair { cutoff_hz: None, mode, amount: 1.2, reduce_db: 20.0 });
         }
         v.push(Effect::ChorusFlanger { flanger: true, rate: 0.5, depth_ms: 3.0, feedback: 0.5, mix: 0.5 });
         v.push(Effect::GraphicEq { gains: vec![3.0; 20], master_db: 0.0 });
@@ -758,7 +759,7 @@ mod tests {
 
     /// A session whose tracks hold every effect setting 1.0.6 saved (the form is the same up to
     /// 1.4.0: the effects' saved settings did not change in between) keeps each value when saved
-    /// (only the settings dropped in 1.5.0 go), and opens and plays: the effects run, on craft's
+    /// (the Extra-only ones too, since 1.6.0), and opens and plays: the effects run, on craft's
     /// where they map.
     #[test]
     fn sessions_with_old_effect_settings_save_and_open() {
@@ -778,14 +779,15 @@ mod tests {
         let mut h = crate::tests_app::Harness::new(false, true);
         h.app.session = Some(s);
         h.app.save_session(false);
-        // every value is kept; only the settings 1.5.0 dropped (no meaning for craft's effect) go
+        // every value is kept, the Extra-only ones too (1.6.0: craft's effect keeps them unused,
+        // for "Use the Extra Version"; 1.5.0 dropped them)
         let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("json");
         let stored: Vec<serde_json::Value> = saved["tracks"].as_array().unwrap().iter().flat_map(|t| t["rack"].as_array().unwrap().iter().map(|e| e["effect"].clone())).collect();
         assert_eq!(stored.len(), raw.len());
         let keys = |v: &serde_json::Value| -> Vec<String> { v.as_object().and_then(|o| o.values().next()).and_then(|x| x.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default() };
         for (now, was) in stored.iter().zip(&raw) {
             let gone: Vec<String> = keys(was).into_iter().filter(|k| !keys(now).contains(k)).collect();
-            assert!(gone.iter().all(|k| ["width", "drive", "tone_hz", "cutoff_hz"].contains(&k.as_str())), "only dropped settings go: {gone:?} of {was}");
+            assert!(gone.is_empty(), "every setting is kept: {gone:?} of {was}");
             let (a, b): (Effect, Effect) = (serde_json::from_value(now.clone()).expect("reads"), serde_json::from_value(was.clone()).expect("reads"));
             assert_eq!(a, b, "the same values: {was}");
         }

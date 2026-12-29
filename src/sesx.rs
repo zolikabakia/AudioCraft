@@ -469,7 +469,7 @@ fn map_effect(name: &str, params: &[(String, f64)]) -> Effect {
             .or(get("Decay Time"))
             .or(get("Reverberation Decay Time"))
             .unwrap_or(0.6) as f32;
-        return Effect::Reverb {
+        return Effect::Reverb { width: None,
             room: room.clamp(0.0, 1.0),
             damping: 0.5,
             mix: wet_mix(dry, wet).clamp(0.0, 1.0),

@@ -1439,7 +1439,7 @@ impl App {
                 if t.eq.is_empty() {
                     t.eq = crate::equi::standard_bands();
                 }
-                changed |= crate::equi::parametric(ui, &mut t.eq, &mut t.eq_master, rate);
+                changed |= crate::equi::parametric(ui, &mut t.eq, &mut t.eq_master, rate, false);
                 ui.separator();
                 ui.horizontal(|ui| {
                     let tip = if t.eq_on {

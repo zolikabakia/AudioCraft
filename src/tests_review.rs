@@ -1659,7 +1659,7 @@ fn item295_automation_allocates_nothing() {
         }
     }
     // the chain's own copy follows without a clone
-    let slot = EffectSlot::new(Effect::Reverb { room: 0.5, damping: 0.5, mix: 0.3 });
+    let slot = EffectSlot::new(Effect::Reverb { width: None, room: 0.5, damping: 0.5, mix: 0.3 });
     let uid = slot.uid;
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
@@ -3020,7 +3020,7 @@ fn item251_convolution_rooms_past_the_last_play_the_cathedral() {
 #[test]
 fn item256_denoise_delay_note() {
     for mode in 0..4u8 {
-        let e = crate::dsp::Effect::SpectralRepair { mode, amount: 0.8, reduce_db: 18.0 };
+        let e = crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode, amount: 0.8, reduce_db: 18.0 };
         let lat = e.make(48000.0).latency();
         assert!(lat > 0, "(mode {mode} delays)");
         assert_eq!(crate::dsp::latency_ms(&e, 48000.0), (lat as f32 / 48.0).round() as u32, "mode {mode}");
@@ -5312,7 +5312,7 @@ fn issue343_reset_all_keeps_the_named_set() {
 fn issue414_guitar_suite_mix_blends_the_dry_sound() {
     let tone = crate::dsp::gen_tone(48_000, 2, 0.2, 220.0, crate::dsp::Wave::Sine, -12.0);
     let run = |mix: f32| {
-        let e = crate::dsp::Effect::GuitarSuite { comp: 0.5, drive: 0.6, cab_hz: 5000.0, mix };
+        let e = crate::dsp::Effect::GuitarSuite { tone_hz: None, comp: 0.5, drive: 0.6, cab_hz: 5000.0, mix };
         let mut p = e.make(48_000.0);
         let mut b = tone.ch.clone();
         p.process(&mut b);
@@ -6589,7 +6589,7 @@ fn issue528_filter_counts_never_restart_an_automated_effect() {
     let mut a = hum(50.0).make(rate);
     assert!(a.retune(hum(400.0).make(rate).as_ref()), "harmonics past the top retune");
     let Effect::GuitarSuite { drive, cab_hz, mix, .. } = crate::tests_app::effect_named("Guitar Suite") else { panic!("a Guitar Suite") };
-    let guitar = |comp: f32| Effect::GuitarSuite { comp, drive, cab_hz, mix };
+    let guitar = |comp: f32| Effect::GuitarSuite { tone_hz: None, comp, drive, cab_hz, mix };
     let mut a = guitar(0.5).make(48000.0);
     assert!(a.retune(guitar(0.0).make(48000.0).as_ref()), "Compression down to 0 retunes");
 }
@@ -7735,7 +7735,7 @@ fn issue607_a_long_time_and_spread_allocate_nothing() {
 fn issue608_guitar_suite_mix_below_one_allocates_nothing() {
     use crate::dsp::Effect;
     let gs = |mix: f32| match Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GuitarSuite { .. })) {
-        Some(Effect::GuitarSuite { comp, drive, cab_hz, .. }) => Effect::GuitarSuite { comp, drive, cab_hz, mix },
+        Some(Effect::GuitarSuite { comp, drive, cab_hz, .. }) => Effect::GuitarSuite { tone_hz: None, comp, drive, cab_hz, mix },
         _ => panic!("guitar suite"),
     };
     let mut p = gs(1.0).make(48_000.0);

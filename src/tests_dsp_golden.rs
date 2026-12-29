@@ -9,6 +9,12 @@
 //!   every setting moved, recorded from 1.5.0, when most of them moved onto craft-libs' effects
 //!   (`fxcraft`).
 //!
+//! - `tests/golden/extra-effects.json`: the Extras (1.6.0, `fxextra`), rendered by 1.4.0
+//!   (b4899030) itself: each case's settings as 1.4.0 stored them, and its sound (the same
+//!   signal and fingerprint as here; defaults, settings at 37 % and 81 % of their ranges, and the
+//!   cases a setting outside those does: the equalizers' pass filters and band counts, the
+//!   flanger mode, the rooms, the vocal modes). It is never rewritten from this code.
+//!
 //! What each move changed in the sound is in docs/CRAFT-LIBS.md. `AUDIOCRAFT_WRITE_GOLDEN=dsp
 //! cargo test ... _match_their_golden_output` rewrites both files; do that only from code whose
 //! sound is the reference.
@@ -167,7 +173,8 @@ fn render_effect(e: &crate::dsp::Effect) -> Vec<Vec<f32>> {
 fn menu_all() -> Value {
     let mut m = serde_json::Map::new();
     for e in crate::dsp::Effect::all_defaults() {
-        if matches!(e, crate::dsp::Effect::Plugin { .. } | crate::dsp::Effect::Imported { .. }) {
+        // the Extras have their own file (1.4.0's sound, see `extra_effects_sound_as_1_4_0_did`)
+        if matches!(e, crate::dsp::Effect::Plugin { .. } | crate::dsp::Effect::Imported { .. } | crate::dsp::Effect::Extra(_)) {
             continue;
         }
         for tweak in [false, true] {
@@ -247,4 +254,51 @@ fn builtin_effects_match_their_golden_output() {
 fn menu_effects_match_their_golden_output() {
     // craft's effects: exact on Windows x86_64, by level elsewhere
     check("menu-effects.json", menu_all(), false);
+}
+
+/// The Extras sound as 1.4.0 did: each case of `tests/golden/extra-effects.json` (settings as
+/// 1.4.0 stored them, rendered by 1.4.0's own code) played as its Extra gives the very same
+/// fingerprint on Windows x86_64, where it was recorded: every level and sample to the bit. On
+/// other systems the levels (RMS within 3 %, peak within 10 %), as `check` does: their maths
+/// rounds the last bit differently.
+#[test]
+fn extra_effects_sound_as_1_4_0_did() {
+    let text = std::fs::read_to_string(golden_path("extra-effects.json")).expect("tests/golden/extra-effects.json");
+    let want: Value = serde_json::from_str(&text).expect("golden json");
+    let want = want.as_object().expect("an object");
+    let exact = cfg!(all(windows, target_arch = "x86_64"));
+    // every Extra has its cases
+    for x in crate::fxextra::EXTRAS {
+        assert!(want.contains_key(x.extra) && want.contains_key(&format!("{}/tweaked", x.extra)), "{} is in the file", x.extra);
+    }
+    let mut bad = vec![];
+    for (k, case) in want {
+        let inner: crate::dsp::Effect = serde_json::from_value(case["settings"].clone()).unwrap_or_else(|e| panic!("{k}: {e}"));
+        let e = crate::dsp::Effect::Extra(Box::new(inner));
+        assert!(k == e.name() || k.starts_with(&format!("{}/", e.name())), "{k} is {}", e.name());
+        let now = fingerprint(&render_effect(&e));
+        let w = &case["out"];
+        let num = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+        if exact {
+            // samples and peaks are f32: equal to the bit (serde_json reads a float back to within
+            // its last f64 bit, which the f32 cannot hold); the RMS is summed in f64
+            let f32s = |v: &Value| v.as_array().map(|a| a.iter().map(|x| num(x) as f32).map(f32::to_bits).collect::<Vec<_>>()).unwrap_or_default();
+            for c in 0..2 {
+                let (wc, nc) = (&w[c], &now[c]);
+                if f32s(&wc["samples"]) != f32s(&nc["samples"])
+                    || (num(&wc["peak"]) as f32).to_bits() != (num(&nc["peak"]) as f32).to_bits()
+                    || (num(&wc["rms"]) - num(&nc["rms"])).abs() > 1e-12 * num(&wc["rms"]).abs().max(1e-12)
+                {
+                    bad.push(format!("{k} ch {c}: rms {} -> {}, peak {} -> {}", wc["rms"], nc["rms"], wc["peak"], nc["peak"]));
+                }
+            }
+            continue;
+        }
+        for c in 0..2 {
+            if !near(num(&w[c]["rms"]), num(&now[c]["rms"]), 0.03) || !near(num(&w[c]["peak"]), num(&now[c]["peak"]), 0.10) {
+                bad.push(format!("{k} ch {c}: rms {} -> {}, peak {} -> {}", w[c]["rms"], now[c]["rms"], w[c]["peak"], now[c]["peak"]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "Extras that do not sound as 1.4.0 did:\n{}", bad.join("\n"));
 }

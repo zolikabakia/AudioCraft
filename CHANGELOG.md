@@ -10,6 +10,49 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.6.0 (2026-12-29)
+
+**AudioCraft's own effects are back, beside craft's.** You asked for the old effects back with
+notes ("like reverb extra"). Each effect that 1.5.0 changed now comes in two versions: the plain
+name is craft's (as in 1.5.0, still the default), and "<Name> Extra" is AudioCraft's original,
+which sounds exactly as it did up to 1.4.0.
+
+### Added
+- 25 Extra effects, each right under its counterpart in the Effects menu and the rack's list:
+  Hard Limiter, Multiband Compressor, Tube-modeled Compressor, Analog Delay, Delay, FFT Filter,
+  Graphic Equalizer (10, 20 and 30 bands), Parametric Equalizer, Chorus, Chorus/Flanger, Flanger,
+  Phaser, Adaptive Noise Reduction, Automatic Click Remover, DeNoise, DeReverb, Hiss Reduction,
+  Convolution Reverb, Full Reverb, Reverb, Studio Reverb, Surround Reverb, Guitar Suite,
+  Mastering and Vocal Enhancer. They have their old settings back (the Reverb's Width, the
+  Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the Hiss Reduction's Above).
+- A short note on both versions says how they differ, in the effect's window and as the menu
+  entry's tooltip (the full list is in docs/CRAFT-LIBS.md).
+- **Use the Extra Version** (the effect's window, the rack slot's menu, or the command
+  `rack.use_extra_version`): turns craft's effect into its Extra with every setting and
+  automation lane. One undo step. Nothing is changed by itself.
+- The Extras work everywhere effects do: racks, presets, automation, export, scripts
+  (`add_effect("Reverb Extra")`), the assistant's tools, and each has its command.
+
+### Changed
+- A session from 1.4.0 or earlier keeps its old Width, Drive, Tone and Above values when you save
+  it (1.5.0 dropped them); craft's effect's note says when a session holds one, ready for its
+  Extra.
+
+### Not included
+- Effects that sound about the same at their default settings (Amplify, Simple Filter,
+  Single-band Compressor, Noise Gate, Distortion, DeHummer, Stereo Expander, DeEsser, Dynamics,
+  Dynamics Processing, Channel Mixer, Notch Filter, Scientific Filter) have no Extra. The
+  SoundCraft Ring Modulator and Bit Crusher have none either: that code came from SoundCraft, not
+  AudioCraft.
+- AudioCraft 1.5.0 and older cannot open a session that uses an Extra: they say which part they
+  can't read and change nothing.
+
+### Tests
+- Every Extra is compared with 87 sounds rendered by 1.4.0 itself (the same to the bit on
+  Windows, the same levels elsewhere); 1.4.0's own tests of that code are back; new tests check
+  the notes against the settings, the commands and the docs, odd stored values, the old saved
+  settings, saving and opening, and Use the Extra Version with its undo.
+
 ## 1.5.0 (2026-12-29)
 
 **Existing sessions that use these effects can sound different.** The person chose craft-libs'

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-28: 20 open issues** (0 High, 1 Medium, 19 Low; 8 open, 12 fixed in part, 0 fixed and not verified yet).
+**On 2026-12-29: 21 open issues** (0 High, 1 Medium, 20 Low; 7 open, 12 fixed in part, 2 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -15,6 +15,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
+| 884 | Effects and plug-ins | Low | Feature: AudioCraft's own effects back as "<Name> Extra" beside craft's, with notes | Fixed | 2026-12-29 | 2026-12-29 |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
@@ -85,7 +86,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (1: 1 Low)
+## Effects and plug-ins (2: 2 Low)
+
+### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Extra" beside craft's, with notes (Low)
+
+- **Status:** Fixed
+- **Fixed:** 2026-12-29, 1.6.0: 25 Extras (`src/fxextra.rs`, `Effect::Extra`): 1.4.0's code for each, its settings (the Reverb's Width, the Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the Hiss Reduction's Above) kept with craft's effect again when a session is saved; under each counterpart in the Effects menu and the rack's list, with commands, scripts, MCP; a note on both in the dialog, rack window and menu tooltip (one table, `fxextra::EXTRAS`, docs/CRAFT-LIBS.md tested against it); Use the Extra Version (dialog, rack window, slot menu, `rack.use_extra_version`, one undo step, lanes kept). Tests: `extra_effects_sound_as_1_4_0_did` (87 cases rendered by b4899030, bit-exact on Windows x86_64), `fxextra::tests::*` (pairs, notes, commands, docs, wild values, the 1.0.6 fixture, sessions, the switch and its undo), the 1.4.0 tests of that code (`fxextra::old_tests`), `sessions_with_old_effect_settings_save_and_open` (nothing dropped now).
+- **Found:** 2026-12-29, version 1.5.0 (asked for by the person; a new feature, not a bug)
+
+The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you add back the other effects but with notes? like reverb extra?". Craft's effects keep their names and stay the default; AudioCraft's own come back as "<Name> Extra", each with a short plain note on both versions saying how they differ. Left out: the effects that sound about the same at their defaults, and the SoundCraft Ring Modulator and Bit Crusher (SoundCraft's code, not AudioCraft's).
+
 
 ### - [x] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 

@@ -1297,7 +1297,7 @@ impl App {
         }
         if es.reverb {
             let a = es.reverb_amount / 10.0;
-            post.push(EffectSlot::new(Effect::Reverb {
+            post.push(EffectSlot::new(Effect::Reverb { width: None,
                 room: 0.4 + 0.5 * a,
                 damping: 0.5,
                 mix: 0.08 + 0.4 * a,
@@ -1402,7 +1402,7 @@ impl App {
                 })
             }
             "Light Reverb" => {
-                let c = one(Effect::Reverb {
+                let c = one(Effect::Reverb { width: None,
                     room: 0.45,
                     damping: 0.5,
                     mix: 0.18,

@@ -329,3 +329,29 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `tracks.hide_empty` | Hide Empty Tracks |  | Hide tracks that hold no clips. |
 | `clip.fade_in_remove` | Remove Fade In |  | Take the fade-in off the selected clips. |
 | `clip.fade_out_remove` | Remove Fade Out |  | Take the fade-out off the selected clips. |
+| `effect.hard_limiter_extra` | Hard Limiter Extra |  | AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher. |
+| `effect.multiband_compressor_extra` | Multiband Compressor Extra |  | AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor. |
+| `effect.tube_modeled_compressor_extra` | Tube-modeled Compressor Extra |  | AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor. |
+| `effect.analog_delay_extra` | Analog Delay Extra |  | AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay. |
+| `effect.delay_extra` | Delay Extra |  | AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay. |
+| `effect.fft_filter_extra` | FFT Filter Extra |  | AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less. |
+| `effect.graphic_equalizer_extra` | Graphic Equalizer Extra |  | AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer. |
+| `effect.parametric_equalizer_extra` | Parametric Equalizer Extra |  | AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting. |
+| `effect.chorus_extra` | Chorus Extra |  | AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus. |
+| `effect.chorus_flanger_extra` | Chorus/Flanger Extra |  | AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger. |
+| `effect.flanger_extra` | Flanger Extra |  | AudioCraft's original flanger, with narrower stereo movement than Flanger. |
+| `effect.phaser_extra` | Phaser Extra |  | AudioCraft's original phaser. It sounds slightly louder than Phaser. |
+| `effect.adaptive_noise_reduction_extra` | Adaptive Noise Reduction Extra |  | AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount. |
+| `effect.automatic_click_remover_extra` | Automatic Click Remover Extra |  | AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less. |
+| `effect.denoise_extra` | DeNoise Extra |  | AudioCraft's original DeNoise. It takes away more noise than DeNoise. |
+| `effect.dereverb_extra` | DeReverb Extra |  | AudioCraft's original DeReverb, with a Reduce By setting and its own method. |
+| `effect.hiss_reduction_extra` | Hiss Reduction Extra |  | AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone. |
+| `effect.convolution_reverb_extra` | Convolution Reverb Extra |  | AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for. |
+| `effect.full_reverb_extra` | Full Reverb Extra |  | AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb. |
+| `effect.reverb_extra` | Reverb Extra |  | AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb. |
+| `effect.studio_reverb_extra` | Studio Reverb Extra |  | AudioCraft's original studio reverb, with a different room sound than Studio Reverb. |
+| `effect.surround_reverb_extra` | Surround Reverb Extra |  | AudioCraft's original surround reverb, with a different room sound than Surround Reverb. |
+| `effect.guitar_suite_extra` | Guitar Suite Extra |  | AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite. |
+| `effect.mastering_extra` | Mastering Extra |  | AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering. |
+| `effect.vocal_enhancer_extra` | Vocal Enhancer Extra |  | AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer. |
+| `rack.use_extra_version` | Use the Extra Version |  | Replace the picked rack effect with its Extra (AudioCraft's original version), every setting and automation lane carried over. One undo step. |

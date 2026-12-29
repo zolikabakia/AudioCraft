@@ -6148,7 +6148,7 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
     }
     let b = s.add_bus();
     let key = crate::session::Session::bus_name_for(s.tracks[b].id);
-    let slow = crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0 };
+    let slow = crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 0.0, reduce_db: 0.0 };
     let lat = crate::dsp::Chain::new(&[crate::dsp::EffectSlot::new(slow.clone())], s.rate as f32).latency();
     assert!(lat > 100, "a delaying effect: {lat}");
     s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(slow)];
@@ -6389,7 +6389,7 @@ fn delay_lines_are_sample_exact() {
     let plain = crate::session::mixdown(&s.snapshot(&look), s.rate, 0.0, end + 0.5);
     let b = s.add_bus();
     let key = crate::session::Session::bus_name_for(s.tracks[b].id);
-    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0 })];
+    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 0.0, reduce_db: 0.0 })];
     // the bus itself is muted: only the track's own (held back) output is heard
     s.tracks[b].mute = true;
     s.tracks[1].send = crate::session::TrackSend { on: true, target: key, level_db: 0.0, pre_fader: false };

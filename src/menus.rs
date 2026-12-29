@@ -6,6 +6,10 @@ use crate::dsp::{self, Effect};
 
 /// An effect by its menu name (the defaults from `Effect::all_defaults`).
 pub fn effect_named(name: &str) -> Option<Effect> {
+    // an Extra: its counterpart's entry, as its Extra ("Graphic Equalizer Extra (20 Bands)")
+    if let Some(base) = crate::fxextra::menu_base(name) {
+        return effect_named(&base).as_ref().and_then(crate::fxextra::to_extra);
+    }
     let bands = match name {
         "Graphic Equalizer (10 Bands)" => 10,
         "Graphic Equalizer (20 Bands)" => 20,
@@ -339,14 +343,17 @@ impl App {
                 for it in items.iter() {
                     match it {
                         Item::Fx(name) => {
-                            let label = format!("{name}...");
-                            if crate::cmenu::item(ui, wave || multi, &(label), "", "")
-                                .clicked()
-                            {
-                                if let Some(e) = effect_named(name) {
-                                    self.open_effect(e);
+                            // craft's effect, then its Extra right under it (1.6.0), each with
+                            // its note as the tooltip
+                            let extra = crate::fxextra::menu_extra(name);
+                            for n in std::iter::once(name.to_string()).chain(extra) {
+                                let tip = crate::fxextra::menu_note(&n).unwrap_or("");
+                                if crate::cmenu::item(ui, wave || multi, &format!("{n}..."), "", tip).clicked() {
+                                    if let Some(e) = effect_named(&n) {
+                                        self.open_effect(e);
+                                    }
+                                    ui.close();
                                 }
-                                ui.close();
                             }
                         }
                         Item::Proc(name) => {

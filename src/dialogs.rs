@@ -1440,6 +1440,14 @@ impl App {
                     crate::fx3::show_readings(self.engine.lock().preview_chain.as_ref().and_then(|(_, c)| c.readings()));
                     craft_form(ui, &title, Footer::pair("Close", "Apply"), &mut ok, &mut close, |ui| {
                         craft_note(ui, format!("Applies to {scope}."));
+                        // craft's effect with an Extra: switch to it, every setting carried over
+                        // (`fxextra`); the window's title follows
+                        if crate::fxextra::has_extra(effect)
+                            && crate::cw::button_if(ui, true, "Use the Extra Version").clicked()
+                            && let Some(x) = crate::fxextra::to_extra(effect)
+                        {
+                            *effect = x;
+                        }
                         // the effect's own editor (its graphs, knobs and sliders: AudioCraft's
                         // drawn controls, inert in the form's measuring run)
                         effect.ui(ui, rate);

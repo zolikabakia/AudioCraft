@@ -1382,6 +1382,7 @@ pub fn all() -> impl Iterator<Item = &'static Cmd> {
         .chain(crate::filecmds::MORE_COMMANDS.iter())
         .chain(crate::extras::EXTRA_COMMANDS.iter())
         .chain(crate::menus_more::MENU_COMMANDS.iter())
+        .chain(crate::fxextra::COMMANDS.iter())
 }
 
 fn effect_by_id(id: &str) -> Option<Effect> {
@@ -1759,6 +1760,17 @@ impl App {
                 if !self.paste_effects() {
                     return Err("Copy effects first, and show a rack to paste into.".into());
                 }
+            }
+            // the picked (or open) rack effect to its Extra (1.6.0)
+            "rack.use_extra_version" => {
+                let t = self.rack_target().ok_or("Show a track's or clip's Effects Rack first.")?;
+                let i = self
+                    .rack_window
+                    .filter(|(w, _)| *w == t)
+                    .map(|(_, i)| i)
+                    .or(self.rack_selected)
+                    .ok_or("Pick an effect in the Effects Rack first.")?;
+                self.use_extra_version(t, i)?;
             }
             "rack.remove_effects" => {
                 let n = self.rack_target().map(|t| self.picked_effects_count(t)).unwrap_or(0);
@@ -2715,7 +2727,7 @@ pub(crate) fn apply_step(d: &mut AudioData, step: &str) -> Result<(), String> {
             d,
             0,
             n,
-            &[EffectSlot::new(Effect::Reverb {
+            &[EffectSlot::new(Effect::Reverb { width: None,
                 room: 0.45,
                 damping: 0.5,
                 mix: 0.18,
@@ -2850,7 +2862,7 @@ mod tests {
 
     #[test]
     fn every_effect_command_resolves() {
-        for c in COMMANDS.iter().filter(|c| c.id.starts_with("effect.")) {
+        for c in all().filter(|c| c.id.starts_with("effect.")) {
             assert!(effect_by_id(c.id).is_some(), "{} has no effect", c.id);
         }
     }

@@ -1960,7 +1960,7 @@ impl App {
             &mut d,
             0,
             n,
-            &[EffectSlot::new(Effect::Reverb {
+            &[EffectSlot::new(Effect::Reverb { width: None,
                 room: 0.5,
                 damping: 0.5,
                 mix: 0.2,

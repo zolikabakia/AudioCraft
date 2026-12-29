@@ -325,7 +325,7 @@ pub(crate) fn preset(name: &str) -> Vec<EffectSlot> {
                 bands: crate::panels::eq_preset(1).unwrap_or_default(),
                 master_db: 0.0,
             }),
-            s(Effect::Reverb {
+            s(Effect::Reverb { width: None,
                 room: 0.45,
                 damping: 0.6,
                 mix: 0.2,
@@ -688,6 +688,22 @@ impl App {
         self.status = format!("{name} added to the Effects Rack");
     }
 
+    /// Replace craft's effect in slot `i` with its Extra (1.6.0, `fxextra`): every setting
+    /// carried over (the Extra-only ones the session kept, the rest at their 1.4.0 defaults), the
+    /// same instance, so its automation lanes stay with it; one undo step. Err: why not.
+    pub fn use_extra_version(&mut self, t: RackTarget, i: usize) -> Result<(), String> {
+        let Some((_, mut slots, _)) = self.rack_get(t) else {
+            return Err("Show a rack first.".into());
+        };
+        let slot = slots.get_mut(i).ok_or("That rack slot is empty.")?;
+        let x = crate::fxextra::to_extra(&slot.effect).ok_or_else(|| format!("{} has no Extra version.", slot.effect.name()))?;
+        let name = x.name().to_string();
+        slot.effect = x;
+        self.rack_set(t, slots, Some("Use the Extra Version"));
+        self.status = format!("Slot {} now plays {name}", i + 1);
+        Ok(())
+    }
+
     fn effect_menu(&mut self, ui: &mut egui::Ui, t: RackTarget, slot: Option<usize>) {
         // the rack's effect list, category by category, in the original's order
         const RACK_MENU: &[(&str, &[&str])] = &[
@@ -770,10 +786,12 @@ impl App {
         ];
         for (cat, names) in RACK_MENU {
             crate::cmenu::submenu(ui, *cat, |ui| {
-                for n in names.iter() {
-                    match crate::menus::effect_named(n) {
+                // craft's effect, then its Extra right under it (1.6.0), with their notes
+                for n in names.iter().flat_map(|n| std::iter::once(n.to_string()).chain(crate::fxextra::menu_extra(n))) {
+                    match crate::menus::effect_named(&n) {
                         Some(e) => {
-                            if crate::cmenu::item(ui, true, &format!("{n}..."), "", "").clicked() {
+                            let tip = crate::fxextra::menu_note(&n).unwrap_or("");
+                            if crate::cmenu::item(ui, true, &format!("{n}..."), "", tip).clicked() {
                                 self.rack_insert(t, slot, e);
                                 ui.close();
                             }
@@ -961,6 +979,7 @@ impl App {
         let orig = slots[i].clone();
         let mut open = true;
         let mut want_editor = false;
+        let mut want_extra = false;
         let title = format!("Rack Effect - {}", slots[i].effect.name());
         crate::cw::tool_window(ctx, &title, &format!("rack_effect_{i}"), &mut open, egui::vec2(560.0, 520.0), |ui| {
                 let s = &mut slots[i];
@@ -1014,6 +1033,10 @@ impl App {
                     }
                 });
                 ui.separator();
+                // craft's effect with an Extra (1.6.0): switch it here too
+                if crate::fxextra::has_extra(&s.effect) && crate::cw::button_if(ui, true, "Use the Extra Version").clicked() {
+                    want_extra = true;
+                }
                 if let Effect::Plugin { id, .. } = &s.effect
                     && plugins::is_hosted(id) {
                         ui.horizontal(|ui| {
@@ -1060,6 +1083,9 @@ impl App {
             });
         if slots[i] != orig {
             self.rack_set(t, slots.clone(), None);
+        }
+        if want_extra && let Err(e) = self.use_extra_version(t, i) {
+            self.message("Use the Extra Version", &e);
         }
         if want_editor
             && let Err(e) = self.plug_open(t, i) {
@@ -1354,6 +1380,7 @@ impl App {
         let orig_opts = opts.clone();
         let mut open_win: Option<usize> = None;
         let mut remove: Option<usize> = None;
+        let mut use_extra: Option<usize> = None;
         // a slot menu's Copy / Cut / Paste Effects, run once the rows are drawn
         let mut clip_cmd: Option<(&'static str, usize)> = None;
         // slots
@@ -1447,6 +1474,7 @@ impl App {
                         .frame_when_inactive(false)
                         .corner_radius(crate::theme::ROUND);
                     let opener = (row).add(arrow);
+                    let can_extra = slots.get(i).is_some_and(|s| crate::fxextra::has_extra(&s.effect));
                     let open = crate::cmenu::dropdown(row, "Effect", &opener, |ui| {
                         if crate::cmenu::item(ui, has, "Edit Effect", "", "").clicked() {
                             open_win = Some(i);
@@ -1454,6 +1482,14 @@ impl App {
                         }
                         if crate::cmenu::item(ui, has, "Remove Effect", "", "").clicked() {
                             remove = Some(i);
+                            ui.close();
+                        }
+                        // craft's effect with an Extra (1.6.0): only there, not greyed elsewhere
+                        if can_extra
+                            && crate::cmenu::item(ui, true, "Use the Extra Version", "", "Play AudioCraft's original version of this effect, with these settings.")
+                                .clicked()
+                        {
+                            use_extra = Some(i);
                             ui.close();
                         }
                         crate::cmenu::sep(ui);
@@ -1681,6 +1717,12 @@ impl App {
         }
         if let Some(i) = open_win {
             self.rack_window = Some((t, i));
+        }
+        // stored at once, as its own undo step (the panel's copy then is not written back)
+        if let Some(i) = use_extra
+            && let Err(e) = self.use_extra_version(t, i)
+        {
+            self.message("Use the Extra Version", &e);
         }
         let stored_now = self.rack_get(t).map(|r| r.1);
         if stored_now.as_ref() == Some(&orig) && slots != orig {

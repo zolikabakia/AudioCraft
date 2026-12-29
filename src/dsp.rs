@@ -507,6 +507,10 @@ pub enum Effect {
         room: f32,
         damping: f32,
         mix: f32,
+        /// Reverb Extra's Width (`fxextra`): kept with craft's Reverb unused, so an older
+        /// session's value survives a save (None: never set).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
     },
     Chorus {
         rate: f32,
@@ -601,6 +605,9 @@ pub enum Effect {
         attack_ms: f32,
         release_ms: f32,
         makeup: f32,
+        /// The Extra's Drive (kept unused by craft's effect, as the Reverb's `width`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        drive: Option<f32>,
     },
     SpeechLeveler {
         target_db: f32,
@@ -652,6 +659,9 @@ pub enum Effect {
         drive: f32,
         cab_hz: f32,
         mix: f32,
+        /// The Extra's Tone (kept unused by craft's effect, as the Reverb's `width`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_hz: Option<f32>,
     },
     Mastering {
         low_db: f32,
@@ -692,6 +702,10 @@ pub enum Effect {
         mode: u8,
         amount: f32,
         reduce_db: f32,
+        /// Hiss Reduction Extra's Above frequency (kept unused by craft's effects, as the
+        /// Reverb's `width`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cutoff_hz: Option<f32>,
     },
     ClickRemover {
         sensitivity: f32,
@@ -731,6 +745,9 @@ pub enum Effect {
     PhaseCorrection {
         max_ms: f32,
     },
+    /// "<Name> Extra" (1.6.0): AudioCraft's own 1.4.0 version of the effect inside, whose
+    /// settings it holds (`fxextra`). Both versions are there on purpose.
+    Extra(Box<Effect>),
 }
 
 impl Effect {
@@ -738,6 +755,8 @@ impl Effect {
         match self {
             Effect::Plugin { name, .. } => name.as_str(),
             Effect::Imported { name, .. } => name.as_str(),
+            // an Extra of an effect that has none (a hand-edited session) plays and shows as it
+            Effect::Extra(inner) => crate::fxextra::extra_name(inner).unwrap_or_else(|| inner.name()),
             Effect::Phaser { .. } => "Phaser",
             Effect::ChorusFlanger { .. } => "Chorus/Flanger",
             Effect::AnalogDelay { .. } => "Analog Delay",
@@ -844,6 +863,15 @@ impl Effect {
     pub fn auto_params(&self) -> Vec<(String, String, f32, f32, f32)> {
         #[cfg(test)]
         AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
+        // an Extra: its counterpart's settings, the Extra-only ones too; craft's effect: without
+        // them (it keeps them unused, `fxextra::hidden_paths`)
+        if let Effect::Extra(inner) = self {
+            return inner.auto_params_with(true);
+        }
+        self.auto_params_with(false)
+    }
+
+    fn auto_params_with(&self, extra: bool) -> Vec<(String, String, f32, f32, f32)> {
         let mut out = vec![];
         if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
             // a plug-in's own range for each setting where it is known (as set_effect uses), not
@@ -893,6 +921,10 @@ impl Effect {
             }
         }
         walk(&body, "", &mut out);
+        if !extra {
+            let hidden = crate::fxextra::hidden_paths(self);
+            out.retain(|r| !hidden.contains(&r.0.as_str()));
+        }
         for row in out.iter_mut() {
             if let Some((lo, hi)) = self.point_value_range(&row.0) {
                 row.3 = lo.min(row.2);
@@ -907,6 +939,9 @@ impl Effect {
     pub fn set_auto_param(&mut self, path: &str, v: f32) -> bool {
         if !v.is_finite() {
             return false;
+        }
+        if let Effect::Extra(inner) = self {
+            return inner.set_auto_param(path, v);
         }
         if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
             let Some(i) = path
@@ -949,6 +984,7 @@ impl Effect {
             return None;
         }
         match self {
+            Effect::Extra(inner) => inner.point_value_range(path),
             Effect::FftFilter { .. } => Some((-60.0, 20.0)),
             Effect::PhaseShifter { range360: true, .. } => Some((-360.0, 360.0)),
             Effect::PhaseShifter { .. } => Some((-180.0, 180.0)),
@@ -958,6 +994,9 @@ impl Effect {
 
     /// Every curve point's value kept in its effect's range (`point_value_range`).
     pub fn limit_points(&mut self) {
+        if let Effect::Extra(inner) = self {
+            return inner.limit_points();
+        }
         let Some((lo, hi)) = self.point_value_range("points.0.1") else {
             return;
         };
@@ -971,6 +1010,10 @@ impl Effect {
     /// Whether the settings hold lists (EQ bands, curve points, plug-in parameters): copying
     /// or freeing them allocates.
     pub fn holds_lists(&self) -> bool {
+        // an Extra's settings are boxed: copying it allocates, whatever it holds
+        if let Effect::Extra(_) = self {
+            return true;
+        }
         matches!(
             self,
             Effect::ParametricEq { .. }
@@ -986,6 +1029,7 @@ impl Effect {
     /// The same effect with lists of the same lengths (`copy_numbers_from` can copy into it).
     pub fn same_shape(&self, o: &Effect) -> bool {
         match (self, o) {
+            (Effect::Extra(a), Effect::Extra(b)) => a.same_shape(b),
             (Effect::ParametricEq { bands: a, .. }, Effect::ParametricEq { bands: b, .. }) => a.len() == b.len(),
             (Effect::GraphicEq { gains: a, .. }, Effect::GraphicEq { gains: b, .. }) => a.len() == b.len(),
             (Effect::NotchFilter { freqs: a, .. }, Effect::NotchFilter { freqs: b, .. }) => a.len() == b.len(),
@@ -1002,6 +1046,8 @@ impl Effect {
             return false;
         }
         match (self, src) {
+            // inside the box, so nothing is allocated (a clone would box anew)
+            (Effect::Extra(me), Effect::Extra(src)) => return me.copy_numbers_from(src),
             (Effect::ParametricEq { bands, master_db }, Effect::ParametricEq { bands: b, master_db: m }) => {
                 bands.copy_from_slice(b);
                 *master_db = *m;
@@ -1075,7 +1121,10 @@ impl Effect {
                 pick!(threshold, attack_ms, release_ms, floor_db)
             }
             Effect::Delay { time_ms, feedback, mix } => pick!(time_ms, feedback, mix),
-            Effect::Reverb { room, damping, mix } => pick!(room, damping, mix),
+            Effect::Reverb { room, damping, mix, width } => match path {
+                "width" => width.as_mut(),
+                _ => pick!(room, damping, mix),
+            },
             Effect::Chorus { rate, depth_ms, mix } => pick!(rate, depth_ms, mix),
             Effect::Flanger { rate, depth_ms, feedback, mix } => pick!(rate, depth_ms, feedback, mix),
             Effect::Distortion { drive_db, mix } => pick!(drive_db, mix),
@@ -1095,9 +1144,10 @@ impl Effect {
             Effect::DynamicsProcessing { gate_db, comp_db, ratio, ceiling_db, makeup } => {
                 pick!(gate_db, comp_db, ratio, ceiling_db, makeup)
             }
-            Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, makeup } => {
-                pick!(threshold, ratio, attack_ms, release_ms, makeup)
-            }
+            Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, makeup, drive } => match path {
+                "drive" => drive.as_mut(),
+                _ => pick!(threshold, ratio, attack_ms, release_ms, makeup),
+            },
             Effect::SpeechLeveler { target_db, max_gain_db, gate_db, speed } => pick!(target_db, max_gain_db, gate_db, speed),
             Effect::ChannelMixer { ll, lr, rl, rr } => pick!(ll, lr, rl, rr),
             Effect::GraphicEq { gains, master_db } => match list(path, "gains") {
@@ -1117,7 +1167,10 @@ impl Effect {
                 pick!(decay, predelay_ms, damping, width, early, dry, wet)
             }
             Effect::ConvolutionReverb { mix, .. } => pick!(mix),
-            Effect::GuitarSuite { comp, drive, cab_hz, mix } => pick!(comp, drive, cab_hz, mix),
+            Effect::GuitarSuite { comp, drive, cab_hz, mix, tone_hz } => match path {
+                "tone_hz" => tone_hz.as_mut(),
+                _ => pick!(comp, drive, cab_hz, mix),
+            },
             Effect::Mastering { low_db, mid_db, high_db, exciter, width, maximize_db } => {
                 pick!(low_db, mid_db, high_db, exciter, width, maximize_db)
             }
@@ -1127,7 +1180,10 @@ impl Effect {
                 Some((i, second)) => points.get_mut(i).map(|p| if second { &mut p.1 } else { &mut p.0 }),
                 None => pick!(left_deg, right_deg, freq),
             },
-            Effect::SpectralRepair { amount, reduce_db, .. } => pick!(amount, reduce_db),
+            Effect::SpectralRepair { amount, reduce_db, cutoff_hz, .. } => match path {
+                "cutoff_hz" => cutoff_hz.as_mut(),
+                _ => pick!(amount, reduce_db),
+            },
             Effect::ClickRemover { sensitivity } => pick!(sensitivity),
             Effect::Dynamics { gate_db, comp_db, ratio, limit_db, makeup } => pick!(gate_db, comp_db, ratio, limit_db, makeup),
             Effect::LoudnessMeter { target, .. } => pick!(target),
@@ -1136,10 +1192,23 @@ impl Effect {
             }
             Effect::AutoPitch { attack, sensitivity, a4, .. } => pick!(attack, sensitivity, a4),
             Effect::PhaseCorrection { max_ms } => pick!(max_ms),
+            Effect::Extra(inner) => inner.num_mut(path),
         }
     }
 
+    /// Every built-in effect at its defaults: craft's effects and AudioCraft's own, then the
+    /// Extras (`fxextra`) in the Effects menu's order.
     pub fn all_defaults() -> Vec<Effect> {
+        let mut v = Self::own_defaults();
+        for x in crate::fxextra::EXTRAS {
+            if let Some(e) = v.iter().find(|e| e.name() == x.base).and_then(crate::fxextra::to_extra) {
+                v.push(e);
+            }
+        }
+        v
+    }
+
+    fn own_defaults() -> Vec<Effect> {
         vec![
             Effect::Amplify { gain_db: 0.0 },
             Effect::Compressor {
@@ -1180,7 +1249,7 @@ impl Effect {
                 feedback: 0.35,
                 mix: 0.35,
             },
-            Effect::Reverb {
+            Effect::Reverb { width: None,
                 room: 0.6,
                 damping: 0.5,
                 mix: 0.25,
@@ -1251,7 +1320,7 @@ impl Effect {
                 ceiling_db: -0.5,
                 makeup: 0.0,
             },
-            Effect::TubeCompressor {
+            Effect::TubeCompressor { drive: None,
                 threshold: -20.0,
                 ratio: 3.0,
                 attack_ms: 10.0,
@@ -1310,7 +1379,7 @@ impl Effect {
                 wet: 0.35,
             },
             Effect::ConvolutionReverb { kind: 1, mix: 0.3 },
-            Effect::GuitarSuite {
+            Effect::GuitarSuite { tone_hz: None,
                 comp: 0.5,
                 drive: 0.6,
                 cab_hz: 5000.0,
@@ -1341,22 +1410,22 @@ impl Effect {
                 channel: 0,
                 fft: 4096,
             },
-            Effect::SpectralRepair {
+            Effect::SpectralRepair { cutoff_hz: None,
                 mode: 0,
                 amount: 0.8,
                 reduce_db: 18.0,
             },
-            Effect::SpectralRepair {
+            Effect::SpectralRepair { cutoff_hz: None,
                 mode: 1,
                 amount: 0.6,
                 reduce_db: 12.0,
             },
-            Effect::SpectralRepair {
+            Effect::SpectralRepair { cutoff_hz: None,
                 mode: 2,
                 amount: 0.8,
                 reduce_db: 18.0,
             },
-            Effect::SpectralRepair {
+            Effect::SpectralRepair { cutoff_hz: None,
                 mode: 3,
                 amount: 0.7,
                 reduce_db: 12.0,
@@ -1399,9 +1468,24 @@ impl Effect {
     }
 
     /// Draw the parameter controls. Returns true if something changed.
+    /// The effect's settings editor, under its note when it has a pair (`fxextra::note`): an
+    /// Extra edits its counterpart's settings with the 1.4.0 controls.
     pub fn ui(&mut self, ui: &mut egui::Ui, rate: f32) -> bool {
+        if let Some(n) = crate::fxextra::note(self) {
+            crate::fx_ui::note(ui, n);
+        }
+        match self {
+            Effect::Extra(inner) => inner.ui_as(ui, rate, true),
+            _ => self.ui_as(ui, rate, false),
+        }
+    }
+
+    /// The editor (`old`: an Extra's, with the 1.4.0 controls and graphs).
+    fn ui_as(&mut self, ui: &mut egui::Ui, rate: f32, old: bool) -> bool {
         let mut ch = false;
         match self {
+            // never nested in practice (an Extra holds its counterpart)
+            Effect::Extra(inner) => ch |= inner.ui_as(ui, rate, true),
             Effect::Amplify { gain_db } => {
                 let gain = *gain_db;
                 let ticks = crate::fx_ui::db_ticks(-40.0, 24.0, 8.0);
@@ -1439,7 +1523,7 @@ impl Effect {
                 });
             }
             Effect::ParametricEq { bands, master_db } => {
-                ch |= crate::equi::parametric(ui, bands, master_db, rate);
+                ch |= crate::equi::parametric(ui, bands, master_db, rate, old);
             }
             Effect::Filter {
                 kind,
@@ -1716,6 +1800,7 @@ impl Effect {
                 room,
                 damping,
                 mix,
+                width,
             } => {
                 let (sz, damp) = (*room, *damping);
                 let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
@@ -1755,6 +1840,10 @@ impl Effect {
                             false,
                             0.5,
                         );
+                        // Reverb Extra's Width (craft's Reverb has none)
+                        if old && let Some(w) = width.as_mut() {
+                            b |= crate::fx_ui::knob(ui, "Width", w, 0.0, 1.0, "", false, 1.0);
+                        }
                         b
                     })
                 });
@@ -2424,12 +2513,18 @@ impl Effect {
                 attack_ms,
                 release_ms,
                 makeup,
+                drive,
             } => {
                 compressor_graph(ui, *threshold, *ratio);
                 ch |= compressor_knobs(ui, threshold, ratio, attack_ms, release_ms, 3.0, 120.0);
-                ch |= crate::fx_ui::bank(ui, "Output Level", |ui| {
+                // the Extra's bank is 1.4.0's "Tube", with its Drive
+                ch |= crate::fx_ui::bank(ui, if old { "Tube" } else { "Output Level" }, |ui| {
                     ui.horizontal(|ui| {
-                        crate::fx_ui::knob(
+                        let mut b = false;
+                        if old && let Some(d) = drive.as_mut() {
+                            b |= crate::fx_ui::knob(ui, "Drive", d, 0.0, 1.0, "", false, 0.4);
+                        }
+                        b | crate::fx_ui::knob(
                             ui,
                             "Output Gain",
                             &mut *makeup,
@@ -2571,7 +2666,14 @@ impl Effect {
                 });
             }
             Effect::GraphicEq { gains, master_db } => {
-                response_graph(ui, &Effect::GraphicEq { gains: gains.clone(), master_db: *master_db }, rate, 24.0);
+                let me = Effect::GraphicEq { gains: gains.clone(), master_db: *master_db };
+                if old {
+                    if let Some(r) = crate::fxextra::response(&me, rate) {
+                        crate::equi::response_view(ui, &r, rate, 24.0);
+                    }
+                } else {
+                    response_graph(ui, &me, rate, 24.0);
+                }
                 ui.horizontal(|ui| {
                     for n in [10usize, 20, 30] {
                         if crate::cw::selectable(ui, gains.len() == n, format!("{n} Bands"))
@@ -2589,9 +2691,17 @@ impl Effect {
                 });
                 // each band named as craft's equalizer names it ("31.5 Hz", "1 kHz")
                 let id = format!("graphic_eq_{}", gains.len());
-                let names: Vec<String> = craft_audio_dsp::effect_info(&id)
-                    .map(|e| e.params.iter().filter(|p| p.unit == craft_audio_dsp::Unit::Decibels && p.id != "gain").map(|p| p.name.replace(" kHz", "k").replace(" Hz", "")).collect())
-                    .unwrap_or_default();
+                // (an Extra: at 1.4.0's own centres, "31", "1k")
+                let names: Vec<String> = if old {
+                    crate::fxextra::graphic_freqs(gains.len())
+                        .iter()
+                        .map(|f| if *f >= 1000.0 { format!("{:.0}k", f / 1000.0) } else { format!("{f:.0}") })
+                        .collect()
+                } else {
+                    craft_audio_dsp::effect_info(&id)
+                        .map(|e| e.params.iter().filter(|p| p.unit == craft_audio_dsp::Unit::Decibels && p.id != "gain").map(|p| p.name.replace(" kHz", "k").replace(" Hz", "")).collect())
+                        .unwrap_or_default()
+                };
                 egui::ScrollArea::horizontal()
                     .id_salt(ui.next_auto_id())
                     .show(ui, |ui| {
@@ -3141,6 +3251,7 @@ impl Effect {
                 drive,
                 cab_hz,
                 mix,
+                tone_hz,
             } => {
                 let d = *drive;
                 let ticks = crate::fx_ui::ticks(crate::fx_ui::SIGNED_HALVES);
@@ -3180,6 +3291,10 @@ impl Effect {
                             false,
                             0.6,
                         );
+                        // Guitar Suite Extra's Tone (craft's suite has none)
+                        if old && let Some(t) = tone_hz.as_mut() {
+                            b |= crate::fx_ui::knob(ui, "Tone", t, 300.0, 8000.0, " Hz", true, 3500.0);
+                        }
                         b |= crate::fx_ui::knob(
                             ui,
                             "Cabinet",
@@ -3412,26 +3527,32 @@ impl Effect {
                 mode,
                 amount,
                 reduce_db,
+                cutoff_hz,
             } => {
                 let mode = *mode;
                 ch |= crate::fx_ui::bank(ui, "Noise Reduction", |ui| {
                     ui.horizontal(|ui| {
                         // what each mode's craft effect has: the Noise Suppression a floor only,
-                        // the DeReverb an amount only
+                        // the DeReverb an amount only; an Extra has 1.4.0's: both, and the Hiss
+                        // Reduction's Above
                         let mut b = false;
-                        if mode != 0 {
+                        if mode != 0 || old {
                             let label = if mode == 3 { "Amount" } else { "Noise Reduction" };
                             b |= crate::fx_ui::knob(ui, label, &mut *amount, 0.0, 2.0, "", false, 0.8);
                         }
-                        if mode != 3 {
+                        if mode != 3 || old {
                             b |= crate::fx_ui::knob(ui, "Reduce By (max)", &mut *reduce_db, 1.0, 60.0, " dB", false, 18.0);
+                        }
+                        if old && mode == 2 && let Some(c) = cutoff_hz.as_mut() {
+                            b |= crate::fx_ui::knob(ui, "Above", c, 500.0, 16000.0, " Hz", true, 4000.0);
                         }
                         b
                     })
                 });
                 // the delay this kind's processor reports, at this rate (REVIEW item 256)
-                let delay = latency_ms(&Effect::SpectralRepair { mode, amount: *amount, reduce_db: *reduce_db }, rate);
-                let learns = if mode == 3 { "" } else { "Learns the noise as it plays (no noise print needed). " };
+                let me = Effect::SpectralRepair { mode, amount: *amount, reduce_db: *reduce_db, cutoff_hz: *cutoff_hz };
+                let delay = latency_ms(&if old { Effect::Extra(Box::new(me)) } else { me }, rate);
+                let learns = if mode == 3 && !old { "" } else { "Learns the noise as it plays (no noise print needed). " };
                 crate::fx_ui::note(ui, format!("{learns}Adds about {delay} ms of delay while playing live."));
             }
             Effect::ClickRemover { sensitivity } => {
@@ -3466,6 +3587,10 @@ impl Effect {
         if matches!(self, Effect::Plugin { .. }) {
             // a new plug-in instance: open editors look again for the one that plays
             PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
+        }
+        // an Extra plays AudioCraft's 1.4.0 version (1.6.0)
+        if let Effect::Extra(inner) = self {
+            return crate::fxextra::make(inner, rate);
         }
         // the effects craft-libs has one of the same kind for play on it (1.5.0): the arms below
         // are the ones that stay AudioCraft's
@@ -4961,9 +5086,14 @@ impl Chain {
 /// Lets a processor be recognised by its concrete type (for [`Processor::retune`]).
 pub trait AsAny {
     fn as_any(&self) -> &dyn std::any::Any;
+    /// The same, to change (an Extra's wrapper lends its own processor on: `fxextra`).
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 impl<T: std::any::Any> AsAny for T {
     fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
 }
@@ -6182,7 +6312,7 @@ mod denormal_tests {
     /// the processor down by orders of magnitude).
     #[test]
     fn a_reverb_tail_never_goes_subnormal() {
-        let mut r = Effect::Reverb { room: 0.9, damping: 0.5, mix: 1.0 }.make(48000.0);
+        let mut r = Effect::Reverb { width: None, room: 0.9, damping: 0.5, mix: 1.0 }.make(48000.0);
         let mut first = vec![vec![0.0f32; 1024]; 2];
         first[0][0] = 1.0;
         first[1][0] = 1.0;

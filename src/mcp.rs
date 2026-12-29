@@ -914,7 +914,7 @@ fn tool_list() -> Value {
          "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time. At most 100 come at once: `more` says there are others after `latest`; `missed` counts changes too old to be listed any more; `restarted` means AudioCraft started again and the numbers began afresh.",
          "inputSchema": obj(json!({"since": {"type": "integer", "minimum": 0}}), &[]), "annotations": looks},
         {"name": "list_effects", "title": "List the effects",
-         "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's).",
+         "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's). An effect named \"<Name> Extra\" is AudioCraft's original version of <Name>, kept beside it: `note` says how the two differ.",
          "inputSchema": obj(json!({}), &[]), "annotations": looks},
         {"name": "add_track", "title": "Add a track",
          "description": "Add a track at the end of the multitrack session. One undoable step.",
@@ -3141,7 +3141,14 @@ fn clip_ref(args: &Value) -> Result<(usize, usize), String> {
 /// The effects add_effect knows: AudioCraft's own (by name), then the built-in plug-ins (by
 /// name and id; a plug-in that shares a name with one of AudioCraft's is reached by its id).
 fn effect_names() -> Vec<Value> {
-    let mut v: Vec<Value> = crate::dsp::Effect::all_defaults().iter().map(|e| json!({"name": e.name()})).collect();
+    // an effect with an Extra, and the Extra, say how the two differ (1.6.0)
+    let mut v: Vec<Value> = crate::dsp::Effect::all_defaults()
+        .iter()
+        .map(|e| match crate::fxextra::menu_note(e.name()) {
+            Some(note) => json!({"name": e.name(), "note": note}),
+            None => json!({"name": e.name()}),
+        })
+        .collect();
     for e in crate::plugins::builtin_list() {
         v.push(json!({"name": e.name, "id": e.id}));
     }
