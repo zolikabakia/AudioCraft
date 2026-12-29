@@ -25,6 +25,8 @@ Each version gets an entry here, newest first.
   (rename, delete, Open Scripts Folder; Multitrack > Scripts runs one with a click); names are made
   safe, files stay in that folder, damaged, huge or non-text files are refused. Unsaved text
   survives closing the window and restarting, and is never dropped without a question.
+  Another script the assistant writes there never gets an open saved script's file: Save asks for
+  a name.
 - **Shared with an AI assistant:** `get_script` and `write_script` (MCP), and `run_script` runs
   the window's text when given no code; code it sends shows in the window. You watch it write (the
   window can open by itself, Preferences > Control Surface, never taking the keyboard focus); its

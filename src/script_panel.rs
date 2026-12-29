@@ -163,6 +163,17 @@ impl ScriptDoc {
         marked
     }
 
+    /// The assistant's whole text under `name`. Another name is another script: the window lets
+    /// go of the saved file it showed, or Save would write the assistant's script over it.
+    fn assistant_script(&mut self, ctx: Option<&egui::Context>, text: String, name: String) -> usize {
+        if name != self.name {
+            self.path = None;
+            self.saved_text = String::new();
+        }
+        self.name = name;
+        self.assistant_replace(ctx, text)
+    }
+
     // ---- the draft (unsaved text across closing and restarting)
 
     fn draft_path() -> Option<PathBuf> {
@@ -625,8 +636,7 @@ impl App {
             doc.note = Some(format!("The assistant's version ({lines} lines) waits beside yours: Take It or Keep Mine"));
             json!({"written": false, "beside": true, "message": "the person is typing or has unsaved text: your text waits beside theirs as \"Assistant's version\" until they take it or keep theirs", "version": doc.version})
         } else {
-            let marked = doc.assistant_replace(ctx, text);
-            doc.name = name;
+            let marked = doc.assistant_script(ctx, text, name);
             doc.note = Some(format!("Assistant wrote {marked} line{}", if marked == 1 { "" } else { "s" }));
             json!({"written": true, "version": doc.version, "lines": marked})
         };
@@ -934,8 +944,7 @@ impl App {
         let Some(p) = d.pending.take() else { return };
         d.show_pending = false;
         if take {
-            let marked = d.assistant_replace(ctx, p.text);
-            d.name = p.name;
+            let marked = d.assistant_script(ctx, p.text, p.name);
             d.own_unsaved = d.unsaved();
             d.note = Some(format!("You took the assistant's version ({marked} lines marked)"));
         } else {

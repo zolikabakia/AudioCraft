@@ -466,3 +466,40 @@ fn the_editor_is_in_the_screen_reader_tree() {
     let nodes = h.accesskit_nodes();
     assert!(nodes.iter().any(|(_, n)| n.role() == egui::accesskit::Role::MultilineTextInput), "a multi-line text field");
 }
+
+/// Another script the assistant puts in the window (straight in, or taken from beside the
+/// person's) never gets the saved script's file: Save asks for a name, and the file stays as it
+/// was. A new version of the same script (its own name) still saves into its file.
+#[test]
+fn another_assistant_script_never_saves_over_the_open_one() {
+    let mut h = harness();
+    let ctx = h.ctx.clone();
+    for beside in [false, true] {
+        doc_set(&mut h, "print('mine')");
+        h.app.extra.script_doc.path = None;
+        let name = if beside { "Mine beside" } else { "Mine" };
+        h.app.script_save(Some(name.into())).expect("saves");
+        let file = doc(&h).path.clone().expect("a saved script");
+        if beside {
+            h.app.extra.script_doc.text.push_str(" -- more");
+            h.app.extra.script_doc.own_unsaved = true;
+        }
+        h.app.script_assistant_text("print('other')".into(), Some("Other".into()), Some(&ctx));
+        if beside {
+            assert_eq!(doc(&h).path.as_ref(), Some(&file), "still the person's");
+            h.app.script_take(true, Some(&ctx));
+        }
+        assert_eq!((doc(&h).text.as_str(), doc(&h).name.as_str()), ("print('other')", "Other"));
+        h.app.dialog = None;
+        h.app.script_save(None).expect("asks for a name");
+        assert!(matches!(h.app.dialog, Some(crate::app::Dialog::ScriptName { .. })), "beside {beside}: Save asks");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "print('mine')", "beside {beside}: the saved script is untouched");
+        h.app.dialog = None;
+        h.app.script_after(ScriptAfter::Open(file.clone()), Some(&ctx), true).expect("opens");
+        h.app.script_assistant_text("print('better')".into(), None, Some(&ctx));
+        h.app.script_save(None).expect("saves");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "print('better')");
+        std::fs::remove_file(&file).unwrap();
+        h.app.extra.script_doc.path = None;
+    }
+}
