@@ -134,6 +134,9 @@ pub struct Prefs {
     pub mcp_confirm: bool,
     /// Most MCP tool calls a minute.
     pub mcp_rate_per_min: u32,
+    /// The Script window opens by itself when an assistant writes into it (never taking the
+    /// keyboard focus).
+    pub script_open_on_write: bool,
     /// Window > Console: every line is also written to a daily file in the Logs folder.
     pub log_to_file: bool,
     /// The snapping line's own colour (Preferences > Multitrack); `None`: the theme's.
@@ -280,6 +283,7 @@ impl Default for Prefs {
             mcp_level: 1,
             mcp_confirm: true,
             mcp_rate_per_min: 60,
+            script_open_on_write: true,
             log_to_file: false,
             prerender_ahead_s: 30.0,
             prerender_behind_s: 10.0,

@@ -9406,8 +9406,9 @@ fn issue454_only_taken_presses_lose_their_release() {
     h.frames(2);
     let ctx = h.ctx.clone();
     let key = |k: egui::Key, pressed: bool, m: egui::Modifiers| egui::Event::Key { key: k, physical_key: Some(k), pressed, repeat: false, modifiers: m };
-    let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
-    assert!(crate::shortcuts::action_of_press(&key(egui::Key::Enter, true, ctrl), &ctx).is_none(), "(Ctrl+Enter has no shortcut)");
+    // (Alt+Enter: Ctrl+Enter runs the Script window's script since 1.4.0)
+    let ctrl = egui::Modifiers::ALT;
+    assert!(crate::shortcuts::action_of_press(&key(egui::Key::Enter, true, ctrl), &ctx).is_none(), "(Alt+Enter has no shortcut)");
     let mut raw = egui::RawInput { events: vec![key(egui::Key::Enter, true, ctrl), key(egui::Key::Enter, false, ctrl)], ..Default::default() };
     h.app.claim_button_keys(&ctx, &mut raw);
     assert_eq!(raw.events.len(), 2, "an unbound press and its release stay: {:?}", raw.events);

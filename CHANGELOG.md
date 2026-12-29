@@ -10,6 +10,43 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.4.0 (2026-12-29)
+
+### Added
+- **The Script window (#883, round two).** Window > Script (also Multitrack > Scripts > Script
+  Window) opens a dockable panel where you write and run scripts: an editor with line numbers,
+  Luau colours, indent on Enter, find (Ctrl+F) and its own undo (Ctrl+Z there never undoes the
+  session, and AudioCraft's shortcuts wait while you type; Escape leaves the editor); Run
+  (Ctrl+Enter; one undo step named after the script), Trial Run (Ctrl+Shift+Enter; nothing is
+  changed, the changes it would make are listed), Stop, New, Open, Save, Saved scripts, Examples
+  (the tested examples of docs/SCRIPTING.md, one line each) and Help (the API page, searchable).
+  The output, the changes and errors show under the editor; clicking an error goes to its line,
+  marked until edited. Saved scripts are `.luau` text files in a Scripts folder beside the settings
+  (rename, delete, Open Scripts Folder; Multitrack > Scripts runs one with a click); names are made
+  safe, files stay in that folder, damaged, huge or non-text files are refused. Unsaved text
+  survives closing the window and restarting, and is never dropped without a question.
+- **Shared with an AI assistant:** `get_script` and `write_script` (MCP), and `run_script` runs
+  the window's text when given no code; code it sends shows in the window. You watch it write (the
+  window can open by itself, Preferences > Control Surface, never taking the keyboard focus); its
+  lines are marked in the margin until you edit or run them. It never writes over you: a write
+  based on an older version is refused with the current text, and while you type or have unsaved
+  text its version waits beside yours ("Assistant's version": Take It / Keep Mine); one Ctrl+Z in
+  the editor takes its writing back. Control, invisible and bidirectional characters it sends show
+  as visible escapes. Script files are written, renamed and deleted only by you.
+- Commands: `window.script`, `script.run`, `script.trial`, `script.new`, `script.open`,
+  `script.save`, `script.save_as`, `script.rename`, `script.delete`, `script.open_folder`,
+  `script.help`, `script.find`, `script.take_assistant`, `script.keep_mine`.
+- `--scriptshot narrow|wide|floating|error|trial|assistant` for screenshots; docs/SCRIPTING.md
+  gains "Your first script" and "The Script window".
+
+### Fixed
+- A script inside one library call that can't pause (a sort with a slow comparison, a complicated
+  string pattern) held the window until its time limit (up to 10 s): it now stops 250 ms past its
+  slice (260 ms measured) with a clear message. `table.sort` takes at most 1,000,000 items (about
+  0.1 s); a library error no longer brings a stack trace, and names its line.
+
+Tests: `src/tests_script_window.rs`, `library_calls_never_hold_the_window_long`.
+
 ## 1.3.0 (2026-12-28)
 
 ### Added

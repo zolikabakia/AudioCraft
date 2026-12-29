@@ -108,6 +108,8 @@ pub struct Extras {
     /// The script running now, a slice each frame (`src/script.rs`), and how the last one ended.
     pub script: Option<crate::script::ScriptJob>,
     pub script_last: Option<crate::script::ScriptReport>,
+    /// The Script window's document (its draft is read at start: `App::new`).
+    pub script_doc: crate::script_panel::ScriptDoc,
     /// Window > Console: its filter text, "warnings and errors only", and the lines seen.
     pub console_filter: String,
     pub console_errors_only: bool,
@@ -322,6 +324,7 @@ impl Default for Extras {
         Extras {
             script: None,
             script_last: None,
+            script_doc: crate::script_panel::ScriptDoc::new(),
             console_filter: String::new(),
             console_errors_only: false,
             console_seen: 0,

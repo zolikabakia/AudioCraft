@@ -198,7 +198,8 @@ fn limits_stop_runaway_scripts() {
         ("local s = string.rep('x', 200 * 1024 * 1024)", "memory"),
         ("while true do print(string.rep('y', 1000)) end", "printed more than"),
         ("local t = session.track(1)\nwhile true do t.volume = -1 end", "edits"),
-        ("table.sort({3, 2, 1, 5, 4}, function(a, b) while true do end end)", "time limit"),
+        // a comparison that never returns can't pause: stopped about 250 ms past its slice
+        ("table.sort({3, 2, 1, 5, 4}, function(a, b) while true do end end)", "without a pause"),
     ];
     for (code, why) in cases {
         let mut h = harness();
@@ -465,4 +466,62 @@ fn a_script_edits_5000_clips_in_time() {
     assert!(sess(&h).tracks.iter().flat_map(|t| t.clips.iter()).all(|c| c.gain_db == -3.0 && c.fade_out == 0.2));
     eprintln!("5000 clips, 15000 edits: script time {:?}, with applying {:?}", r.time, wall);
     assert!(r.time < crate::script::TIME_LIMIT, "{:?}", r.time);
+}
+
+/// Run `code` a slice at a time as the window does; how it ended and the longest slice (the time
+/// the window waited for one frame's part of the script).
+fn longest_slice(code: &str) -> (crate::script::ScriptReport, Duration) {
+    let s = example_session();
+    let mut run = crate::script::ScriptRun::start(&s, code, RunOpts { name: "Slices".into(), trial: true, seed: 0 }).expect("starts");
+    let mut longest = Duration::ZERO;
+    loop {
+        let t0 = Instant::now();
+        let step = run.step(crate::script::SLICE);
+        longest = longest.max(t0.elapsed());
+        if let crate::script::Step::Done(r, _) = step {
+            return (r, longest);
+        }
+    }
+}
+
+/// Round one's check (1.4.0): work that stays inside one library call can't pause for the next
+/// frame. A sort with a slow comparison and a complicated string pattern are stopped about 250 ms
+/// past their slice ("without a pause"), so the window is never held up long; a lying comparison
+/// ends; long strings, a concatenation and a big sort (no comparison, and 100,000 items with one)
+/// still work. Every case says how long it held the window.
+#[test]
+fn library_calls_never_hold_the_window_long() {
+    let stopped = [
+        ("slow comparison", "local t = {}\nfor i = 1, 20000 do t[i] = (i * 7919) % 20011 end\ntable.sort(t, function(a, b) local x = 0 for k = 1, 300 do x += k end return a < b end)"),
+        ("string pattern", "local s = string.rep('a', 5000)\nlocal r = string.find(s, string.rep('a-', 8) .. 'b')"),
+        ("pattern in gsub", "local s = string.rep('a', 3000)\nlocal r = string.gsub(s, string.rep('a-', 7) .. 'b', 'x')"),
+    ];
+    for (what, code) in stopped {
+        let (r, longest) = longest_slice(code);
+        eprintln!("{what}: held the window {longest:?} ({})", r.error.clone().unwrap_or_else(|| "ran to its end".into()));
+        assert!(r.error.as_deref().is_some_and(|e| e.contains("without a pause")), "{what}: {r:?}");
+        assert!(longest < Duration::from_millis(1500), "{what}: held {longest:?}");
+    }
+    let (r, longest) = longest_slice("local t = {}\nfor i = 1, 2000 do t[i] = i end\ntable.sort(t, function(a, b) return true end)");
+    eprintln!("lying comparison: held {longest:?} ({:?})", r.error);
+    assert!(longest < Duration::from_millis(1500), "a lying comparison ends: {longest:?}");
+    assert!(r.error.as_deref().is_some_and(|e| !e.contains("traceback")) && r.line == Some(3), "a short message with its line: {r:?}");
+    // a library error's stack trace is cut off; its line comes from the trace
+    let (msg, line) = crate::script::error_text(&mlua::Error::RuntimeError("invalid order function for sorting\nstack traceback:\n\t[C]: in function 'sort'\n\t[string \"script\"]:3: in function <[string \"script\"]:1>".into()));
+    assert_eq!((msg.as_str(), line), ("invalid order function for sorting", Some(3)));
+    // a sort bigger than a million items is refused (it would hold the window past 0.1 s)
+    let (r, _) = longest_slice("local t = {}\nfor i = 1, 1000001 do t[i] = i end\ntable.sort(t)");
+    assert!(r.error.as_deref().is_some_and(|e| e.contains("at most 1000000")) && r.line == Some(3), "{r:?}");
+    let fine = [
+        ("big sort, no comparison", "local t = {}\nfor i = 1, 1000000 do t[i] = (i * 7919) % 1000003 end\ntable.sort(t)\nassert(t[1] <= t[2])"),
+        ("sort of 100,000 with a comparison", "local t = {}\nfor i = 1, 100000 do t[i] = (i * 7919) % 100003 end\ntable.sort(t, function(a, b) return a > b end)\nassert(t[1] >= t[2])"),
+        ("long string", "local s = string.rep('x', 40 * 1024 * 1024)\nassert(#s == 40 * 1024 * 1024)"),
+        ("concatenation", "local t = {}\nfor i = 1, 200000 do t[i] = 'item' .. i end\nlocal s = table.concat(t, ',')\nassert(#s > 1000000)"),
+        ("gsub over 4 MB", "local s = string.rep('ab', 2000000)\nlocal r, n = string.gsub(s, 'a', 'c')\nassert(n == 2000000)"),
+    ];
+    for (what, code) in fine {
+        let (r, longest) = longest_slice(code);
+        eprintln!("{what}: held the window {longest:?} ({})", r.error.clone().unwrap_or_else(|| "ran to its end".into()));
+        assert!(r.ok, "{what} still works: {r:?}");
+    }
 }

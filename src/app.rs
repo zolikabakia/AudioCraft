@@ -905,6 +905,19 @@ pub enum Dialog {
         group: u64,
         tracks: bool,
     },
+    /// Name a script to save it (or rename the saved script `rename`).
+    ScriptName {
+        name: String,
+        rename: Option<PathBuf>,
+    },
+    /// Delete a saved script (asked first).
+    ScriptDelete {
+        path: PathBuf,
+    },
+    /// The Script window's text is not saved: discard it for `then`?
+    ScriptDiscard {
+        then: crate::script_panel::ScriptAfter,
+    },
     /// A file going into the session has another sample rate or bit depth than the session.
     /// `choice`: 1 convert the file, 2 change the session, 3 keep it as it is (plays at the
     /// wrong speed).
@@ -1831,6 +1844,63 @@ impl App {
             }
             if mode == "narrow" {
                 app.prefs.track_header_w = crate::ui_multi::TRACK_HEADER_MIN_W;
+            }
+        }
+        // the Script window's unsaved text from the last run (it survives restarting)
+        app.extra.script_doc = crate::script_panel::ScriptDoc::load_draft();
+        // Diagnostic: the Script window for screenshots (`--scriptshot narrow|wide|floating|error|
+        // trial|assistant`), with an example in it, without changing the normal start
+        if let Some(i) = args.iter().position(|a| a == "--scriptshot") {
+            let mode = args.get(i + 1).map(|s| s.as_str()).unwrap_or("wide").to_string();
+            if app.session.is_none() {
+                app.ensure_mixer_session();
+            }
+            app.switch_mode(Mode::Multitrack);
+            let ex = crate::script_panel::examples();
+            let pick = |k: usize| ex.get(k).cloned().unwrap_or_default();
+            // the volume example changes something in any session (the trial shows it); the
+            // grouping one is the longest to look at
+            let (desc, code) = pick(match mode.as_str() {
+                "trial" => 0,
+                "assistant" => 2,
+                _ => 4,
+            });
+            let d = &mut app.extra.script_doc;
+            *d = crate::script_panel::ScriptDoc::new();
+            d.text = code.clone();
+            d.name = desc;
+            d.version = 1;
+            match mode.as_str() {
+                "floating" => {
+                    app.ws.layout.float(crate::workspace::PanelId::Script, [380.0, 140.0]);
+                }
+                "narrow" => {
+                    app.show_panel(crate::workspace::PanelId::Script);
+                    app.ws.layout.right_w = 300.0;
+                }
+                _ => {
+                    app.show_panel(crate::workspace::PanelId::Script);
+                    app.ws.layout.right_w = 640.0;
+                }
+            }
+            match mode.as_str() {
+                "error" => {
+                    let bad = format!("{}session.track(\"Drms\").volume = -3\n", code);
+                    app.extra.script_doc.text = bad.clone();
+                    app.run_script_now(&bad, crate::script::RunOpts { name: "With an error".into(), trial: false, seed: 0 }, "With an error");
+                }
+                "trial" => {
+                    let _ = app.run_script_now(&code, crate::script::RunOpts { name: "Trial".into(), trial: true, seed: 0 }, "Trial");
+                }
+                "assistant" => {
+                    let d = &mut app.extra.script_doc;
+                    d.own_unsaved = true;
+                    d.saved_text = String::new();
+                    let (adesc, acode) = pick(3);
+                    d.pending = Some(crate::script_panel::AssistantVersion { text: acode, name: adesc });
+                    d.note = Some("The assistant's version waits beside yours: Take It or Keep Mine".into());
+                }
+                _ => {}
             }
         }
         // Diagnostic: pick one whole row of clips and one row's empty spans — exactly what

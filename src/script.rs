@@ -49,6 +49,12 @@ pub const EDIT_LIMIT: usize = 200_000;
 pub const CODE_LIMIT: usize = 256 * 1024;
 /// One slice: how long a script runs in one frame.
 pub const SLICE: Duration = Duration::from_millis(10);
+/// How long past its slice's end a script may run inside one library call that can't pause (a
+/// sort with a slow comparison, a complicated string pattern): then it stops, so the window is
+/// never held up longer than about this.
+pub const NO_PAUSE_LIMIT: Duration = Duration::from_millis(250);
+/// The most items one `table.sort` takes (about 0.1 s without a comparison, which never pauses).
+pub const SORT_LIMIT: usize = 1_000_000;
 /// The most lines the list of changes keeps.
 const CHANGES_LIMIT: usize = 500;
 
@@ -278,15 +284,26 @@ impl ScriptRun {
 fn interrupt(r: &Shared) -> mlua::Result<VmState> {
     // a callback of ours holds it (a `__tostring` of the script's, called from `print`): go on
     let Ok(mut r) = r.try_borrow_mut() else { return Ok(VmState::Continue) };
+    let now = Instant::now();
     if r.stop.is_some() {
         r.after_stop += 1;
-        // the yield is ignored inside a C call (a sort's comparison): an error gets it out
-        if r.after_stop > 1000 {
+        // the yield is ignored inside a C call (a sort's comparison, a string pattern): an error
+        // gets it out
+        if r.after_stop > 1000 || now >= r.slice_end + NO_PAUSE_LIMIT {
             return Err(mlua::Error::runtime(r.stop.clone().unwrap_or_default()));
         }
         return Ok(VmState::Yield);
     }
-    let now = Instant::now();
+    // well past the slice's end without a pause: inside one library call that can't pause (a
+    // yield there is ignored), which would hold the window up: it stops
+    if now >= r.slice_end + NO_PAUSE_LIMIT {
+        let why = format!(
+            "stopped: one library call (such as a sort with a slow comparison, or a complicated string pattern) ran {} ms without a pause, which would hold up the window",
+            (now - r.slice_start).as_millis()
+        );
+        r.stop = Some(why.clone());
+        return Err(mlua::Error::runtime(why));
+    }
     if r.spent + (now - r.slice_start) >= TIME_LIMIT {
         r.stop = Some(format!("the time limit ({} s) was reached", TIME_LIMIT.as_secs_f64()));
         return Ok(VmState::Yield);
@@ -307,6 +324,13 @@ pub fn error_text(e: &mlua::Error) -> (String, Option<u32>) {
         mlua::Error::WithContext { cause, .. } => return error_text(cause),
         other => other.to_string(),
     };
+    // a stack trace (a library function's error) is cut off; the line comes from it when the
+    // message has none
+    let mut trace_line = None;
+    if let Some((head, trace)) = msg.split_once("\nstack traceback:") {
+        trace_line = trace.find("\"]:").and_then(|i| trace[i + 3..].split(':').next()).and_then(|n| n.trim().parse::<u32>().ok());
+        msg = head.to_string();
+    }
     // "line 3: ..." from the API's own errors
     if let Some(rest) = msg.strip_prefix("line ")
         && let Some((n, text)) = rest.split_once(": ")
@@ -325,7 +349,7 @@ pub fn error_text(e: &mlua::Error) -> (String, Option<u32>) {
             return (msg, Some(l));
         }
     }
-    (msg, None)
+    (msg, trace_line)
 }
 
 // ---- the API
@@ -1091,6 +1115,21 @@ fn next_random(r: &mut Run) -> f64 {
 
 fn install_api(lua: &Lua) -> mlua::Result<()> {
     let g = lua.globals();
+    // a sort without a comparison never pauses: past a million items it would hold up the window
+    // (a million take about 0.1 s), so a bigger one is refused
+    let table: mlua::Table = g.get("table")?;
+    let sort: mlua::Function = table.get("sort")?;
+    table.set(
+        "sort",
+        lua.create_function(move |lua, (t, cmp): (LV, LV)| {
+            if let LV::Table(tt) = &t
+                && tt.raw_len() > SORT_LIMIT
+            {
+                return Err(err(lua, format!("table.sort sorts at most {SORT_LIMIT} items at once (this table has {})", tt.raw_len())));
+            }
+            sort.call::<()>((t, cmp))
+        })?,
+    )?;
     // nothing that loads code or changes environments
     for name in ["getfenv", "setfenv", "loadstring", "require", "collectgarbage", "load", "dofile", "loadfile"] {
         g.set(name, LV::Nil)?;
@@ -1627,6 +1666,8 @@ pub struct ScriptJob {
     /// The undo step's name ("Assistant: <name>" for an assistant's script).
     pub label: String,
     pub reply: Option<(Value, std::sync::mpsc::Sender<Option<Value>>)>,
+    /// The code it runs (the Script window marks an error's line when it is the window's text).
+    pub code: String,
 }
 
 /// A run's options from an assistant's arguments.
@@ -1655,7 +1696,7 @@ impl crate::app::App {
             return Err(fail("open a multitrack session first"));
         };
         let run = ScriptRun::start(s, code, opts)?;
-        self.extra.script = Some(ScriptJob { run, label, reply: None });
+        self.extra.script = Some(ScriptJob { run, label, reply: None, code: code.to_string() });
         Ok(())
     }
 
@@ -1679,6 +1720,7 @@ impl crate::app::App {
             Step::Done(rep, after) => {
                 let job = self.extra.script.take()?;
                 let rep = self.script_finish(&job, rep, after);
+                self.script_doc_after_run(&rep, &job.code);
                 if let Some((msg, tx)) = job.reply {
                     if rep.applied {
                         self.note_changes("assistant");

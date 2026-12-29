@@ -58,6 +58,7 @@ mod rtkit;
 mod session;
 mod sessions;
 mod script;
+mod script_panel;
 mod sesx;
 mod shortcuts;
 mod spectral;
@@ -85,6 +86,8 @@ mod tests_groups;
 mod tests_review;
 #[cfg(test)]
 mod tests_script;
+#[cfg(test)]
+mod tests_script_window;
 #[cfg(test)]
 mod tests_verify;
 #[cfg(test)]
@@ -126,11 +129,12 @@ Usage:
                                              process a file without opening a window (writes WAV)
   audiocraft --screenshot OUT.png [--demo] [--multitrack | --mixer | --spectral]
                                              [--fxshot EFFECT] [--shot-dialog file|session|close|prefs|color|noise|gain|convert|silence|interpret|rename|message|fade|tone|stretch|noisered|split|envelope|workspaces|about|shortcuts|export|doppler|plugins|speech|batch|compat|help|window|palette|manual|converter|console|stats|freq] [--autoshot]
-                                             [--pitch] [--selshot] [--workspace NAME] [--groupshot open|folded|selected|narrow]
+                                             [--pitch] [--selshot] [--workspace NAME] [--groupshot open|folded|selected|narrow] [--scriptshot narrow|wide|floating|error|trial|assistant]
                                              open a panel or dialog (diagnostic);
                                              --autoshot opens volume automation lanes for the shot,
                                              --pitch the pitch display, --selshot a multi-clip selection,
                                              --groupshot a track group (open, folded, a member selected, a narrow header),
+                                             --scriptshot the Script window (docked narrow or wide, floating, an error, a trial, an assistant's version),
                                              --workspace starts in that workspace's layout
   audiocraft --probe-plugin NAME             load one plug-in in its own process and report whether it works
                                              (a diagnostic to run by hand)
@@ -183,6 +187,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "--shot-dialog",
     "--workspace",
     "--groupshot",
+    "--scriptshot",
     "--probe-plugin",
     "--batch",
     "--do",
@@ -305,7 +310,7 @@ pub(crate) fn parse_args(pairs: Vec<(String, std::ffi::OsString)>) -> Parsed {
                 continue;
             }
             // app.rs reads these names again from the process arguments; skip the name here
-            "--fxshot" | "--shot-dialog" | "--workspace" | "--groupshot" => {
+            "--fxshot" | "--shot-dialog" | "--workspace" | "--groupshot" | "--scriptshot" => {
                 let _ = args.next();
                 continue;
             }

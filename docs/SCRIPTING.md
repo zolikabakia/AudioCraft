@@ -1,8 +1,9 @@
 # Scripts
 
 A script does a whole edit of the multitrack session in one go: loops, conditions, arithmetic,
-instead of one change at a time. Scripts are written in **Luau** (a sandboxed Lua). In this round an
-AI assistant runs them over MCP (`run_script`); a Script window for you comes in a later version.
+instead of one change at a time. Scripts are written in **Luau** (a sandboxed Lua). You write and
+run them in the **Script window** (Window > Script, or Multitrack > Scripts > Script Window), and an
+AI assistant can write into the same window and run scripts too (over MCP).
 
 - A script works on a **copy** of the session. When it ends without an error, its changes go in at
   once as **one undo step** named after the script (Ctrl+Z takes the whole script back). An error,
@@ -14,6 +15,60 @@ AI assistant runs them over MCP (`run_script`); a Script window for you comes in
   preferences, plug-in scans and the transport. The libraries are `math`, `string`, `table`,
   `utf8`, `bit32` and `buffer`; `os` has only `os.clock()`. `math.random` starts from the run's seed
   (the same seed gives the same numbers; `math.randomseed(n)` starts again).
+
+## Your first script
+
+You don't need to know programming to start. Open the Script window, pick **Examples**, and press
+**Trial Run**: the list under the editor shows what the script would change, and nothing is changed
+yet. Press **Run** to do it; **Ctrl+Z** (with the editor not focused) takes the whole run back.
+
+A script is a list of instructions, one per line. Read this one aloud: "for each track in the
+session, set its volume to its volume minus 3".
+
+Make every track 3 dB quieter:
+
+```lua
+for _, t in session.tracks() do
+  t.volume = t.volume - 3
+end
+```
+
+- `session.tracks()` gives every track; `for _, t in ... do ... end` repeats the lines inside for
+  each of them, calling the current one `t`.
+- `t.volume` is the track's volume in dB; `=` sets it.
+- `print(...)` writes a line under the editor, handy to see what a script finds.
+
+List the tracks and their clips:
+
+```lua
+for _, t in session.tracks() do
+  print(t.name, #t:clips() .. " clips")
+end
+```
+
+When something is wrong, the message names the line, and the line is marked in red until you edit
+it. Click the message to go there.
+
+## The Script window
+
+- **Run** (Ctrl+Enter) runs the script: its changes are one undo step named after it.
+  **Trial Run** (Ctrl+Shift+Enter) runs it without changing anything and lists what would change.
+  **Stop** ends a running script (nothing of it is applied); the rest of AudioCraft stays usable
+  while a script runs.
+- **New**, **Open...**, **Save**: saved scripts are `.luau` text files in the Scripts folder beside
+  AudioCraft's settings. **Saved** lists them (open, run, rename, delete, Open Scripts Folder); they
+  also show under Multitrack > Scripts, where a click runs one.
+- **Examples** gives ready scripts with a line about each; **Help** shows this page, searchable.
+- In the editor: colours, line numbers, Tab and indent on Enter, **Ctrl+F** to find (Enter or F3
+  for the next), Ctrl+Z / Ctrl+Y undo and redo your typing (never the session), Escape leaves the
+  editor. AudioCraft's own shortcuts (Space, single keys) wait while you type.
+- Text you have not saved is kept: closing the window or AudioCraft keeps it, and nothing asks to
+  replace it without asking you first.
+- **With an AI assistant:** it can read the window, write into it (you see it live; its lines are
+  marked in the margin until you edit or run them) and run it, at the permission level you chose
+  (Preferences > Control Surface). It never writes over your typing: while you type or have unsaved
+  text, its version waits beside yours as "Assistant's version" with **Take It** / **Keep Mine**.
+  One Ctrl+Z in the editor takes its writing back. Only you save, rename or delete script files.
 
 Units are those of AudioCraft everywhere: **seconds**, **dB**, pan **-100** (left) to **100**
 (right). Values outside a setting's range are brought into it, as the assistant's tools do; NaN,

@@ -642,6 +642,90 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Make the selected track large."
     ),
     (
+        "window.script",
+        "Script",
+        "",
+        "Show or hide the Script window, where you and an AI assistant write and run scripts that change the whole session in one go."
+    ),
+    (
+        "script.run",
+        "Run Script",
+        "Ctrl+Enter",
+        "Run the Script window's script on the session: its changes are one undo step named after it."
+    ),
+    (
+        "script.trial",
+        "Trial Run Script",
+        "Ctrl+Shift+Enter",
+        "Run the Script window's script without changing anything: it lists what would change."
+    ),
+    (
+        "script.new",
+        "New Script",
+        "",
+        "Start a new, empty script in the Script window (asks first when yours is not saved)."
+    ),
+    (
+        "script.open",
+        "Open Script...",
+        "",
+        "Open a .luau script file in the Script window."
+    ),
+    (
+        "script.save",
+        "Save Script",
+        "",
+        "Save the Script window's script in the Scripts folder (asks for a name the first time); it then shows under Multitrack > Scripts."
+    ),
+    (
+        "script.save_as",
+        "Save Script As...",
+        "",
+        "Save the Script window's script under a new name in the Scripts folder."
+    ),
+    (
+        "script.rename",
+        "Rename Script...",
+        "",
+        "Rename the saved script open in the Script window."
+    ),
+    (
+        "script.delete",
+        "Delete Script...",
+        "",
+        "Delete the saved script open in the Script window (asks first; it is deleted for good)."
+    ),
+    (
+        "script.open_folder",
+        "Open Scripts Folder",
+        "",
+        "Show the folder the saved scripts are in."
+    ),
+    (
+        "script.help",
+        "Script Help",
+        "",
+        "Show the script API, with examples, in the Script window (searchable)."
+    ),
+    (
+        "script.find",
+        "Find in Script",
+        "",
+        "Find text in the Script window's script (Ctrl+F while typing in it; Enter or F3 finds the next)."
+    ),
+    (
+        "script.take_assistant",
+        "Take the Assistant's Version",
+        "",
+        "Use the script the assistant put beside yours (Ctrl+Z in the editor brings yours back)."
+    ),
+    (
+        "script.keep_mine",
+        "Keep My Script",
+        "",
+        "Keep your script; the version the assistant put beside it goes."
+    ),
+    (
         "script.stop",
         "Stop Script",
         "",
@@ -2064,6 +2148,59 @@ impl App {
                         t.minimized = false;
                     }
                 }
+            }
+            "window.script" => {
+                self.ws.layout.toggle(crate::workspace::PanelId::Script);
+            }
+            "script.run" | "script.trial" => self.script_run_window(id == "script.trial")?,
+            "script.new" => self.script_after(crate::script_panel::ScriptAfter::New, Some(ctx), false)?,
+            "script.open" => {
+                if cfg!(test) {
+                    return Err("Choose a script file in the dialog.".into());
+                }
+                let mut fd = rfd::FileDialog::new().add_filter("Luau script", &[crate::script_panel::EXT, "lua", "txt"]);
+                if let Some(d) = crate::script_panel::scripts_dir() {
+                    fd = fd.set_directory(d);
+                }
+                if let Some(p) = crate::sysui::Ask::ask_file(fd) {
+                    self.script_after(crate::script_panel::ScriptAfter::Open(p), Some(ctx), false)?;
+                }
+            }
+            "script.save" => self.script_save(None)?,
+            "script.save_as" => {
+                let n = self.extra.script_doc.name.clone();
+                self.dialog = Some(crate::app::Dialog::ScriptName { name: if n == "Untitled" { String::new() } else { n }, rename: None });
+            }
+            "script.rename" | "script.delete" => {
+                let p = self.extra.script_doc.path.clone().ok_or("Save the script first: only a saved script can be renamed or deleted.")?;
+                self.dialog = Some(if id == "script.rename" {
+                    crate::app::Dialog::ScriptName { name: self.extra.script_doc.name.clone(), rename: Some(p) }
+                } else {
+                    crate::app::Dialog::ScriptDelete { path: p }
+                });
+            }
+            "script.open_folder" => {
+                let dir = crate::script_panel::scripts_dir().ok_or("There is no settings folder on this system.")?;
+                let _ = std::fs::create_dir_all(&dir);
+                if !cfg!(test) {
+                    crate::sysui::open_external(&dir).map_err(|e| format!("Could not open {}: {e}", dir.display()))?;
+                }
+            }
+            "script.help" | "script.find" => {
+                self.show_panel(crate::workspace::PanelId::Script);
+                let d = &mut self.extra.script_doc;
+                if id == "script.help" {
+                    d.show_help = true;
+                } else {
+                    d.find_open = true;
+                    d.focus_find = true;
+                }
+            }
+            "script.take_assistant" | "script.keep_mine" => {
+                if self.extra.script_doc.pending.is_none() {
+                    return Err("The assistant has no version waiting.".into());
+                }
+                self.script_take(id == "script.take_assistant", Some(ctx));
             }
             "script.stop" => {
                 if self.extra.script.is_none() {

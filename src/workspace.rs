@@ -32,10 +32,11 @@ pub enum PanelId {
     Time,
     Zoom,
     PlugIns,
+    Script,
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 24] = [
+    pub const ALL: [PanelId; 25] = [
         PanelId::Files,
         PanelId::Favorites,
         PanelId::MediaBrowser,
@@ -60,6 +61,7 @@ impl PanelId {
         PanelId::Time,
         PanelId::Zoom,
         PanelId::PlugIns,
+        PanelId::Script,
     ];
 
     pub fn title(self) -> &'static str {
@@ -88,6 +90,7 @@ impl PanelId {
             PanelId::Time => "Time",
             PanelId::Zoom => "Zoom",
             PanelId::PlugIns => "Plug-ins",
+            PanelId::Script => "Script",
         }
     }
 
@@ -420,6 +423,18 @@ impl Layout {
             return;
         }
         use PanelId::*;
+        if p == Script {
+            // a code editor wants room: at the right, at least 420 wide
+            if self.right.is_empty() {
+                self.right.push(g(&[p], 1.0));
+            } else {
+                let i = self.right.len() / 2;
+                self.right[i].tabs.push(p);
+                self.right[i].active = self.right[i].tabs.len() - 1;
+            }
+            self.right_w = self.right_w.max(420.0);
+            return;
+        }
         if p == PlugIns {
             // plug-in editors are wide: a column of their own at the right edge (or, when a
             // narrow meter column is already there, the next column in), at least 440 wide

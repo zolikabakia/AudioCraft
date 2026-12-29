@@ -118,6 +118,20 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.height_small` | Track Height: Small |  | Make the selected track small. |
 | `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
 | `track.height_large` | Track Height: Large |  | Make the selected track large. |
+| `window.script` | Script |  | Show or hide the Script window, where you and an AI assistant write and run scripts that change the whole session in one go. |
+| `script.run` | Run Script | Ctrl+Enter | Run the Script window's script on the session: its changes are one undo step named after it. |
+| `script.trial` | Trial Run Script | Ctrl+Shift+Enter | Run the Script window's script without changing anything: it lists what would change. |
+| `script.new` | New Script |  | Start a new, empty script in the Script window (asks first when yours is not saved). |
+| `script.open` | Open Script... |  | Open a .luau script file in the Script window. |
+| `script.save` | Save Script |  | Save the Script window's script in the Scripts folder (asks for a name the first time); it then shows under Multitrack > Scripts. |
+| `script.save_as` | Save Script As... |  | Save the Script window's script under a new name in the Scripts folder. |
+| `script.rename` | Rename Script... |  | Rename the saved script open in the Script window. |
+| `script.delete` | Delete Script... |  | Delete the saved script open in the Script window (asks first; it is deleted for good). |
+| `script.open_folder` | Open Scripts Folder |  | Show the folder the saved scripts are in. |
+| `script.help` | Script Help |  | Show the script API, with examples, in the Script window (searchable). |
+| `script.find` | Find in Script |  | Find text in the Script window's script (Ctrl+F while typing in it; Enter or F3 finds the next). |
+| `script.take_assistant` | Take the Assistant's Version |  | Use the script the assistant put beside yours (Ctrl+Z in the editor brings yours back). |
+| `script.keep_mine` | Keep My Script |  | Keep your script; the version the assistant put beside it goes. |
 | `script.stop` | Stop Script |  | Stop the script that is running (one an AI assistant runs): nothing of it is applied. |
 | `track.group` | Group Tracks | Ctrl+Shift+G | Put the picked tracks (or the current track) in a new track group: a folder with its own header row that folds them away. They come together at the first one's place. A group never changes the sound by itself. |
 | `track.ungroup` | Ungroup Tracks |  | Take the current track's group apart; its tracks stay where they are. |

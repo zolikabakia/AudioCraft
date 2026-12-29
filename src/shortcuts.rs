@@ -40,6 +40,8 @@ pub const BINDINGS: &[(&str, &str)] = &[
     ("Cmd+D", "dupclip"),
     ("Cmd+G", "gain"),
     ("Cmd+Shift+G", "cmd:track.group"),
+    ("Cmd+Enter", "cmd:script.run"),
+    ("Cmd+Shift+Enter", "cmd:script.trial"),
     ("PageDown", "nextmarker"),
     ("PageUp", "prevmarker"),
     ("Cmd+Shift+I", "cmd:file.import_video"),

@@ -321,6 +321,9 @@ fn is_craft_dialog(d: &Dialog) -> bool {
             | Dialog::ConfirmReplace { .. }
             | Dialog::ConfirmReplaceSession { .. }
             | Dialog::DeleteGroup { .. }
+            | Dialog::ScriptName { .. }
+            | Dialog::ScriptDelete { .. }
+            | Dialog::ScriptDiscard { .. }
             | Dialog::RecentUnopened { .. }
             | Dialog::ClearMissing { .. }
             | Dialog::Message(..)
@@ -1053,6 +1056,10 @@ impl App {
             Dialog::Batch { .. } => "Batch Processor".to_string(),
             Dialog::TrackColor { .. } => "Track Color".to_string(),
             Dialog::DeleteGroup { .. } => "Delete Group".to_string(),
+            Dialog::ScriptName { rename: None, .. } => "Save Script".to_string(),
+            Dialog::ScriptName { rename: Some(_), .. } => "Rename Script".to_string(),
+            Dialog::ScriptDelete { .. } => "Delete Script".to_string(),
+            Dialog::ScriptDiscard { .. } => "Script Not Saved".to_string(),
             Dialog::RateMismatch { .. } => "Sample Rate Mismatch".to_string(),
             Dialog::NewFile { .. } => "New Audio File".to_string(),
             Dialog::ConfirmReplace { .. } | Dialog::ConfirmReplaceSession { .. } => "File Already Exists".to_string(),
@@ -1382,6 +1389,23 @@ impl App {
                 }
                 Dialog::NewFile { name, rate, channels, bits, make_default } => {
                     new_file_craft_body(ui, &title, self.editor_canvas, &mut ok, &mut close, name, rate, channels, bits, make_default);
+                }
+                Dialog::ScriptName { name, rename } => {
+                    let note = if rename.is_some() { "A new name for the saved script." } else { "Saved in the Scripts folder; it then shows under Multitrack > Scripts." };
+                    name_form(ui, &title, Some(note), name, self.editor_canvas, &mut ok, &mut close);
+                }
+                Dialog::ScriptDelete { path } => {
+                    let n = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    craft_form(ui, &title, Footer::ok_cancel("Delete"), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new(format!("Delete the saved script \u{201c}{n}\u{201d}?")).show(ui);
+                        craft_note(ui, "It is deleted for good (it does not go to the Recycle Bin).");
+                    });
+                }
+                Dialog::ScriptDiscard { .. } => {
+                    craft_form(ui, &title, Footer::pair("Cancel", "Discard"), &mut ok, &mut close, |ui| {
+                        craft_ui::display::Text::new("The Script window's text is not saved.").show(ui);
+                        craft_note(ui, "Discard it? (Cancel, then Save, keeps it.)");
+                    });
                 }
                 Dialog::DeleteGroup { group, tracks } => {
                     let (name, n) = self
@@ -2432,6 +2456,25 @@ impl App {
                     s.touch();
                 }
                 self.session_push(if group { "Group Color" } else { "Track Color" });
+            }
+            Dialog::ScriptName { name, rename } => {
+                let r = match rename {
+                    Some(p) => self.script_rename(p, name),
+                    None => self.script_save(Some(name.clone())),
+                };
+                if let Err(e) = r {
+                    self.message("Script", &e);
+                }
+            }
+            Dialog::ScriptDelete { path } => {
+                if let Err(e) = self.script_delete(path) {
+                    self.message("Script", &e);
+                }
+            }
+            Dialog::ScriptDiscard { then } => {
+                if let Err(e) = self.script_after(then.clone(), None, true) {
+                    self.message("Script", &e);
+                }
             }
             Dialog::DeleteGroup { group, tracks } => {
                 let gone = self.session.as_mut().map(|s| s.delete_group(*group, *tracks)).unwrap_or(0);

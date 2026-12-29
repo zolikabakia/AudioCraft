@@ -128,6 +128,8 @@ impl Harness {
         // a screenshot path keeps the app from opening the sound card on its second frame
         let shot =
             std::env::temp_dir().join(format!("audiocraft-test-shot-{}.png", std::process::id()));
+        // each test starts with an empty Script window (the draft is shared by the process's tests)
+        let _ = std::fs::remove_file(crate::prefs::config_dir().unwrap_or_default().join("script-draft.json"));
         let app = App::new(&cc, Some(shot), demo, multi, vec![]);
         let mut h = Harness {
             ctx,

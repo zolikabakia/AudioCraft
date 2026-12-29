@@ -556,6 +556,8 @@ impl eframe::App for App {
         if self.extra.script.is_some() {
             self.script_tick(Some(&ctx));
         }
+        // the Script window's unsaved text kept on disk (it survives closing and restarting)
+        self.script_doc_tick();
         // panels in windows of their own (New Window, Undock Panel, dual monitor)
         self.float_windows(&ctx);
         // panels floating over the main window
@@ -1833,11 +1835,31 @@ impl App {
                 craft_ui::menu::MenuTitle::new("Multitrack", |ui| {
                     let mut guard = me.borrow_mut();
                     let this: &mut App = &mut guard;
-                    // only while a script runs (an assistant's): Stop
+                    // only while a script runs: Stop
                     if this.extra.script.is_some() {
                         this.menu_cmd(ui, true, "Stop Script", "script.stop", &ctx);
                         crate::cmenu::sep(ui);
                     }
+                    // the saved scripts: a click runs one on the session (one undo step)
+                    crate::cmenu::submenu(ui, "Scripts", |ui| {
+                        this.menu_cmd(ui, true, "Script Window", "window.script", &ctx);
+                        crate::cmenu::sep(ui);
+                        let saved = crate::script_panel::saved_scripts();
+                        if saved.is_empty() {
+                            let _ = crate::cmenu::item(ui, false, "No saved scripts yet", "", "");
+                        }
+                        let can = this.extra.script.is_none() && this.session.is_some();
+                        for (name, p) in saved {
+                            if crate::cmenu::item(ui, can, &name, "", "Run it on the session (one undo step)").clicked() {
+                                if let Err(e) = this.run_saved_script(&p) {
+                                    this.message("Script", &e);
+                                }
+                                ui.close();
+                            }
+                        }
+                        crate::cmenu::sep(ui);
+                        this.menu_cmd(ui, true, "Open Scripts Folder", "script.open_folder", &ctx);
+                    });
                     crate::cmenu::submenu(ui, "Track", |ui| {
                     this.menu_cmd(ui, true, "Add Mono Audio Track", "track.add_mono", &ctx);
                     this.menu_cmd(ui, true, "Add Stereo Audio Track", "track.add_stereo", &ctx);

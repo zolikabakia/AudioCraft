@@ -36,9 +36,11 @@ Each main view on its own (left) and with the demo project loaded (right).
 | **Waveform editor** | ![The Waveform editor with no file open](docs/images/waveform-empty.png) | ![The Waveform editor with the demo melody open](docs/images/waveform-loaded.png) |
 | **Multitrack editor** | ![The Multitrack editor with no session](docs/images/multitrack-empty.png) | ![The Multitrack editor with the demo session: a melody and two beat clips](docs/images/multitrack-loaded.png) |
 | **Mixer** | ![The Mixer with no session](docs/images/mixer-empty.png) | ![The Mixer with the demo session's tracks](docs/images/mixer-loaded.png) |
+| **Script window** | | ![The Script window docked at the right: a script making every track 3 dB quieter, and its trial run listing the four changes it would make](docs/images/script-window.png) |
 
 They are AudioCraft's own screens, taken with `audiocraft --screenshot out.png [--demo]
-[--multitrack | --mixer]` (version 0.32.11), and are covered by the project's MIT licence.
+[--multitrack | --mixer]` (version 0.32.11; the Script window with `--demo --multitrack
+--scriptshot trial`, 1.4.0), and are covered by the project's MIT licence.
 
 ## Download
 
@@ -137,14 +139,19 @@ they warn you:
   time selection, and Multitrack playback stopping after the last clip once the sound has died
   away. Each Preferences page says at the top which of its settings are not connected yet
   (now only the control-surface device and parallel effects).
-- **Scripts (Luau):** an AI assistant connected over MCP can do a whole edit in one go with a
-  script (`run_script`; `script_help` gives the API, `docs/SCRIPTING.md`): loops and conditions over
-  tracks, clips, groups, markers, automation and effects, in seconds and dB. A script works on a
-  copy of the session and goes in as one undo step ("Assistant: <name>"); an error, a limit (10 s,
-  64 MB) or Multitrack > Stop Script changes nothing, and a trial run only lists what would change.
-  It never reaches files, the network, other programs, saving or the transport, and it never holds
-  up the window or touches the audio. Permission levels as for the other tools: at the levels that
-  ask, you see the script's name and code before you allow it. A Script window for you is next.
+- **Scripts (Luau) and the Script window:** a script does a whole edit in one go (loops and
+  conditions over tracks, clips, groups, markers, automation and effects, in seconds and dB;
+  `docs/SCRIPTING.md`, with "Your first script" for people who have never programmed). Window >
+  Script opens a dockable editor (colours, line numbers, indent on Enter, find, its own undo) with
+  Run (Ctrl+Enter), Trial Run (Ctrl+Shift+Enter, changes nothing and lists what would change),
+  Stop, ready examples and the API page. A run is one undo step named after the script; an error
+  marks its line. Saved scripts are `.luau` files in a Scripts folder beside the settings, listed
+  in the window and under Multitrack > Scripts (a click runs one). Unsaved text survives closing
+  and restarting. An AI assistant shares the window over MCP (`get_script`, `write_script`,
+  `run_script`): you watch it write (its lines marked), it never writes over your typing (its
+  version waits beside yours: Take It / Keep Mine), and its text shows hidden characters visibly.
+  Scripts never reach files, the network, other programs, saving or the transport, never hold up
+  the window long and never touch the audio.
 - **Track groups:** pick tracks and choose Group Tracks (Ctrl+Shift+G; the track header's menu
   or Multitrack > Track). A group is a folder with its own header row: its name (typed in place),
   colour, the number of its tracks, and a fold arrow that folds its tracks into that one row,

@@ -1480,6 +1480,7 @@ impl App {
             });
             note(ui, crate::mcp::LEVELS[p.mcp_level.min(3) as usize].1);
             check(ui, &mut p.mcp_confirm, "Ask me before each change");
+            check(ui, &mut p.script_open_on_write, "Show the Script window when an assistant writes into it");
             let mut rate = p.mcp_rate_per_min as f32;
             slider_step(ui, &mut rate, defaults().mcp_rate_per_min as f32, 5.0..=600.0, "Most requests a minute", "", Some(1.0));
             p.mcp_rate_per_min = rate.round().max(1.0) as u32;

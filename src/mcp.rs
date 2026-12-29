@@ -59,7 +59,7 @@ const NO_BATCHES_FROM: &str = "2025-06-18";
 /// Sessions remembered at the same time (the oldest is forgotten first).
 const MAX_SESSIONS: usize = 64;
 /// The tools AudioCraft offers.
-const TOOL_NAMES: [&str; 28] = [
+const TOOL_NAMES: [&str; 30] = [
     "get_state",
     "list_tracks",
     "list_commands",
@@ -88,6 +88,8 @@ const TOOL_NAMES: [&str; 28] = [
     "set_curve",
     "run_script",
     "script_help",
+    "get_script",
+    "write_script",
 ];
 /// Changes kept for `get_changes` (the oldest go first).
 const MAX_ACTIVITY: usize = 500;
@@ -737,6 +739,16 @@ pub fn command_level(id: &str) -> Option<u8> {
         return Some(2);
     }
     let group = id.split('.').next().unwrap_or("");
+    // the Script window's files and choices are the person's: an assistant runs, trial-runs and
+    // stops scripts (its own tools write into the window)
+    if group == "script" {
+        return match id {
+            "script.run" => Some(2),
+            "script.trial" => Some(0),
+            "script.stop" => Some(1),
+            _ => None,
+        };
+    }
     match group {
         "help" | "plugins" | "video" => return None,
         "file" => {
@@ -874,14 +886,27 @@ fn tool_list() -> Value {
             "group": {"type": "string", "maxLength": 64, "description": "the track group to put it in, by name (a new group when none has that name); an empty name takes it out of its group"}
          }), &["track"])},
         {"name": "run_script", "title": "Run a script",
-         "description": "Run a Luau script (see script_help for the API) on a copy of the multitrack session: with no error its changes go in at once as ONE undoable step named \"Assistant: <name>\"; an error, a limit (10 s, 64 MB, 64 KB of output) or Stop changes nothing. trial = true runs it without applying and lists what would change (it only reads). The answer: output (what it printed), changes, error and line. If the person edits the session while it runs, nothing is applied (stale): run it again.",
+         "description": "Run a Luau script (see script_help for the API) on a copy of the multitrack session. Give `code` (it also shows in the person's Script window, or beside their text when they are typing or have unsaved text), or leave it out to run what is in the Script window. with no error its changes go in at once as ONE undoable step named \"Assistant: <name>\"; an error, a limit (10 s, 64 MB, 64 KB of output) or Stop changes nothing. trial = true runs it without applying and lists what would change (it only reads). The answer: output (what it printed), changes, error and line. If the person edits the session while it runs, nothing is applied (stale): run it again.",
          "annotations": moves,
          "inputSchema": obj(json!({
-            "code": {"type": "string", "description": "the script (Luau)"},
+            "code": {"type": "string", "description": "the script (Luau); left out: the Script window's text"},
             "name": {"type": "string", "maxLength": 64, "description": "a short name: the undo step and the person's Allow window show it"},
             "trial": {"type": "boolean", "description": "only list what would change"},
             "seed": {"type": "integer", "minimum": 0, "description": "start of math.random (the same seed gives the same numbers)"}
-         }), &["code"])},
+         }), &[])},
+        {"name": "get_script", "title": "Read the Script window",
+         "description": "The text in the person's Script window, its name and version (pass the version to write_script), whether the person is typing or has unsaved text, whether your version waits beside theirs, and the last run's output, changes and error with line.",
+         "inputSchema": obj(json!({}), &[]), "annotations": looks},
+        {"name": "write_script", "title": "Write into the Script window",
+         "description": "Write into the person's Script window, live: the whole text, or lines start_line..end_line (from 1; end_line = start_line - 1 inserts) replaced by `text`. Give the `version` get_script gave: when the text changed since, nothing is written and the current text comes back. While the person is typing or has unsaved text of their own, a whole text goes beside theirs as \"Assistant's version\" (they Take It or Keep Theirs). Lines you wrote are marked for the person. Saved script files are never written by you. Control, invisible and bidirectional characters show as \\u{...} escapes.",
+         "annotations": moves,
+         "inputSchema": obj(json!({
+            "text": {"type": "string"},
+            "version": {"type": "integer", "minimum": 0},
+            "start_line": {"type": "integer", "minimum": 1},
+            "end_line": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 64}
+         }), &["text", "version"])},
         {"name": "script_help", "title": "The script API",
          "description": "The whole API run_script offers, with examples (the same page as AudioCraft's docs/SCRIPTING.md).",
          "inputSchema": obj(json!({}), &[]), "annotations": looks},
@@ -967,7 +992,8 @@ pub fn call_level(name: &str, args: &Value) -> Option<u8> {
     match name {
         "get_state" | "list_tracks" | "list_commands" | "get_changes" | "list_effects" | "get_effects" => Some(0),
         // a trial run only reads; a run edits
-        "script_help" => Some(0),
+        "script_help" | "get_script" => Some(0),
+        "write_script" => Some(2),
         "run_script" => Some(if args.get("trial").and_then(|v| v.as_bool()) == Some(true) { 0 } else { 2 }),
         "set_playhead" | "set_selection" => Some(1),
         "get_automation" => Some(0),
@@ -1314,8 +1340,7 @@ impl App {
             && name == "run_script"
             && call_level(&name, &args).is_some_and(|l| l <= self.prefs.mcp_level)
         {
-            let started = crate::script::opts_from_args(&args).and_then(|opts| {
-                let code = args.get("code").and_then(|v| v.as_str()).ok_or("code must be the script's text")?.to_string();
+            let started = self.script_assistant_run_code(&args, Some(ctx)).and_then(|(code, opts)| {
                 let label = format!("Assistant: {}", opts.name);
                 self.script_start(&code, opts, label).map_err(|r| r.error.unwrap_or_default())
             });
@@ -1590,10 +1615,11 @@ impl App {
                 Ok(json!({"commands": v}))
             }
             "script_help" => Ok(json!({"text": crate::script::HELP})),
+            "get_script" => Ok(self.mcp_get_script(ctx)),
+            "write_script" => self.mcp_write_script(args, ctx),
             // a call made here directly (not over the server, where it runs a slice a frame)
             "run_script" => {
-                let opts = crate::script::opts_from_args(args)?;
-                let code = args.get("code").and_then(|v| v.as_str()).ok_or("code must be the script's text")?.to_string();
+                let (code, opts) = self.script_assistant_run_code(args, Some(ctx))?;
                 let label = format!("Assistant: {}", opts.name);
                 Ok(self.run_script_now(&code, opts, &label).to_json())
             }
@@ -3194,6 +3220,18 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
 fn describe_call(name: &str, args: &Value) -> String {
     match name {
         // the script's name and its whole code: the person reads it before allowing it
+        "write_script" => {
+            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let lines = match (args.get("start_line").and_then(|v| v.as_u64()), args.get("end_line").and_then(|v| v.as_u64())) {
+                (Some(a), Some(b)) => format!(" lines {a}-{b}"),
+                _ => String::new(),
+            };
+            format!("write into the Script window{lines} ({} lines):\n{text}", text.lines().count())
+        }
+        "run_script" if args.get("code").is_none() => {
+            let trial = args.get("trial").and_then(|v| v.as_bool()) == Some(true);
+            format!("{} the script in the Script window", if trial { "trial-run (nothing applied)" } else { "run" })
+        }
         "run_script" => {
             let code = args.get("code").and_then(|v| v.as_str()).unwrap_or("");
             let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("script");

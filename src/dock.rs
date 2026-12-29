@@ -1244,6 +1244,7 @@ impl App {
             PanelId::Time => self.time_panel(ui),
             PanelId::Zoom => self.zoom_panel(ui),
             PanelId::PlugIns => pad(ui, &mut |ui| self.plugins_panel(ui)),
+            PanelId::Script => pad(ui, &mut |ui| self.script_panel(ui)),
         }
     }
 
