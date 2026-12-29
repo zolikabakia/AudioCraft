@@ -728,22 +728,36 @@ impl Peaks {
         Some((next, ch_next))
     }
 
-    /// Min/max over frame range [a,b) for channel c: in each part it touches, from the coarsest
-    /// level whose buckets fit twice in the range there, or from the samples for short ranges
-    /// (and when the overview doesn't match the audio).
+    /// The min and max of `levels`.
+    #[cfg(test)]
     pub fn range(&self, d: &AudioData, c: usize, a: usize, b: usize) -> Option<(f32, f32)> {
+        self.levels(d, c, a, b).map(|(lo, hi, _)| (lo, hi))
+    }
+
+    /// Min, max and RMS level over frame range [a,b) for channel c: in each part it touches, from
+    /// the coarsest level whose buckets fit twice in the range there (the RMS from the mean square
+    /// they keep), or from the samples for short ranges (and when the overview doesn't match the
+    /// audio).
+    pub fn levels(&self, d: &AudioData, c: usize, a: usize, b: usize) -> Option<(f32, f32, f32)> {
         let n = d.frames();
         let a = a.min(n);
         let b = b.min(n);
         if b <= a || c >= d.channels() {
             return None;
         }
-        let merge = |(lo, hi): (f32, f32), (x, y): (f32, f32)| (lo.min(x), hi.max(y));
-        let raw = |a: usize, b: usize| d.ch[c].get(a..b).map(|s| s.iter().fold((f32::MAX, f32::MIN), |m, &v| merge(m, (v, v))));
+        // min, max, and the squares' sum with the frames it covers
+        type Acc = (f32, f32, f64, u64);
+        let merge = |(lo, hi, sq, n): Acc, (x, y, s, m): Acc| (lo.min(x), hi.max(y), sq + s, n + m);
+        let raw = |a: usize, b: usize| -> Option<Acc> {
+            // a non-finite sample counts in the min and max (ISSUES #663), not in the RMS
+            let sq = |v: f32| if v.is_finite() { (f64::from(v * v), 1) } else { (0.0, 0) };
+            d.ch[c].get(a..b).map(|s| s.iter().fold((f32::MAX, f32::MIN, 0.0, 0), |m, &v| merge(m, (v, v, sq(v).0, sq(v).1))))
+        };
+        let done = |acc: Option<Acc>| acc.map(|(lo, hi, sq, n)| (lo, hi, if n > 0 { (sq / n as f64).sqrt() as f32 } else { 0.0 }));
         if !self.fits(d) {
-            return raw(a, b);
+            return done(raw(a, b));
         }
-        let mut acc: Option<(f32, f32)> = None;
+        let mut acc: Option<Acc> = None;
         // from the first part that reaches (channel c, frame a) on until the range ends: the
         // parts are in channel-group order, then time order (ISSUES #661)
         let width = |p: &PeakPart| usize::from(p.levels.channels());
@@ -776,7 +790,7 @@ impl Peaks {
                     let ia = la / fb;
                     let ib = lb.div_ceil(fb).min(usize::try_from(info.buckets).ok()?);
                     let buckets = lv.level(l)?.get(ia * ch..ib * ch)?;
-                    buckets.iter().skip(lc).step_by(ch).map(|k| (k.min, k.max)).reduce(merge)
+                    buckets.iter().skip(lc).step_by(ch).map(|k| (k.min, k.max, f64::from(k.mean_square) * fb as f64, fb as u64)).reduce(merge)
                 }
                 None => raw(pa, pb),
             };
@@ -789,11 +803,11 @@ impl Peaks {
         if let Some(list) = self.odd.get(c) {
             let from = list.partition_point(|p| p.0 < a);
             for &(_, v) in list[from..].iter().take_while(|p| p.0 < b) {
-                let g = if v.is_nan() { (-1.0, 1.0) } else { (v, v) };
+                let g = if v.is_nan() { (-1.0, 1.0, 0.0, 0) } else { (v, v, 0.0, 0) };
                 acc = Some(acc.map_or(g, |m| merge(m, g)));
             }
         }
-        acc
+        done(acc)
     }
 }
 

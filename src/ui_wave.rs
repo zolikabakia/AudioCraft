@@ -540,7 +540,8 @@ pub fn spectrogram_image(
     img
 }
 
-/// Draw the min/max waveform of channel `c` of `d` in `lane`.
+/// Draw the min/max waveform of channel `c` of `d` in `lane`; with `rms` (View > Show RMS in
+/// Waveform), a band of that colour from -RMS to +RMS inside it, zoomed out.
 #[allow(clippy::too_many_arguments)] // what one lane of a waveform is drawn from
 pub fn draw_wave(
     p: &egui::Painter,
@@ -552,6 +553,7 @@ pub fn draw_wave(
     v1: f64,
     amp: f32,
     color: Color32,
+    rms: Option<Color32>,
 ) {
     let span = (v1 - v0).max(1e-9);
     let rate = d.rate as f64;
@@ -598,7 +600,7 @@ pub fn draw_wave(
         if fb <= 0 || fa >= d.frames() as i64 {
             continue;
         }
-        if let Some((lo, hi)) = peaks.range(d, c, fa.max(0) as usize, fb.max(0) as usize) {
+        if let Some((lo, hi, level)) = peaks.levels(d, c, fa.max(0) as usize, fb.max(0) as usize) {
             let y0 = yv(hi);
             let y1 = yv(lo).max(y0 + colw);
             let xx = left + x as f32 * colw;
@@ -607,6 +609,13 @@ pub fn draw_wave(
                 0.0,
                 color,
             ));
+            if let Some(rc) = rms {
+                // inside the min/max shape
+                let (r0, r1) = (yv(level.min(hi)).max(y0), yv((-level).max(lo)).min(y1));
+                if r1 > r0 {
+                    rects.push(egui::Shape::rect_filled(Rect::from_min_max(pos2(xx, r0), pos2(xx + colw, r1)), 0.0, rc));
+                }
+            }
         }
     }
     p.extend(rects);
@@ -810,6 +819,7 @@ impl App {
                     dur,
                     1.0,
                     Color32::from_rgb(28, 160, 160),
+                    None,
                 );
             }
             let vx0 = nav.left() + (view.0 / dur) as f32 * nav.width();
@@ -1071,6 +1081,7 @@ impl App {
                     view.1,
                     amp,
                     theme::wave(),
+                    self.prefs.show_rms.then(theme::wave_rms),
                 );
             }
             if c + 1 < chs {

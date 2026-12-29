@@ -7,7 +7,7 @@ these crates yet, so the exact source is recorded here.
 | | |
 |---|---|
 | Source | `vendor/craft-libs`: the whole craft-libs repository at that commit (its workspace `Cargo.toml`, licences, `crates/`, `vendor/`, docs and design files), without its `.git` folder, fetched from github.com/storytold/craft-libs |
-| Commit | `2c4ea92cb158b3d4b69b1b8a5289540c07e23821` (main, 2026-12-22; before it `d3625865`, 2026-12-13, and `1f5cb949`, 2026-11-25) |
+| Commit | `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main, 2026-12-24; before it `2c4ea92c`, 2026-12-22, `d3625865`, 2026-12-13, and `1f5cb949`, 2026-11-25) |
 | Forks it pins | `storytold/egui` at `3825167ffcd80f99c1c72993f084d7cd86c50ba9` and `storytold/winit` at `60d49bec0ab21a0f085dd0f89587771d42fdeda4`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
 | How it is linked | Cargo `path` dependencies. The crates inherit `version`, `edition`, `license`, `rust-version`, `lints` and some dependency versions from the craft-libs workspace `Cargo.toml`. Cargo resolves those from the craft-libs folder, so the folder must stay whole. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
@@ -242,13 +242,11 @@ Not compensated yet:
 ## Redundant code that remains
 
 - `vendor/soundcraft-dsp` holds only what has no craft effect: the Channel Strip (with the EQ
-  7-Band and Compressor/Expander code inside it), Auto Pan, Ring Modulator, Bit Crusher,
-  Rectifier, Subharmonic, Time Shift, DC Offset Removal and the three instruments. The 19 effects
-  that open as craft effects left it in 0.35.0 (task 4).
-- AudioCraft's own effect engine (`dsp.rs`, `fx2.rs`, `fx3.rs`: the effects in the Effects menu)
-  overlaps the craft-audio-dsp effects in the plug-in lists: two compressors, reverbs, delays,
-  phasers and so on. Replacing the menu effects with the craft ones would change how every
-  saved Effects-menu setting sounds.
+  7-Band and Compressor/Expander code inside it), Auto Pan, Rectifier, Subharmonic, Time Shift,
+  DC Offset Removal and the three instruments. The 19 effects that open as craft effects left it
+  in 0.35.0 (task 4), the Ring Modulator and Bit Crusher in 1.5.0.
+- The Effects menu's own effects play on craft-audio-dsp's since 1.5.0 (see "The Effects menu on
+  craft-libs' effects"); six craft has nothing of the same kind for stay AudioCraft's.
 - 38 egui calls use functions egui 0.37 marks as deprecated (`Id::new` and a few others).
 
 ## Step 9 (2026-11-26): craft-ui in AudioCraft's own colours
@@ -325,19 +323,124 @@ commit's files, no `.git`); the old copy was first checked to be `d3625865` unch
 - `tools/craftui-compare` got the same egui revision; its lockfile refreshes the next time it is
   built online.
 
+## Update to 5e1c6624 (2026-12-25, tasks 7 and 8)
+
+craft-libs moved from `2c4ea92c` (2026-12-22) to `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main,
+2026-12-24). The egui fork (`3825167f`) and the winit fork (`60d49bec`) stay: the new commit pins the
+same. The copy was made with `git archive` (exactly the commit's files); the old copy was first
+checked to be `2c4ea92c` unchanged.
+
+- **What broke:** nothing at compile time. Two tests found one change: craft's menu bar now gives
+  its titles to screen readers, so a "Favorites" menu title sits beside the Favorites tab and the
+  test that clicked "the element named Favorites" clicked the menu. The tests now ask for the tab
+  by its role (`tests_app::find_role`, which also replaced two copies of the same lookup).
+- **Labels with " & ":** an `&` before a space now shows as written (craft's `02bab689`). No
+  command title has one; the two Preferences pages that do ("Markers & Metadata", "Media & Disk
+  Cache") draw the same as before, pixel for pixel.
+- **Dependencies:** `vendor/crates` was vendored again (666 to 675 crates; 708 to 720 locked
+  packages). craft-i18n moved from `chrono` to `jiff`, so `chrono` is gone and `jiff`, `jiff-core`,
+  `jiff-static`, `time`, `time-core`, `deranged`, `num-conv`, `num_threads`, `powerfmt` and `winx`
+  (Apache-2.0 WITH LLVM-exception) came, with three new craft crates (`craft-skrifa`,
+  `craft-font-cmap`, `craft-font-instructions`). `scripts/third-party-licenses.py` lists 719
+  crates, every licence one already accepted (724 with the five of the script engine, 1.3.0).
+- **Task 8:** `vendor/craft-audio-dsp` is upstream's `crates/audio-dsp` at the new commit with one
+  change: `pub mod fft` (`VENDORED.md`). Its other old change (`Fft::size` outside tests) is gone:
+  AudioCraft's `src/fft.rs` keeps the size itself.
+- **Sound:** every audio, codec, effect and golden test passed unchanged on the new pin and the
+  refreshed copy, before the effects swap below.
+- **Look:** the six main screenshots were taken with 1.0.6 and with this version: the empty
+  views differ only in the status bar's live readouts; the two `--demo` views differ in their
+  waveforms, because the demo melody is played through the Reverb, which is craft's now (shorter
+  tails). Those two README images were taken again.
+
+## The Effects menu on craft-libs' effects (1.5.0, the person's decision, 2026-12-25)
+
+The person chose craft's effects over AudioCraft's own ("freely implement those effects instead
+of ours"). Every Effects menu effect craft-audio-dsp has one of the same kind for plays on it:
+`src/fxcraft.rs` turns the effect's stored settings into craft's parameters (converting units and
+ranges), and `Effect::make` builds a `CraftFx` around craft's effect. The settings stay
+AudioCraft's: command IDs, menu entries, saved sessions and presets, automation lanes and undo are
+unchanged, and an automated setting moves craft's effect in place (it glides; nothing is built or
+allocated on the audio thread). The equalizer and filter graphs draw craft's own response. Our
+replaced DSP (about 3,000 lines of `dsp.rs`, `fx2.rs` and `fx3.rs`) is deleted.
+
+**Stay AudioCraft's** (craft has nothing of the same kind): Echo (independent left and right
+delays up to 5 s; craft's spread is ±25 % around one time), Speech Volume Leveler, Center Channel
+Extractor, Graphic Phase Shifter, Automatic Pitch Correction and Automatic Phase Correction. The
+Loudness Meters pass the sound untouched as before and now measure with craft's BS.1770 meter.
+
+**Dropped from their dialogs** (no counterpart in craft's effect; old values still load and are
+ignored): the Reverb's Width, the Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the
+Hiss Reduction's Above frequency, the DeReverb's Reduce By and the Adaptive Noise Reduction's
+amount, and the SoundCraft Bit Crusher's Noise. The Parametric Equalizer's high- and low-pass Q has
+no effect (craft's are Butterworth slopes).
+
+The level change is that of the golden test signal (two tones, clicks, a noise burst; 0.75 s and
+0.5 s of tail) at the effect's default settings, 1.5.0 against 1.0.6; `tests/golden/menu-effects.json`
+holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback compensates.
+
+| Effect | Old engine | Craft effect | Settings mapped | What sounds different (defaults) |
+|---|---|---|---|---|
+| Amplify | gain | `amplify` | gain in dB (craft: -96 to +24 dB) | the same; a change glides over a few ms |
+| Parametric Equalizer | 9 biquads | `parametric_eq_full` | bands by kind onto its high-pass, low shelf, five peaks, high shelf, low-pass; master | the same when flat; high- and low-pass are 12 dB/oct Butterworth |
+| Simple Filter | one biquad | `parametric_eq` (band 1) | type, frequency, Q, gain | the same |
+| Single-band Compressor | own (peak, hard knee) | `compressor` | threshold, ratio, attack, release, make-up; knee 0, peak detector | +0.1 dB |
+| Hard Limiter | own | `limiter` (true peak) | ceiling, input boost, release | -0.1 dB; looks ahead 248 samples |
+| Noise Gate | own | `gate` | threshold, attack, release; floor as range; ratio 100, no hold | the same |
+| Delay | own | `delay` | time, feedback, mix | -3.1 dB: Mix crossfades, so the dry sound falls as it rises (it stayed at full level) |
+| Reverb | Freeverb-style tank | `reverb` | room as size and as the tank's reverb time (0.6 to 10.7 s), damping, mix | -1.3 dB; a different tank |
+| Chorus | modulated delay | `chorus_flanger` (chorus) | rate, depth (15 + 20 x width ms), mix | -4.3 dB; three voices |
+| Chorus/Flanger | modulated delay | `chorus_flanger` | flanger 0.3 + 4.7 x width ms, feedback as intensity | -3.9 dB |
+| Flanger | modulated delay | `flanger` | 0.5 ms plus the depth, feedback, rate, mix | -0.4 dB; 90 degree stereo phasing |
+| Distortion | normalised tanh | `distortion` (soft clip) | drive; output so a full-scale peak stays there | the same level; DC blocked |
+| DeHummer | notch per harmonic | `dehum` | 50/60 Hz, harmonics (up to 10), Q | the same |
+| Stereo Expander | mid/side width | `stereo_expander` | width | the same |
+| Phaser | all-pass chain | `phaser` | stages, rate, depth, feedback, mix | -0.6 dB |
+| Analog Delay | own | `analog_delay` | delay time in the middle, the sides spread apart around it; feedback, trash; tone as mode (6.5, 5, 3.2 kHz); dry 1 - mix/2, wet mix | -6.1 dB; the left side half the spread earlier; tone in three steps |
+| DeEsser | own | `deesser` | frequency, threshold, max reduction | +0.2 dB |
+| Multiband Compressor | 3 bands | `multiband_compressor` | crossovers (the third at the top), thresholds, ratio, output | +3.1 dB |
+| Dynamics Processing | own | `dynamics_rack` | 1:3 expander, compressor (8/150 ms), limiter, output | -0.2 dB |
+| Dynamics | own | `dynamics_rack` | gate, compressor, limiter, make-up | +0.3 dB |
+| Tube-modeled Compressor | compressor and saturation | `tube_compressor` | threshold, ratio, attack, release, output | -5.2 dB (no Drive) |
+| Channel Mixer | matrix | `channel_mixer` | the four amounts | the same |
+| Graphic Equalizer | peak biquads | `graphic_eq_10/20/30` | each band, master | the same when flat; bands at the standard centres |
+| Notch Filter | peak biquads | `notch_filter` | up to six notches, depth, Q as width (Q 8, 20, 50) | +0.1 dB |
+| Scientific Filter | Butterworth biquads | `scientific_filter` (Butterworth) | kind, order (up to 12), cutoffs, gain | the same |
+| FFT Filter | own FIR | `fft_filter` | the curve on eight points (linear) | the same curve; delays 2048 samples |
+| Studio Reverb, Full Reverb | early taps and the tank | `surround_reverb` | decay as reverb time, pre-delay, damping, early, width, dry, wet | +0.1 and -2.4 dB |
+| Surround Reverb | early taps and the tank | `surround_reverb` | decay, pre-delay, damping, center, dry, wet | -0.1 dB |
+| Convolution Reverb | own convolver, made-up rooms | `convolution_reverb` | room as impulse, mix | +0.4 dB; craft's rooms; delays 256 samples |
+| Guitar Suite | own chain | `guitar_suite` | compressor, distortion, cabinet as low-pass, mix | -7.7 dB; craft's amp voicing |
+| Mastering | EQ, exciter, widener, maximizer | `mastering` | EQ (peak at 1.5 kHz), exciter, widener, maximizer dB as amount | -2.1 dB |
+| Vocal Enhancer | EQ and de-esser | `vocal_enhancer` | male, female, music | -4.6 dB |
+| Adaptive Noise Reduction | own spectral | `noise_suppression` | Reduce By | gentler (+9.7 dB, never above the input); delays 256 samples |
+| DeNoise | own spectral | `denoise` | amount as threshold (x 7.5), Reduce By | gentler (+6.2 dB); delays 2048 samples |
+| Hiss Reduction | own spectral (above a frequency) | `denoise` | as DeNoise | -3.2 dB; the whole band |
+| DeReverb | own spectral | `dereverb` | amount | +0.5 dB; delays 2048 samples |
+| Automatic Click Remover | own | `click_remover` | sensitivity as threshold | the same level; delays 640 samples |
+| Ring Modulator (SoundCraft) | SoundCraft | `ring_mod` | the same settings | craft's version of the same effect |
+| Bit Crusher (SoundCraft) | SoundCraft | `bitcrusher` | bits, target rate as rate divide | no Noise; up to 16 bits |
+
+The tests: each swapped effect renders finite sound whatever is stored (NaN, huge, empty lists),
+plays on what it maps to, sends only settings craft's effect has, undoes and redoes when applied to
+a file, and every setting 1.0.6 saved (`tests/fixtures/effects-1.0.6.json`) still loads and plays;
+the conversions (gain, filter, distortion level, delay times and spread, reverb times, the FFT
+curve) are checked one by one, and the goldens hold the new sound.
+
 ## Where the move onto craft-libs stands
 
 - **On craft-libs:** audio files (`craft-audio`, `craft-media`), video pictures and sound and
   Export Video with Mix (`craft-media`, `craft-video`, `craft-audio`; task 1: no FFmpeg is
   bundled or run for reading or writing), MP3 and AAC export (`craft-audio`), sessions
   (`craft-xml`), saving (`craft-atomic`), filter designs and the FFT (`craft-audio-dsp`, as a
-  modified copy in `vendor/craft-audio-dsp`), and the interface runtime, dialogs and panels
+  modified copy in `vendor/craft-audio-dsp`), the Effects menu's effects and the Loudness Meter
+  (`craft-audio-dsp`, 1.5.0), and the interface runtime, dialogs and panels
   (`craft-ui`, `craft-ui-panels`, `craft-theme`, `craft-behavior`, `craft-keymap`, `craft-host`,
   `craft-window`).
-- **Left:** the plan is tasks 7-14 below (2026-12-24); what can't move is under "Taken off this list". Earlier, **(2026-12-13, 0.35.0):** the overlap between the Effects menu and the craft effects
-  ("Redundant code that remains"); `vendor/craft-audio-dsp` is a modified copy rather than the
-  crate in `vendor/craft-libs` (its FFT is not public there); the egui windows listed under
-  task 2. The peaks, the AIFF writer, the windows of task 2 and the 19 old effects are done.
+- **Left (2026-12-25):** tasks 9-14 below; `vendor/craft-audio-dsp` stays a copy while its FFT
+  is not public upstream; what can't move is under "Taken off this list". Done: the peaks, the
+  AIFF writer, the windows of task 2, the 19 old effects, the pin update (task 7), the
+  craft-audio-dsp refresh (task 8) and the Effects menu's effects (1.5.0).
 
 ## Task list: completely onto craft-libs (the person's decision, 2026-12-13)
 
@@ -425,10 +528,9 @@ and why); the look may become craft-libs'.
     `tests/golden/builtin-effects.json` keeps the 11 effects and instruments that stay; the test
     comparing the old effects with the craft ones (`soundcraft_and_craft_effects_compared`) went
     with them; its last table is in `docs/COMPARISON.md`.
-  - **Not done, for the person to decide:** the Effects menu's own effects (`dsp.rs`, `fx2.rs`,
-    `fx3.rs`) overlap the craft effects in the plug-in lists. Replacing them with the craft ones
-    changes how every saved Effects-menu setting sounds, which this list says must not happen
-    without a reason; it waits for the person's choice.
+  - **2026-12-25, second half done (1.5.0), the person's decision:** the Effects menu's own
+    effects play on craft's, and the Ring Modulator and Bit Crusher left `vendor/soundcraft-dsp`
+    for craft's `ring_mod` and `bitcrusher`; see "The Effects menu on craft-libs' effects".
 - [x] **6. The AIFF writer:** use craft-audio's; 8-bit AIFF, which craft-audio lacks, keeps a
   minimal wrapper, listed here.
   - **2026-12-13, done (0.35.0).** `audio::aiff_bytes` quantizes and dithers as the WAV writer
@@ -437,18 +539,20 @@ and why); the look may become craft-libs'.
     4 GB check (craft's header caps the sizes instead of refusing). The sound is the same (the
     codec tests compare every stored sample at 8, 16 and 24 bits, with and without dither); new is
     the pad byte an odd-length file needs, which AudioCraft's writer left out.
-- [ ] **7. Update the craft-libs pin to the newest main** (`5e1c6624`, 2026-12-24; first, the
+- [x] **7. Update the craft-libs pin to the newest main** (`5e1c6624`, 2026-12-24; first, the
   moves below need its widgets). The egui and winit forks stay. Breaking changes named upstream
   (`HeldDown.viewport`, a new `Shape` field) are not used here; theme roles are only added.
   craft-i18n moves from chrono to jiff, so `vendor/crates` is vendored again once (online) and the
   licence list grows. Check: menu labels with " & " (an `&` before a space now shows as written),
   the six screenshots, every sound test and `--stress`.
-- [ ] **8. Refresh `vendor/craft-audio-dsp`** from the new pin, keeping only its `pub mod fft`
+  - **2026-12-25, done (1.5.0):** see "Update to 5e1c6624".
+- [x] **8. Refresh `vendor/craft-audio-dsp`** from the new pin, keeping only its `pub mod fft`
   patch (the copy is still `1f5cb949` from 2026-11-25; that patch is its only change). The sound of
   the effects already used changes only by an overflow guard for non-finite results (tests show
   it). It also brings seven new craft effects (Noise Suppression, Voice Pitch, Voice Formant, Ring
   Mod, Tremolo, Vibrato, Bitcrusher) for the plug-in lists. Why a copy and not the crate: the FFT
   is still `pub(crate)` upstream (see "Taken off this list").
+  - **2026-12-25, done (1.5.0):** only `pub mod fft` stays changed (`VENDORED.md`).
 - [ ] **9. Native file dialogs onto `craft-dialogs`** (about 35 blocking `rfd` calls made inside
   the frame). A blocking dialog can abort the app on macOS when an event arrives, which is what
   that crate prevents. AudioCraft's own `rfd` dependency goes (craft-dialogs brings its own).
@@ -471,17 +575,15 @@ and why); the look may become craft-libs'.
   screenshots.
 - [ ] **14. Optional, later:** the Preferences layout onto craft-ui's `PreferencesWindow`, and MIDI
   message parsing onto `craft-midi`'s decoder.
-- **Waits for the person:** the Effects menu's own effects (`dsp.rs`, `fx2.rs`, `fx3.rs`) onto
-  the craft effects, and the Ring Modulator and Bit Crusher onto craft's new `ring_mod` and
-  `bitcrusher` (after task 8). Each changes how saved settings sound; a comparison table comes
-  first, then the person decides.
 
 ### Taken off this list (2026-12-24: no reasonable way onto craft-libs; checked at `5e1c6624`)
 
 - **Using `crates/audio-dsp` itself (old task 5):** its `fft` is still `pub(crate)` and no other
   public FFT exists; the copy stays and is refreshed instead (task 8).
 - **A min/max-only peak overview (#667):** craft-audio's `peak_file` offers none and has not
-  changed since `2c4ea92c`.
+  changed since `2c4ea92c`. Since 1.5.0 the mean square it keeps can be used instead: View >
+  Show RMS in Waveform (off by default) draws the RMS level inside the waveform; the person
+  chooses between keeping that option and removing the mean square.
 - **The rest of `vendor/soundcraft-dsp`:** Channel Strip, Auto Pan, Rectifier, Subharmonic, Time
   Shift, DC Offset Removal and the three instruments have no craft equivalent (craft-sf2 only reads
   `.sf2` files; there is no synth or sampler). They stay.

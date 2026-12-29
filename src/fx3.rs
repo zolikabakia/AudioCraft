@@ -1,4 +1,6 @@
-//! Loudness metering (Loudness Meter, Loudness Radar Meter) and Automatic Pitch Correction.
+//! Loudness metering (Loudness Meter, Loudness Radar Meter, measured with craft-libs' BS.1770
+//! meter), Automatic Pitch Correction, the Graphic Phase Shifter's curve and Automatic Phase
+//! Correction: effects that stay AudioCraft's.
 
 use crate::dsp::Processor;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -102,72 +104,30 @@ pub fn pitch_correction_cents() -> f32 {
     SHOWN.with(|s| s.borrow().as_ref().map(|r| r.cents())).unwrap_or(0.0)
 }
 
-/// Passes audio through unchanged and measures its loudness (K-weighting approximated by a
-/// high-pass at 60 Hz and a +4 dB shelf above 2 kHz; 400 ms momentary, 3 s short-term windows,
-/// integrated loudness over 400 ms blocks with 75 % overlap, gated at -70 LUFS and 10 LU below,
-/// as BS.1770 does). Its peak is the sample peak (no oversampling).
+/// Passes audio through unchanged and measures its loudness with craft-libs' BS.1770 meter
+/// (momentary 400 ms and short-term 3 s windows, integrated loudness gated at -70 LUFS and 10 LU
+/// below). Its peak is the sample peak, held and falling about 6 dB a second.
 pub struct LoudnessMeter {
     rate: f32,
-    hp: Vec<(f32, f32)>,
-    sh: Vec<(f32, f32)>,
-    m: f64,
-    s: f64,
-    sum: f64,
-    blocks: u64,
-    acc: f64,
-    acc_n: usize,
+    meter: craft_audio_dsp::LoudnessMeter,
     pk: f32,
-    /// The last four 100 ms parts: a 400 ms gating block every 100 ms (75 % overlap, BS.1770).
-    sub: [f64; 4],
-    sub_n: u64,
-    /// Gating blocks by loudness, 0.1 LU bins from -70 LUFS up (energy sum, count): the
-    /// relative gate is worked out from them without keeping every block (REVIEW item 255).
-    hist: Box<[(f64, u32)]>,
     /// Its readings, and the `reset_loudness` count it measures under.
     out: std::sync::Arc<Readings>,
     seen: u64,
 }
 
-/// Bins of the integrated-loudness histogram: 0.1 LU each, -70 to +10 LUFS.
-const HIST_BINS: usize = 800;
-
-fn lufs_of(ms: f64) -> f32 {
-    if ms > 1e-12 {
-        (-0.691 + 10.0 * ms.log10()) as f32
-    } else {
-        -100.0
-    }
-}
-
-/// Integrated loudness from a histogram of gating blocks: the absolute gate (-70 LUFS, the bins'
-/// floor), then the relative gate 10 LU below the loudness of what passed it.
-fn integrated(hist: &[(f64, u32)]) -> f32 {
-    let (sum, n) = hist.iter().fold((0.0, 0u64), |(s, n), b| (s + b.0, n + u64::from(b.1)));
-    if n == 0 {
-        return -100.0;
-    }
-    let gate = lufs_of(sum / n as f64) - 10.0;
-    let from = (((gate + 70.0) * 10.0).floor().max(0.0) as usize).min(hist.len());
-    let (s2, n2) = hist[from..].iter().fold((0.0, 0u64), |(s, n), b| (s + b.0, n + u64::from(b.1)));
-    if n2 == 0 { -100.0 } else { lufs_of(s2 / n2 as f64) }
+/// A loudness in LUFS as the readings keep it: -100 for silence (craft's -inf).
+fn lufs(l: f64) -> f32 {
+    if l.is_finite() { (l as f32).max(-100.0) } else { -100.0 }
 }
 
 impl LoudnessMeter {
     pub fn new(rate: f32) -> Self {
+        let rate = rate.max(1.0);
         LoudnessMeter {
-            rate: rate.max(1.0),
-            hp: vec![],
-            sh: vec![],
-            m: 0.0,
-            s: 0.0,
-            sum: 0.0,
-            blocks: 0,
-            acc: 0.0,
-            acc_n: 0,
+            rate,
+            meter: craft_audio_dsp::LoudnessMeter::new(f64::from(rate), 2),
             pk: 0.0,
-            sub: [0.0; 4],
-            sub_n: 0,
-            hist: vec![(0.0, 0); HIST_BINS].into_boxed_slice(),
             out: Readings::new(),
             seen: RESET.load(Ordering::Relaxed),
         }
@@ -176,9 +136,8 @@ impl LoudnessMeter {
 
 impl Processor for LoudnessMeter {
     fn prepare(&mut self, channels: usize) {
-        if self.hp.len() < channels {
-            self.hp.resize(channels, (0.0, 0.0));
-            self.sh.resize(channels, (0.0, 0.0));
+        if channels != self.meter.channels() {
+            self.meter = craft_audio_dsp::LoudnessMeter::new(f64::from(self.rate), channels.max(1));
         }
     }
     fn process(&mut self, buf: &mut [Vec<f32>]) {
@@ -186,61 +145,22 @@ impl Processor for LoudnessMeter {
         let era = RESET.load(Ordering::Relaxed);
         if era != self.seen {
             self.seen = era;
-            (self.m, self.s, self.sum, self.blocks, self.acc, self.acc_n, self.pk) = (0.0, 0.0, 0.0, 0, 0.0, 0, 0.0);
-            self.sub = [0.0; 4];
-            self.sub_n = 0;
-            self.hist.iter_mut().for_each(|b| *b = (0.0, 0));
+            self.meter.reset();
+            self.pk = 0.0;
         }
-        let nch = buf.len();
-        self.hp.resize(nch, (0.0, 0.0));
-        self.sh.resize(nch, (0.0, 0.0));
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        let a_hp = (-2.0 * std::f32::consts::PI * 60.0 / self.rate).exp();
-        let a_sh = (-2.0 * std::f32::consts::PI * 2000.0 / self.rate).exp();
-        let km = (-1.0 / (0.4 * self.rate as f64)).exp();
-        let ks = (-1.0 / (3.0 * self.rate as f64)).exp();
-        let block = (self.rate as usize / 10).max(1);
-        for i in 0..n {
-            let mut e = 0.0f64;
-            for (c, ch) in buf.iter().enumerate() {
-                let x = ch[i];
-                self.pk = self.pk.max(x.abs());
-                // one-pole high-pass, then a gentle high shelf
-                let (px, py) = self.hp[c];
-                let y = a_hp * (py + x - px);
-                self.hp[c] = (x, y);
-                let (lp, _) = self.sh[c];
-                let low = lp + (1.0 - a_sh) * (y - lp);
-                self.sh[c] = (low, 0.0);
-                let z = y + 0.585 * (y - low);
-                e += (z as f64) * (z as f64);
-            }
-            self.m = km * self.m + (1.0 - km) * e;
-            self.s = ks * self.s + (1.0 - ks) * e;
-            self.acc += e;
-            self.acc_n += 1;
-            if self.acc_n >= block {
-                // a 400 ms block every 100 ms, gated at -70 LUFS into the histogram
-                self.sub[(self.sub_n % 4) as usize] = self.acc / self.acc_n as f64;
-                self.sub_n += 1;
-                if self.sub_n >= 4 {
-                    let ms = self.sub.iter().sum::<f64>() / 4.0;
-                    let l = lufs_of(ms);
-                    if l >= -70.0 {
-                        let bin = (((l + 70.0) * 10.0) as usize).min(HIST_BINS - 1);
-                        self.hist[bin].0 += ms;
-                        self.hist[bin].1 += 1;
-                        self.sum += ms;
-                        self.blocks += 1;
-                    }
-                }
-                self.acc = 0.0;
-                self.acc_n = 0;
-            }
+        self.prepare(buf.len());
+        // the channels as a list on the stack: nothing allocated while playing
+        const STACK: usize = 64;
+        let n = buf.iter().map(Vec::len).min().unwrap_or(0);
+        let mut chans: [&[f32]; STACK] = [&[]; STACK];
+        for (slot, c) in chans.iter_mut().zip(buf.iter()) {
+            *slot = &c[..n];
+            self.pk = c[..n].iter().fold(self.pk, |m, v| m.max(v.abs()));
         }
-        store(&self.out.m, lufs_of(self.m));
-        store(&self.out.s, lufs_of(self.s));
-        store(&self.out.i, integrated(&self.hist));
+        self.meter.process(&chans[..buf.len().min(STACK)]);
+        store(&self.out.m, lufs(self.meter.momentary()));
+        store(&self.out.s, lufs(self.meter.short_term()));
+        store(&self.out.i, lufs(self.meter.integrated()));
         store(&self.out.pk, crate::audio::db(self.pk));
         self.out.era.store(self.seen, Ordering::Relaxed);
         // the held peak falls by time, about 6 dB a second, whatever the buffer size

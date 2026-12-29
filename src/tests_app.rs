@@ -6148,7 +6148,7 @@ fn handed_sessions_ask_first_and_held_sound_plays_out() {
     }
     let b = s.add_bus();
     let key = crate::session::Session::bus_name_for(s.tracks[b].id);
-    let slow = crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0, cutoff_hz: 0.0 };
+    let slow = crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0 };
     let lat = crate::dsp::Chain::new(&[crate::dsp::EffectSlot::new(slow.clone())], s.rate as f32).latency();
     assert!(lat > 100, "a delaying effect: {lat}");
     s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(slow)];
@@ -6389,7 +6389,7 @@ fn delay_lines_are_sample_exact() {
     let plain = crate::session::mixdown(&s.snapshot(&look), s.rate, 0.0, end + 0.5);
     let b = s.add_bus();
     let key = crate::session::Session::bus_name_for(s.tracks[b].id);
-    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0, cutoff_hz: 0.0 })];
+    s.tracks[b].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::SpectralRepair { mode: 1, amount: 0.0, reduce_db: 0.0 })];
     // the bus itself is muted: only the track's own (held back) output is heard
     s.tracks[b].mute = true;
     s.tracks[1].send = crate::session::TrackSend { on: true, target: key, level_db: 0.0, pre_fader: false };
@@ -7528,6 +7528,12 @@ pub(crate) fn count_named(h: &mut Harness, name: &str) -> usize {
 
 pub(crate) fn find_named(h: &mut Harness, name: &str) -> Option<Rect> {
     h.accesskit_nodes().iter().find_map(|(_, n)| (n.label() == Some(name)).then(|| n.bounds().map(ak_rect)).flatten())
+}
+
+/// Where the control with this accessibility role and name is (a tab, not the menu title with
+/// the same name; a slider, not its number box).
+pub(crate) fn find_role(h: &mut Harness, role: egui::accesskit::Role, name: &str) -> Option<Rect> {
+    h.accesskit_nodes().iter().find_map(|(_, n)| (n.role() == role && n.label() == Some(name)).then(|| n.bounds().map(ak_rect)).flatten())
 }
 
 /// The red-and-white warnings egui draws over the window in the next frame (`events` sent

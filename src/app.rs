@@ -1571,6 +1571,10 @@ impl App {
         if args.iter().any(|a| a == "--pitch") {
             app.pitch_display = true;
         }
+        if args.iter().any(|a| a == "--rms") {
+            // View > Show RMS in Waveform for this run (a screenshot), not saved
+            app.prefs.show_rms = true;
+        }
         if std::env::args_os().any(|a| a == "--spectral") {
             // show the spectral display with a marquee selection (for screenshots)
             app.spectral = true;
@@ -1858,13 +1862,7 @@ impl App {
             app.switch_mode(Mode::Multitrack);
             let ex = crate::script_panel::examples();
             let pick = |k: usize| ex.get(k).cloned().unwrap_or_default();
-            // the volume example changes something in any session (the trial shows it); the
-            // grouping one is the longest to look at
-            let (desc, code) = pick(match mode.as_str() {
-                "trial" => 0,
-                "assistant" => 2,
-                _ => 4,
-            });
+            let (desc, code) = pick(if mode == "assistant" { 1 } else { 2 });
             let d = &mut app.extra.script_doc;
             *d = crate::script_panel::ScriptDoc::new();
             d.text = code.clone();
@@ -1965,7 +1963,6 @@ impl App {
             &[EffectSlot::new(Effect::Reverb {
                 room: 0.5,
                 damping: 0.5,
-                width: 1.0,
                 mix: 0.2,
             })],
         );

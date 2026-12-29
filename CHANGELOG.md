@@ -10,6 +10,82 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.5.0 (2026-12-29)
+
+**Existing sessions that use these effects can sound different.** The person chose craft-libs'
+effects over AudioCraft's own (2026-12-25): 38 entries of the Effects menu (34 kinds of effect)
+now play on craft-audio-dsp's. Their settings, menu entries, command IDs, saved sessions,
+automation and undo stay as they were; the sound is craft's. At the default settings, compared
+with 1.4.0:
+
+- Delay: about 3 dB quieter (the dry sound now fades as Mix goes up).
+- Reverb: a different reverb, a little quieter; its Width setting is gone.
+- Chorus: three voices, about 4 dB quieter. Chorus/Flanger: about 4 dB quieter.
+- Flanger: wider stereo movement.
+- Phaser: slightly quieter.
+- Analog Delay: about 6 dB quieter; the left echo comes a little earlier; the tone control has
+  three steps.
+- Multiband Compressor: about 3 dB louder.
+- Tube-modeled Compressor: about 5 dB quieter; its Drive setting is gone.
+- Studio Reverb, Full Reverb, Surround Reverb: a different reverb (Full Reverb about 2 dB quieter).
+- Convolution Reverb: different built-in rooms.
+- Guitar Suite: a different amp sound, about 8 dB quieter; its Tone setting is gone.
+- Mastering: about 2 dB quieter. Vocal Enhancer: about 5 dB quieter.
+- Adaptive Noise Reduction and DeNoise: gentler (they take away less); Adaptive Noise
+  Reduction's amount is gone.
+- Hiss Reduction: works on the whole sound (its Above frequency is gone), a little quieter.
+- DeReverb and Automatic Click Remover: a different method, about the same level; DeReverb's
+  Reduce By is gone.
+- Hard Limiter: looks ahead about 5 ms. FFT Filter, DeNoise, DeReverb, Convolution Reverb, the
+  Click Remover and the noise reduction delay the sound a little; playback makes up for it.
+- Processor use: the effects together take about 45 % more than in 1.4.0 (the 64-track stress
+  test at 192 kHz keeps 1.43x real-time headroom, was 1.7x). Convolution Reverb takes about 4.5
+  times as much (shorter pieces: less delay); Multiband Compressor and Guitar Suite about 2.5
+  times; Phaser and the equalizers far less.
+- Parametric Equalizer: its high- and low-pass have fixed slopes (their Q does nothing).
+  Graphic Equalizer: the bands sit at the standard centres.
+- Ring Modulator and Bit Crusher (SoundCraft): craft's versions; the Bit Crusher has no Noise and
+  at most 16 bits.
+- About the same: Amplify, Simple Filter, Single-band Compressor, Noise Gate, Distortion, DeHummer,
+  Stereo Expander, DeEsser, Dynamics Processing, Dynamics, Channel Mixer, Notch Filter, Scientific
+  Filter.
+
+The whole table (old engine, new effect, how each setting is mapped) is in docs/CRAFT-LIBS.md.
+Echo, Speech Volume Leveler, Center Channel Extractor, Graphic Phase Shifter, Automatic Pitch
+Correction and Automatic Phase Correction stay AudioCraft's (craft has nothing of the same kind);
+the Loudness Meters now measure with craft's BS.1770 meter. A setting with no counterpart in
+craft's effect left its dialog; values saved before still load and are ignored, and saving a
+session again leaves them out.
+
+### Added
+- **View > Show RMS in Waveform** (#667, the person chooses whether it stays): inside the
+  waveform, a lighter band shows the RMS level from the overview's mean square, in the Waveform
+  editor and the Multitrack clips. Off by default (`view.show_rms`, a saved preference;
+  `--rms` for screenshots).
+
+### Changed
+- craft-libs updated to `5e1c6624` (2026-12-24; the egui and winit forks stay), and
+  `vendor/craft-audio-dsp` refreshed from it (only its `pub mod fft` change kept). Nothing visible
+  changed but the demo's waveform in two README screenshots (its Reverb is craft's now).
+- Labels with " & " show as written.
+
+### Removed
+- AudioCraft's own versions of the swapped effects, about 3,200 lines of `src/dsp.rs`,
+  `src/fx2.rs` and `src/fx3.rs`: the Freeverb-style reverb tank (`Freeverb`, `Comb`, `Allpass`),
+  the studio reverb (`StudioReverb`), the convolver and its made-up rooms (`Convolver`,
+  `synthetic_ir`), the filter chains and banks (`FilterChain`, `Bank`, `graphic_bank`,
+  `scientific_bank`, `band_filters`), the FIR filter (`Fir`), the delays and modulation (`DelayFx`,
+  `ModDelay`, `Phaser`), the dynamics (`Comp`, `Limiter`, `Dynamics`, `DynamicsProc`, `TubeComp`,
+  `Multiband`, `Maximizer`, `DeEsser`), the colouring (`Distort`, `Drive`, `Exciter`, `Widen`,
+  `Width`, `ChannelMixer`), the spectral noise tools (`Spectral`, `SpecCh`, `SpecMode`,
+  `denoise_delay_ms`), the click remover (`ClickRemover`, `declick`) and their helpers.
+
+Tests: the conversions and every swapped effect in `src/fxcraft.rs` (finite whatever is stored,
+undo and redo, every setting 1.0.6 saved still loads: `settings_saved_by_1_0_6_still_load`,
+`sessions_with_old_effect_settings_save_and_open`), `every_effect_works_from_scripts_automation_and_undo`,
+`issue667_*`, and `tests/golden/menu-effects.json` (the new sound, recorded on Windows; compared
+exactly there, by level elsewhere).
+
 ## 1.4.0 (2026-12-29)
 
 ### Added

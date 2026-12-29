@@ -486,10 +486,10 @@ and `vendor/SOUNDCRAFT-ATTRIBUTION.md`): `soundcraft-dsp` (built-in effects),
 `soundcraft-clap-host` and `soundcraft-vst3-host` (third-party plug-in hosting). AudioCraft
 changed them to add `set_search_paths` (injectable plug-in folders), and in `soundcraft-dsp`
 removed the modules it never used (pan, offline, meter, spectrum, pitch detection), takes the
-biquad filter designs from craft-audio-dsp, and removed the 19 effects that open as craft-libs
-effects (0.35.0; what stays: the Channel Strip with its EQ and dynamics, Auto Pan, Ring
-Modulator, Bit Crusher, Rectifier, Subharmonic, Time Shift, DC Offset Removal and the three
-instruments; see `docs/CRAFT-LIBS.md`). No FFmpeg is bundled.
+biquad filter designs from craft-audio-dsp, and removed the 21 effects that open as craft-libs
+effects (19 in 0.35.0, the Ring Modulator and Bit Crusher in 1.5.0; what stays: the Channel Strip
+with its EQ and dynamics, Auto Pan, Rectifier, Subharmonic, Time Shift, DC Offset Removal and the
+three instruments; see `docs/CRAFT-LIBS.md`). No FFmpeg is bundled.
 
 The Vocal Tract speech model (`src/tract.rs`) is AudioCraft's own implementation of the published
 physical model popularised by **Pink Trombone** by Neil Thapen (MIT licence): an LF glottal source
@@ -587,9 +587,11 @@ AudioCraft reads and writes audio files with crates from **craft-libs** (storyto
 `craft-video` (pictures) and `craft-audio` (sound, and the MP3 and AAC encoders); no FFmpeg is
 bundled. AIFF files are written by `craft-audio`, and the waveform overview and its media cache
 are `craft-audio`'s peaks (`peak_file`). Sessions are read with `craft-xml`, every save goes
-through `craft-atomic`, and the built-in effects' filter designs come from `craft-audio-dsp`. They are used unmodified from the
-copy in `vendor/craft-libs` at commit `2c4ea92cb158b3d4b69b1b8a5289540c07e23821` (main,
-2026-12-22; see `docs/CRAFT-LIBS.md`),
+through `craft-atomic`, and since 1.5.0 the Effects menu's effects play on `craft-audio-dsp`'s
+effects (six that craft has nothing of the same kind for stay AudioCraft's; `docs/CRAFT-LIBS.md`
+compares their sound), with its loudness meter measuring. They are used unmodified from the
+copy in `vendor/craft-libs` at commit `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main,
+2026-12-24; see `docs/CRAFT-LIBS.md`; `craft-audio-dsp` from a copy whose FFT is public),
 licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs

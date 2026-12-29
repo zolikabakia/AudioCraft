@@ -96,7 +96,7 @@ fn every_effect_runs_at_low_sample_rates() {
         makeup: 0.0,
     });
     fx.push(Effect::CenterChannel { extract: false, level_db: -40.0, lo_hz: 2000.0, hi_hz: 1000.0 });
-    fx.push(Effect::GuitarSuite { comp: 0.5, drive: 0.5, tone_hz: 5000.0, cab_hz: 8000.0, mix: 1.0 });
+    fx.push(Effect::GuitarSuite { comp: 0.5, drive: 0.5, cab_hz: 8000.0, mix: 1.0 });
     fx.push(Effect::DeEsser { freq: 10000.0, threshold: -30.0, reduction: 12.0 });
     fx.push(Effect::ScientificFilter { kind: 2, order: 8, f1: 20000.0, f2: 20000.0, gain_db: 0.0 });
     for rate in [1000, 4000, 6000, 8000, 48000] {
@@ -2606,7 +2606,6 @@ fn automated_reverb_keeps_its_tail() {
         EffectSlot::new(Effect::Reverb {
             room,
             damping: 0.3,
-            width: 1.0,
             mix: 1.0,
         })
     };
@@ -2804,7 +2803,7 @@ fn delayed_effects_are_compensated_when_applied() {
         ("craft FFT filter", plugin("craft:fft_filter")),
         ("craft maximizer", plugin("craft:maximizer")),
         ("old SoundCraft pitch shifter id", plugin("pitch_shifter")),
-        ("spectral noise reduction", Effect::SpectralRepair { mode: 1, amount: 0.2, reduce_db: 3.0, cutoff_hz: 0.0 }),
+        ("spectral noise reduction", Effect::SpectralRepair { mode: 1, amount: 0.2, reduce_db: 3.0 }),
         (
             "phase curve (FFT)",
             Effect::PhaseShifter {
@@ -3128,48 +3127,6 @@ pub(crate) fn lcg(mut seed: u32) -> impl FnMut() -> f32 {
     }
 }
 
-/// Partitioned convolution sounds as direct convolution does: a response several blocks long,
-/// noise in, the same samples out (after the latency), in every channel.
-#[test]
-fn a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution() {
-    // a response long enough to have its tail run in big pieces
-    let mut rnd = lcg(777);
-    let len = 200_000usize;
-    let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..len).map(|i| rnd() * (-(i as f32) / 30000.0).exp() * 0.05).collect()).collect();
-    let n = 230_000usize;
-    let x: Vec<Vec<f32>> = (0..2).map(|_| (0..n).map(|_| rnd()).collect()).collect();
-    let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
-    let lat = crate::dsp::Processor::latency(&c);
-    let out = run_uneven(&mut c, &x, &[512, 3000, 777, 16384, 100]);
-    assert!(crate::dsp::Processor::tail(&c) >= len, "its tail rings for the whole response");
-    for ch in 0..2 {
-        // across the head, the seam at 16384 and deep into the tail
-        for t in (0..n - lat).step_by(1009).chain([16383, 16384, 16385, 32767, 32768, 32769, 49152, 70000, 139_999, 199_999, 210_000]) {
-            let want: f64 = (0..=t.min(len - 1)).map(|k| ir[ch][k] as f64 * x[ch][t - k] as f64).sum();
-            let got = out[ch][t + lat] as f64;
-            assert!((got - want).abs() < 3e-3, "channel {ch}, sample {t}: {got} instead of {want}");
-        }
-    }
-}
-
-#[test]
-fn the_partitioned_convolver_matches_direct_convolution() {
-    let mut rnd = lcg(12345);
-    let ir: Vec<Vec<f32>> = (0..2).map(|_| (0..5000).map(|i| rnd() * (-(i as f32) / 1500.0).exp()).collect()).collect();
-    let x: Vec<Vec<f32>> = (0..2).map(|_| (0..12000).map(|_| rnd()).collect()).collect();
-    let mut c = crate::fx2::Convolver::new(ir.clone(), 1.0);
-    let lat = crate::dsp::Processor::latency(&c);
-    // uneven buffers, as the audio thread hands them over
-    let out = run_uneven(&mut c, &x, &[300, 1000, 4096, 17, 2048, 5000]);
-    for ch in 0..2 {
-        for t in (0..x[0].len() - lat).step_by(37) {
-            let want: f32 = (0..=t.min(ir[ch].len() - 1)).map(|k| ir[ch][k] * x[ch][t - k]).sum();
-            let got = out[ch][t + lat];
-            assert!((got - want).abs() < 2e-3, "channel {ch}, sample {t}: {got} instead of {want}");
-        }
-    }
-}
-
 /// The spectral cleaners and the Graphic Phase Shifter carry two channels in one transform:
 /// each channel of a stereo pair comes out as it does on its own (nothing of one leaks into the
 /// other), across uneven buffers.
@@ -3180,9 +3137,9 @@ fn stereo_spectral_effects_keep_each_channel_as_it_is_alone() {
     let r: Vec<f32> = (0..n).map(|i| (i as f32 * 0.011).sin() * 0.2 + (((i * 104729) % 997) as f32 / 997.0 - 0.5) * 0.08).collect();
     let run = |p: &mut dyn crate::dsp::Processor, chans: Vec<Vec<f32>>| run_uneven(p, &chans, &[512, 100, 2048, 37, 1000]);
     let effects = [
-        crate::dsp::Effect::SpectralRepair { mode: 1, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
-        crate::dsp::Effect::SpectralRepair { mode: 2, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
-        crate::dsp::Effect::SpectralRepair { mode: 3, amount: 1.0, reduce_db: 20.0, cutoff_hz: 4000.0 },
+        crate::dsp::Effect::SpectralRepair { mode: 1, amount: 1.0, reduce_db: 20.0 },
+        crate::dsp::Effect::SpectralRepair { mode: 2, amount: 1.0, reduce_db: 20.0 },
+        crate::dsp::Effect::SpectralRepair { mode: 3, amount: 1.0, reduce_db: 20.0 },
     ];
     let mut makers: Vec<Box<dyn Fn() -> Box<dyn crate::dsp::Processor>>> =
         effects.iter().map(|e| { let e = e.clone(); Box::new(move || e.make(48000.0)) as Box<dyn Fn() -> Box<dyn crate::dsp::Processor>> }).collect();
@@ -3223,57 +3180,6 @@ fn the_fast_pitch_and_phase_searches_match_the_plain_ones() {
     assert_eq!(crate::fx3::PhaseCorrection::best_lag(&r, &l, 480), -37);
 }
 
-/// The FFT Filter's FIR gives what the plain sum of taps times past samples gives, across
-/// buffers of every size.
-#[test]
-fn the_fir_filter_matches_the_plain_sum() {
-    let points = [(200.0, -12.0), (2000.0, 6.0), (9000.0, -3.0)];
-    let mut fir = crate::fx2::Fir::design(48000.0, &points, 255);
-    let taps = fir.taps_for_test();
-    // the taps are the windowed cosine sum of the drawn response (worked out through one
-    // inverse transform)
-    {
-        let m = 512usize;
-        let n = taps.len();
-        let half = n / 2;
-        let gain_at = |f: f32| {
-            let lf = f.max(1.0).ln();
-            let p: Vec<(f32, f32)> = points.to_vec();
-            if f <= p[0].0 {
-                return crate::audio::undb(p[0].1);
-            }
-            for w in p.windows(2) {
-                if f <= w[1].0 {
-                    let t = (lf - w[0].0.ln()) / (w[1].0.ln() - w[0].0.ln());
-                    return crate::audio::undb(w[0].1 + (w[1].1 - w[0].1) * t.clamp(0.0, 1.0));
-                }
-            }
-            crate::audio::undb(p[p.len() - 1].1)
-        };
-        let mags: Vec<f32> = (0..=m).map(|k| gain_at(k as f32 / m as f32 * 24000.0)).collect();
-        let pi = std::f32::consts::PI;
-        for i in (0..n).step_by(7) {
-            let x = i as f32 - half as f32;
-            let mut acc = mags[0] + mags[m] * (pi * x).cos();
-            for (k, &mg) in mags.iter().enumerate().take(m).skip(1) {
-                acc += 2.0 * mg * (pi * k as f32 * x / m as f32).cos();
-            }
-            let w = 0.42 - 0.5 * (2.0 * pi * i as f32 / (n - 1) as f32).cos() + 0.08 * (4.0 * pi * i as f32 / (n - 1) as f32).cos();
-            let want = acc / (2.0 * m as f32) * w;
-            assert!((taps[i] - want).abs() < 1e-4, "tap {i}: {} instead of {want}", taps[i]);
-        }
-    }
-    // the reported latency is the convolver's block plus the taps' own centre (REVIEW item 241);
-    // the plain sum below is the convolution, so it lines up after the block alone
-    let lat = crate::dsp::Processor::latency(&fir) - taps.len() / 2;
-    let x: Vec<f32> = (0..3000).map(|i| ((i * 7919) % 2003) as f32 / 1001.0 - 1.0).collect();
-    let out = run_uneven(&mut fir, std::slice::from_ref(&x), &[100, 7, 512, 1, 999]).remove(0);
-    for t in (0..x.len() - lat).step_by(13) {
-        let want: f32 = (0..taps.len().min(t + 1)).map(|k| taps[k] * x[t - k]).sum();
-        assert!((out[t + lat] - want).abs() < 1e-3, "sample {t}: {} instead of {want}", out[t + lat]);
-    }
-}
-
 /// How long the stretch takes on a 15 s stereo clip (what the preview renders):
 /// `cargo test --target-dir ../AudioCraft-build/alt bench_pv_stretch -- --ignored --nocapture`.
 #[test]
@@ -3294,75 +3200,6 @@ fn bench_pv_stretch() {
     let t0 = std::time::Instant::now();
     let _ = dsp::pitch_range(&d, 0, n, 7.0);
     println!("pitch_range +7 st: {} ms", t0.elapsed().as_millis());
-}
-
-/// ISSUES #805: a long room's tail is worked out a slice at a time over the block after its own:
-/// at 192 kHz in 512-frame calls (the cathedral, a few seconds long), no call sums more than
-/// about twice its share of the tail's pieces (it summed them all in one call, every 32nd block,
-/// 1.2 ms; every reverb of a session in the same block). The sound is checked by
-/// `a_long_room_with_its_tail_in_big_pieces_matches_direct_convolution`.
-#[test]
-fn a_long_rooms_tail_is_worked_out_a_slice_at_a_time() {
-    use crate::dsp::Processor;
-    let mut c = crate::fx2::Convolver::preset(192_000.0, 4, 0.4);
-    c.prepare(2);
-    let parts = c.tail_conv().expect("(a long room has a tail)").piece_count();
-    assert!(parts > 20, "(enough pieces to spread: {parts})");
-    let share = (parts * 512).div_ceil(16384);
-    let mut most = 0;
-    let mut total = 0;
-    for k in 0..200 {
-        let mut b = vec![vec![((k % 7) as f32 - 3.0) * 0.1; 512]; 2];
-        let before = c.tail_conv().unwrap().summed;
-        c.process(&mut b);
-        let n = c.tail_conv().unwrap().summed - before;
-        most = most.max(n);
-        total += n;
-    }
-    assert!(total >= parts * 5, "(the tail was worked out: {total} pieces)");
-    assert!(most <= 2 * share, "one 512-frame call summed {most} of the tail's {parts} pieces (its share is {share})");
-}
-
-/// ISSUES #817: a session's long-room reverbs fill their tail blocks together, but each does its
-/// transforms and sums at its own place in the block after: with 14 of them in 512-frame calls
-/// at 192 kHz the most work in any call (pieces summed, and each transform counted as four
-/// pieces) is at most twice the mean (they all did it in the same calls); and they sound
-/// exactly alike, sample for sample.
-#[test]
-fn several_long_rooms_spread_their_work_over_the_calls() {
-    use crate::dsp::Processor;
-    let mut rooms: Vec<crate::fx2::Convolver> = (0..14).map(|_| crate::fx2::Convolver::preset(192_000.0, 4, 0.4)).collect();
-    for r in rooms.iter_mut() {
-        r.prepare(2);
-    }
-    let work = |rs: &[crate::fx2::Convolver]| -> usize { rs.iter().map(|r| r.tail_conv().map_or(0, |t| t.summed) + 4 * r.tail_ffts()).sum() };
-    let ffts = |rs: &[crate::fx2::Convolver]| -> usize { rs.iter().map(|r| r.tail_ffts()).sum() };
-    let mut per_call = Vec::new();
-    let mut transforms = Vec::new();
-    let mut outs: Vec<Vec<f32>> = vec![Vec::new(); rooms.len()];
-    for k in 0..160 {
-        let input: Vec<Vec<f32>> = (0..2).map(|c| (0..512).map(|i| (((k * 512 + i) as f32) * 0.013 + c as f32).sin() * 0.3).collect()).collect();
-        let before = work(&rooms);
-        let t_before = ffts(&rooms);
-        for (r, o) in rooms.iter_mut().zip(outs.iter_mut()) {
-            let mut b = input.clone();
-            r.process(&mut b);
-            o.extend_from_slice(&b[0]);
-        }
-        per_call.push(work(&rooms) - before);
-        transforms.push(ffts(&rooms) - t_before);
-    }
-    // from the first filled tail block on
-    let steady = &per_call[32..];
-    let mean = steady.iter().sum::<usize>() as f64 / steady.len() as f64;
-    let most = *steady.iter().max().unwrap_or(&0) as f64;
-    assert!(mean > 0.0, "(the tails worked)");
-    assert!(most <= 2.0 * mean, "the most work in one call is {most} against a mean of {mean:.1}");
-    // the transforms on their own (ISSUES #827): made at block fill, all 14 forward ones landed
-    // in one call, which the total above hid
-    let most_t = transforms.iter().max().copied().unwrap_or(0);
-    assert!(most_t <= 4, "at most 4 transforms in one call, not {most_t}");
-    assert!(outs.iter().all(|o| o.iter().zip(&outs[0]).all(|(a, b)| a.to_bits() == b.to_bits())), "every instance sounds the same");
 }
 
 /// A video fixture: `tests/fixtures/video/<name>`.

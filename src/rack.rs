@@ -328,7 +328,6 @@ pub(crate) fn preset(name: &str) -> Vec<EffectSlot> {
             s(Effect::Reverb {
                 room: 0.45,
                 damping: 0.6,
-                width: 1.0,
                 mix: 0.2,
             }),
         ],

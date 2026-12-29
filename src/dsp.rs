@@ -506,7 +506,6 @@ pub enum Effect {
     Reverb {
         room: f32,
         damping: f32,
-        width: f32,
         mix: f32,
     },
     Chorus {
@@ -601,7 +600,6 @@ pub enum Effect {
         ratio: f32,
         attack_ms: f32,
         release_ms: f32,
-        drive: f32,
         makeup: f32,
     },
     SpeechLeveler {
@@ -652,7 +650,6 @@ pub enum Effect {
     GuitarSuite {
         comp: f32,
         drive: f32,
-        tone_hz: f32,
         cab_hz: f32,
         mix: f32,
     },
@@ -695,7 +692,6 @@ pub enum Effect {
         mode: u8,
         amount: f32,
         reduce_db: f32,
-        cutoff_hz: f32,
     },
     ClickRemover {
         sensitivity: f32,
@@ -1079,7 +1075,7 @@ impl Effect {
                 pick!(threshold, attack_ms, release_ms, floor_db)
             }
             Effect::Delay { time_ms, feedback, mix } => pick!(time_ms, feedback, mix),
-            Effect::Reverb { room, damping, width, mix } => pick!(room, damping, width, mix),
+            Effect::Reverb { room, damping, mix } => pick!(room, damping, mix),
             Effect::Chorus { rate, depth_ms, mix } => pick!(rate, depth_ms, mix),
             Effect::Flanger { rate, depth_ms, feedback, mix } => pick!(rate, depth_ms, feedback, mix),
             Effect::Distortion { drive_db, mix } => pick!(drive_db, mix),
@@ -1099,8 +1095,8 @@ impl Effect {
             Effect::DynamicsProcessing { gate_db, comp_db, ratio, ceiling_db, makeup } => {
                 pick!(gate_db, comp_db, ratio, ceiling_db, makeup)
             }
-            Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, drive, makeup } => {
-                pick!(threshold, ratio, attack_ms, release_ms, drive, makeup)
+            Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, makeup } => {
+                pick!(threshold, ratio, attack_ms, release_ms, makeup)
             }
             Effect::SpeechLeveler { target_db, max_gain_db, gate_db, speed } => pick!(target_db, max_gain_db, gate_db, speed),
             Effect::ChannelMixer { ll, lr, rl, rr } => pick!(ll, lr, rl, rr),
@@ -1121,7 +1117,7 @@ impl Effect {
                 pick!(decay, predelay_ms, damping, width, early, dry, wet)
             }
             Effect::ConvolutionReverb { mix, .. } => pick!(mix),
-            Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix } => pick!(comp, drive, tone_hz, cab_hz, mix),
+            Effect::GuitarSuite { comp, drive, cab_hz, mix } => pick!(comp, drive, cab_hz, mix),
             Effect::Mastering { low_db, mid_db, high_db, exciter, width, maximize_db } => {
                 pick!(low_db, mid_db, high_db, exciter, width, maximize_db)
             }
@@ -1131,7 +1127,7 @@ impl Effect {
                 Some((i, second)) => points.get_mut(i).map(|p| if second { &mut p.1 } else { &mut p.0 }),
                 None => pick!(left_deg, right_deg, freq),
             },
-            Effect::SpectralRepair { amount, reduce_db, cutoff_hz, .. } => pick!(amount, reduce_db, cutoff_hz),
+            Effect::SpectralRepair { amount, reduce_db, .. } => pick!(amount, reduce_db),
             Effect::ClickRemover { sensitivity } => pick!(sensitivity),
             Effect::Dynamics { gate_db, comp_db, ratio, limit_db, makeup } => pick!(gate_db, comp_db, ratio, limit_db, makeup),
             Effect::LoudnessMeter { target, .. } => pick!(target),
@@ -1187,7 +1183,6 @@ impl Effect {
             Effect::Reverb {
                 room: 0.6,
                 damping: 0.5,
-                width: 1.0,
                 mix: 0.25,
             },
             Effect::Chorus {
@@ -1261,7 +1256,6 @@ impl Effect {
                 ratio: 3.0,
                 attack_ms: 10.0,
                 release_ms: 120.0,
-                drive: 0.4,
                 makeup: 2.0,
             },
             Effect::SpeechLeveler {
@@ -1319,7 +1313,6 @@ impl Effect {
             Effect::GuitarSuite {
                 comp: 0.5,
                 drive: 0.6,
-                tone_hz: 3500.0,
                 cab_hz: 5000.0,
                 mix: 1.0,
             },
@@ -1352,25 +1345,21 @@ impl Effect {
                 mode: 0,
                 amount: 0.8,
                 reduce_db: 18.0,
-                cutoff_hz: 0.0,
             },
             Effect::SpectralRepair {
                 mode: 1,
                 amount: 0.6,
                 reduce_db: 12.0,
-                cutoff_hz: 0.0,
             },
             Effect::SpectralRepair {
                 mode: 2,
                 amount: 0.8,
                 reduce_db: 18.0,
-                cutoff_hz: 4000.0,
             },
             Effect::SpectralRepair {
                 mode: 3,
                 amount: 0.7,
                 reduce_db: 12.0,
-                cutoff_hz: 0.0,
             },
             Effect::ClickRemover { sensitivity: 0.5 },
             Effect::Dynamics {
@@ -1458,8 +1447,7 @@ impl Effect {
                 q,
                 gain_db,
             } => {
-                let biquad = Biquad::new(*kind, rate, *freq, *q, *gain_db);
-                crate::equi::response_view(ui, &[biquad], rate, 24.0, 0.0);
+                response_graph(ui, &Effect::Filter { kind: *kind, freq: *freq, q: *q, gain_db: *gain_db }, rate, 24.0);
                 ui.horizontal(|ui| {
                     crate::fx_ui::label(ui, "Type");
                     ch |= crate::fx_ui::pick(ui, "Type", kind, FilterKind::ALL.iter().map(|k| craft_ui::contract::Entry::new(*k, k.name().to_string())).collect());
@@ -1727,7 +1715,6 @@ impl Effect {
             Effect::Reverb {
                 room,
                 damping,
-                width,
                 mix,
             } => {
                 let (sz, damp) = (*room, *damping);
@@ -1768,7 +1755,6 @@ impl Effect {
                             false,
                             0.5,
                         );
-                        b |= crate::fx_ui::knob(ui, "Width", &mut *width, 0.0, 1.0, "", false, 1.0);
                         b
                     })
                 });
@@ -1876,7 +1862,7 @@ impl Effect {
                             .then(|| Biquad::new(FilterKind::Notch, rate, f, *q, 0.0))
                     })
                     .collect::<Vec<_>>();
-                crate::equi::response_view(ui, &bank, rate, 48.0, 0.0);
+                crate::equi::response_view(ui, &|f| db(bank.iter().map(|b| b.response(f, rate)).product()), rate, 48.0);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::choice(ui, "Mains frequency", freq, &[(50.0f32, "50 Hz"), (60.0, "60 Hz")]);
@@ -2437,16 +2423,13 @@ impl Effect {
                 ratio,
                 attack_ms,
                 release_ms,
-                drive,
                 makeup,
             } => {
                 compressor_graph(ui, *threshold, *ratio);
                 ch |= compressor_knobs(ui, threshold, ratio, attack_ms, release_ms, 3.0, 120.0);
-                ch |= crate::fx_ui::bank(ui, "Tube", |ui| {
+                ch |= crate::fx_ui::bank(ui, "Output Level", |ui| {
                     ui.horizontal(|ui| {
-                        let mut b =
-                            crate::fx_ui::knob(ui, "Drive", &mut *drive, 0.0, 1.0, "", false, 0.4);
-                        b |= crate::fx_ui::knob(
+                        crate::fx_ui::knob(
                             ui,
                             "Output Gain",
                             &mut *makeup,
@@ -2455,8 +2438,7 @@ impl Effect {
                             " dB",
                             false,
                             2.0,
-                        );
-                        b
+                        )
                     })
                 });
             }
@@ -2589,11 +2571,7 @@ impl Effect {
                 });
             }
             Effect::GraphicEq { gains, master_db } => {
-                {
-                    let bank = crate::fx2::graphic_bank(rate, gains, *master_db);
-                    let (f, g) = bank.parts();
-                    crate::equi::response_view(ui, f, rate, 24.0, g);
-                }
+                response_graph(ui, &Effect::GraphicEq { gains: gains.clone(), master_db: *master_db }, rate, 24.0);
                 ui.horizontal(|ui| {
                     for n in [10usize, 20, 30] {
                         if crate::cw::selectable(ui, gains.len() == n, format!("{n} Bands"))
@@ -2609,20 +2587,19 @@ impl Effect {
                         ch = true;
                     }
                 });
-                let freqs = crate::fx2::graphic_freqs(gains.len());
+                // each band named as craft's equalizer names it ("31.5 Hz", "1 kHz")
+                let id = format!("graphic_eq_{}", gains.len());
+                let names: Vec<String> = craft_audio_dsp::effect_info(&id)
+                    .map(|e| e.params.iter().filter(|p| p.unit == craft_audio_dsp::Unit::Decibels && p.id != "gain").map(|p| p.name.replace(" kHz", "k").replace(" Hz", "")).collect())
+                    .unwrap_or_default();
                 egui::ScrollArea::horizontal()
                     .id_salt(ui.next_auto_id())
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for (g, f) in gains.iter_mut().zip(freqs.iter()) {
+                            for (g, l) in gains.iter_mut().zip(names) {
                                 ui.vertical(|ui| {
                                     // a craft vertical slider (ISSUES.md #325); double-click: flat
                                     ch |= crate::cw::vslider(ui, g, -20.0..=20.0, 0.0, 0.0, ui.spacing().slider_width.max(120.0)).changed();
-                                    let l = if *f >= 1000.0 {
-                                        format!("{:.0}k", f / 1000.0)
-                                    } else {
-                                        format!("{f:.0}")
-                                    };
                                     crate::cw::text_as(ui, l, crate::cw::Look::new().caption());
                                     crate::cw::text_as(ui, format!("{:+.0}", g), crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Accent));
                                 });
@@ -2632,14 +2609,7 @@ impl Effect {
                 ch |= slider(ui, "Range Gain", master_db, -20.0..=20.0, " dB", false);
             }
             Effect::NotchFilter { freqs, depth_db, q } => {
-                {
-                    let f: Vec<Biquad> = freqs
-                        .iter()
-                        .filter(|f| **f > 10.0 && **f < rate * 0.45)
-                        .map(|f| Biquad::new(FilterKind::Peak, rate, *f, *q, depth_db.min(0.0)))
-                        .collect();
-                    crate::equi::response_view(ui, &f, rate, 48.0, 0.0);
-                }
+                response_graph(ui, &Effect::NotchFilter { freqs: freqs.clone(), depth_db: *depth_db, q: *q }, rate, 48.0);
                 let mut remove = None;
                 for (i, f) in freqs.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
@@ -2677,11 +2647,7 @@ impl Effect {
                 f2,
                 gain_db,
             } => {
-                {
-                    let bank = crate::fx2::scientific_bank(rate, *kind, *order, *f1, *f2, *gain_db);
-                    let (f, g) = bank.parts();
-                    crate::equi::response_view(ui, f, rate, 48.0, g);
-                }
+                response_graph(ui, &Effect::ScientificFilter { kind: *kind, order: *order, f1: *f1, f2: *f2, gain_db: *gain_db }, rate, 48.0);
                 ch |= crate::fx_ui::choice(ui, "Filter type", kind, &[(0u8, "Low Pass"), (1, "High Pass"), (2, "Band Pass"), (3, "Band Stop")]);
                 ch |= crate::fx_ui::count_slider(ui, "Order (Butterworth)", order, 2, 16, 2);
                 ch |= slider(
@@ -3173,7 +3139,6 @@ impl Effect {
             Effect::GuitarSuite {
                 comp,
                 drive,
-                tone_hz,
                 cab_hz,
                 mix,
             } => {
@@ -3214,16 +3179,6 @@ impl Effect {
                             "",
                             false,
                             0.6,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Tone",
-                            &mut *tone_hz,
-                            300.0,
-                            8000.0,
-                            " Hz",
-                            true,
-                            3500.0,
                         );
                         b |= crate::fx_ui::knob(
                             ui,
@@ -3457,51 +3412,27 @@ impl Effect {
                 mode,
                 amount,
                 reduce_db,
-                cutoff_hz,
             } => {
+                let mode = *mode;
                 ch |= crate::fx_ui::bank(ui, "Noise Reduction", |ui| {
                     ui.horizontal(|ui| {
-                        let mut b = crate::fx_ui::knob(
-                            ui,
-                            if *mode == 3 {
-                                "Amount"
-                            } else {
-                                "Noise Reduction"
-                            },
-                            &mut *amount,
-                            0.0,
-                            2.0,
-                            "",
-                            false,
-                            0.8,
-                        );
-                        b |= crate::fx_ui::knob(
-                            ui,
-                            "Reduce By (max)",
-                            &mut *reduce_db,
-                            1.0,
-                            60.0,
-                            " dB",
-                            false,
-                            18.0,
-                        );
-                        if *mode == 2 {
-                            b |= crate::fx_ui::knob(
-                                ui,
-                                "Above",
-                                &mut *cutoff_hz,
-                                500.0,
-                                16000.0,
-                                " Hz",
-                                true,
-                                4000.0,
-                            );
+                        // what each mode's craft effect has: the Noise Suppression a floor only,
+                        // the DeReverb an amount only
+                        let mut b = false;
+                        if mode != 0 {
+                            let label = if mode == 3 { "Amount" } else { "Noise Reduction" };
+                            b |= crate::fx_ui::knob(ui, label, &mut *amount, 0.0, 2.0, "", false, 0.8);
+                        }
+                        if mode != 3 {
+                            b |= crate::fx_ui::knob(ui, "Reduce By (max)", &mut *reduce_db, 1.0, 60.0, " dB", false, 18.0);
                         }
                         b
                     })
                 });
-                // the delay the processor reports, at this rate (it said 40 ms; REVIEW item 256)
-                crate::fx_ui::note(ui, format!("Learns the noise as it plays (no noise print needed). Adds about {} ms of delay while playing live.", denoise_delay_ms(rate)));
+                // the delay this kind's processor reports, at this rate (REVIEW item 256)
+                let delay = latency_ms(&Effect::SpectralRepair { mode, amount: *amount, reduce_db: *reduce_db }, rate);
+                let learns = if mode == 3 { "" } else { "Learns the noise as it plays (no noise print needed). " };
+                crate::fx_ui::note(ui, format!("{learns}Adds about {delay} ms of delay while playing live."));
             }
             Effect::ClickRemover { sensitivity } => {
                 ch |= crate::fx_ui::bank(ui, "Detection", |ui| {
@@ -3536,121 +3467,12 @@ impl Effect {
             // a new plug-in instance: open editors look again for the one that plays
             PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
         }
+        // the effects craft-libs has one of the same kind for play on it (1.5.0): the arms below
+        // are the ones that stay AudioCraft's
+        if let Some(c) = crate::fxcraft::CraftFx::new(self, rate) {
+            return Box::new(c);
+        }
         match self.clone() {
-            Effect::Amplify { gain_db } => Box::new(Gain { g: undb(fit(gain_db, -150.0, 150.0)) }),
-            Effect::ParametricEq { bands, master_db } => {
-                let filters = band_filters(&bands, rate);
-                Box::new(FilterChain {
-                    filters,
-                    state: vec![],
-                    gain: undb(master_db),
-                })
-            }
-            Effect::Filter {
-                kind,
-                freq,
-                q,
-                gain_db,
-            } => Box::new(FilterChain {
-                filters: vec![Biquad::new(kind, rate, freq, q, gain_db)],
-                state: vec![],
-                gain: 1.0,
-            }),
-            Effect::DeHum { freq, harmonics, q } => {
-                // one filter per harmonic, always: one past the top is a 0 dB (neutral) filter,
-                // so an automated frequency keeps the filter count and retunes (ISSUES #528)
-                // never more than the panel offers: a preset, the effect clipboard or a .sesx can
-                // hold any number, and one filter each asked for gigabytes at once (ISSUES #754)
-                let filters = (1..=harmonics.clamp(1, DEHUM_MAX_HARMONICS))
-                    .map(|h| h as f32 * freq)
-                    .map(|f| {
-                        if f < rate * 0.45 {
-                            Biquad::new(FilterKind::Notch, rate, f, q, 0.0)
-                        } else {
-                            Biquad::new(FilterKind::Peak, rate, f, q, 0.0)
-                        }
-                    })
-                    .collect();
-                Box::new(FilterChain {
-                    filters,
-                    state: vec![],
-                    gain: 1.0,
-                })
-            }
-            Effect::Compressor {
-                threshold,
-                ratio,
-                attack_ms,
-                release_ms,
-                makeup,
-            } => Box::new(Dynamics {
-                mode: DynMode::Compress { threshold, ratio },
-                att: coef(attack_ms, rate),
-                rel: coef(release_ms, rate),
-                env: 0.0,
-                gain: 1.0,
-                makeup: undb(makeup),
-            }),
-            Effect::NoiseGate {
-                threshold,
-                attack_ms,
-                release_ms,
-                floor_db,
-            } => Box::new(Dynamics {
-                mode: DynMode::Gate {
-                    threshold,
-                    floor: undb(floor_db),
-                },
-                att: coef(attack_ms, rate),
-                rel: coef(release_ms, rate),
-                env: 0.0,
-                gain: 1.0,
-                makeup: 1.0,
-            }),
-            Effect::HardLimiter {
-                ceiling_db,
-                input_boost,
-                release_ms,
-            } => Box::new(Limiter {
-                ceiling: undb(ceiling_db),
-                boost: undb(input_boost),
-                rel: coef(release_ms, rate),
-                gain: 1.0,
-            }),
-            Effect::Delay {
-                time_ms,
-                feedback,
-                mix,
-            } => Box::new(DelayFx {
-                len: ((time_ms / 1000.0) * rate).max(1.0) as usize,
-                room: line_room(rate, 5.0) + 2,
-                fb: feedback,
-                mix,
-                k: glide_coef(rate),
-                lines: vec![],
-            }),
-            Effect::Reverb {
-                room,
-                damping,
-                width,
-                mix,
-            } => Box::new(Freeverb::new(rate, room, damping, width, mix)),
-            Effect::Chorus {
-                rate: r,
-                depth_ms,
-                mix,
-            } => Box::new(ModDelay::new(rate, r, 15.0, depth_ms, 0.0, mix)),
-            Effect::Flanger {
-                rate: r,
-                depth_ms,
-                feedback,
-                mix,
-            } => Box::new(ModDelay::new(rate, r, 0.5, depth_ms, feedback, mix)),
-            Effect::Distortion { drive_db, mix } => Box::new(Distort {
-                drive: undb(drive_db),
-                mix,
-            }),
-            Effect::StereoExpander { width } => Box::new(Width { w: width }),
             Effect::Plugin {
                 id, params, state, ..
             } => Box::new(crate::plugins::PluginProc::new(
@@ -3660,45 +3482,6 @@ impl Effect {
                 rate,
             )),
             Effect::Imported { .. } => Box::new(Gain { g: 1.0 }),
-            Effect::Phaser {
-                stages,
-                rate: r,
-                depth,
-                feedback,
-                mix,
-            } => Box::new(crate::fx2::Phaser::new(
-                rate, stages, r, depth, feedback, mix,
-            )),
-            Effect::ChorusFlanger {
-                flanger,
-                rate: r,
-                depth_ms,
-                feedback,
-                mix,
-            } => {
-                if flanger {
-                    Box::new(ModDelay::new(
-                        rate,
-                        r,
-                        0.5,
-                        depth_ms.min(10.0),
-                        feedback,
-                        mix,
-                    ))
-                } else {
-                    Box::new(ModDelay::new(rate, r, 15.0, depth_ms, feedback * 0.5, mix))
-                }
-            }
-            Effect::AnalogDelay {
-                time_ms,
-                feedback,
-                drive,
-                spread_ms,
-                tone_hz,
-                mix,
-            } => Box::new(crate::fx2::AnalogDelay::new(
-                rate, time_ms, feedback, drive, spread_ms, mix, tone_hz,
-            )),
             Effect::Echo {
                 left_ms,
                 right_ms,
@@ -3714,46 +3497,6 @@ impl Effect {
                 mix,
                 tone_hz,
             )),
-            Effect::DeEsser {
-                freq,
-                threshold,
-                reduction,
-            } => Box::new(crate::fx2::DeEsser::new(rate, freq, threshold, reduction)),
-            Effect::Multiband {
-                x1,
-                x2,
-                thr_low,
-                thr_mid,
-                thr_high,
-                ratio,
-                makeup,
-            } => Box::new(crate::fx2::Multiband::new(
-                rate,
-                x1,
-                x2,
-                [thr_low, thr_mid, thr_high],
-                [ratio; 3],
-                makeup,
-            )),
-            Effect::DynamicsProcessing {
-                gate_db,
-                comp_db,
-                ratio,
-                ceiling_db,
-                makeup,
-            } => Box::new(crate::fx2::DynamicsProc::new(
-                rate, gate_db, comp_db, ratio, ceiling_db, makeup,
-            )),
-            Effect::TubeCompressor {
-                threshold,
-                ratio,
-                attack_ms,
-                release_ms,
-                drive,
-                makeup,
-            } => Box::new(crate::fx2::TubeComp::new(
-                rate, threshold, ratio, attack_ms, release_ms, drive, makeup,
-            )),
             Effect::SpeechLeveler {
                 target_db,
                 max_gain_db,
@@ -3766,149 +3509,6 @@ impl Effect {
                 gate_db,
                 speed,
             )),
-            Effect::ChannelMixer { ll, lr, rl, rr } => {
-                Box::new(crate::fx2::ChannelMixer::new(ll, lr, rl, rr))
-            }
-            Effect::GraphicEq { gains, master_db } => {
-                Box::new(crate::fx2::graphic_bank(rate, &gains, master_db))
-            }
-            Effect::NotchFilter { freqs, depth_db, q } => {
-                // one filter per notch, always: a notch out of range is a 0 dB (neutral) filter,
-                // not left out, so a frequency automated across the edge keeps the filter count
-                // and the effect retunes instead of restarting (ISSUES #528)
-                let f = freqs
-                    .iter()
-                    .map(|f| {
-                        let gain = if *f > 10.0 && *f < rate * 0.45 { depth_db.min(0.0) } else { 0.0 };
-                        Biquad::new(FilterKind::Peak, rate, *f, q, gain)
-                    })
-                    .collect();
-                Box::new(crate::fx2::Bank::new(f, 0.0))
-            }
-            Effect::ScientificFilter {
-                kind,
-                order,
-                f1,
-                f2,
-                gain_db,
-            } => Box::new(crate::fx2::scientific_bank(
-                rate, kind, order, f1, f2, gain_db,
-            )),
-            Effect::FftFilter { points } => Box::new(crate::fx2::Fir::design(rate, &points, 1023)),
-            Effect::StudioReverb {
-                decay,
-                predelay_ms,
-                damping,
-                width,
-                early,
-                dry,
-                wet,
-                ..
-            } => Box::new(crate::fx2::StudioReverb::new(
-                rate,
-                decay,
-                predelay_ms,
-                damping,
-                width,
-                early,
-                dry,
-                wet,
-            )),
-            Effect::ConvolutionReverb { kind, mix } => Box::new(crate::fx2::Convolver::preset(rate, kind, mix)),
-            Effect::GuitarSuite {
-                comp,
-                drive,
-                tone_hz,
-                cab_hz,
-                mix,
-            } => {
-                let mut chain: Vec<Box<dyn Processor>> = vec![];
-                // the compressor is always in the chain (at 0 its threshold is out of reach, so
-                // it passes the sound as it is): left out at 0, automating Compression down to 0
-                // changed the chain and restarted the effect (ISSUES #528)
-                chain.push(Box::new(crate::fx2::TubeComp::new(
-                    rate,
-                    if comp > 0.0 { -10.0 - comp * 25.0 } else { f32::INFINITY },
-                    1.5 + comp.max(0.0) * 6.0,
-                    5.0,
-                    100.0,
-                    0.0,
-                    comp.max(0.0) * 8.0,
-                )));
-                chain.push(Box::new(crate::fx2::Drive {
-                    k: 1.0 + drive * 30.0,
-                }));
-                chain.push(Box::new(crate::fx2::Bank::new(
-                    vec![
-                        Biquad::new(
-                            FilterKind::Peak,
-                            rate,
-                            crate::audio::fit(tone_hz, 200.0, rate * 0.4),
-                            0.8,
-                            4.0,
-                        ),
-                        Biquad::new(FilterKind::HighPass, rate, 90.0, 0.707, 0.0),
-                        Biquad::new(
-                            FilterKind::LowPass,
-                            rate,
-                            crate::audio::fit(cab_hz, 1000.0, rate * 0.45),
-                            0.9,
-                            0.0,
-                        ),
-                    ],
-                    -drive * 9.0,
-                )));
-                // Mix blends the dry guitar with the suite (it was thrown away: ISSUES.md #414)
-                Box::new(crate::fx2::DryWet::new(Box::new(crate::fx2::Series(chain)), mix))
-            }
-            Effect::Mastering {
-                low_db,
-                mid_db,
-                high_db,
-                exciter,
-                width,
-                maximize_db,
-            } => Box::new(crate::fx2::Series(vec![
-                Box::new(crate::fx2::Bank::new(
-                    vec![
-                        Biquad::new(FilterKind::LowShelf, rate, 120.0, 0.707, low_db),
-                        Biquad::new(FilterKind::Peak, rate, 1500.0, 0.8, mid_db),
-                        Biquad::new(
-                            FilterKind::HighShelf,
-                            rate,
-                            8000.0_f32.min(rate * 0.4),
-                            0.707,
-                            high_db,
-                        ),
-                    ],
-                    0.0,
-                )),
-                Box::new(crate::fx2::Exciter::new(rate, exciter)),
-                Box::new(crate::fx2::Widen { w: width }),
-                Box::new(crate::fx2::Maximizer {
-                    gain: undb(maximize_db),
-                    ceiling: undb(-0.3),
-                }),
-            ])),
-            Effect::VocalEnhancer { mode } => {
-                // 0 male, 1 female, 2 music: clarity EQ plus de-essing
-                let (lo, pres, air) = match mode {
-                    1 => (220.0, 3500.0, 3.0),
-                    2 => (150.0, 2500.0, 1.5),
-                    _ => (160.0, 2800.0, 2.0),
-                };
-                Box::new(crate::fx2::Series(vec![
-                    Box::new(crate::fx2::Bank::new(
-                        vec![
-                            Biquad::new(FilterKind::HighPass, rate, 70.0, 0.707, 0.0),
-                            Biquad::new(FilterKind::Peak, rate, lo, 1.0, -2.0),
-                            Biquad::new(FilterKind::Peak, rate, pres, 1.0, air),
-                        ],
-                        0.0,
-                    )),
-                    Box::new(crate::fx2::DeEsser::new(rate, 6500.0, -28.0, 8.0)),
-                ]))
-            }
             Effect::CenterChannel {
                 extract,
                 level_db,
@@ -3934,51 +3534,7 @@ impl Effect {
                     Box::new(crate::fx2::PhaseShift::new(rate, left_deg, right_deg, freq))
                 }
             }
-            Effect::SpectralRepair {
-                mode,
-                amount,
-                reduce_db,
-                cutoff_hz,
-            } => {
-                let m = match mode {
-                    2 => crate::fx2::SpecMode::Hiss,
-                    3 => crate::fx2::SpecMode::DeReverb,
-                    _ => crate::fx2::SpecMode::Adaptive,
-                };
-                Box::new(crate::fx2::Spectral::new(
-                    rate, m, amount, reduce_db, cutoff_hz,
-                ))
-            }
-            Effect::ClickRemover { sensitivity } => {
-                Box::new(crate::fx2::ClickRemover::new(sensitivity))
-            }
-            Effect::Dynamics {
-                gate_db,
-                comp_db,
-                ratio,
-                limit_db,
-                makeup,
-            } => Box::new(crate::fx2::DynamicsProc::new(
-                rate, gate_db, comp_db, ratio, limit_db, makeup,
-            )),
             Effect::LoudnessMeter { .. } => Box::new(crate::fx3::LoudnessMeter::new(rate)),
-            Effect::SurroundReverb {
-                decay,
-                predelay_ms,
-                damping,
-                center,
-                dry,
-                wet,
-            } => Box::new(crate::fx2::StudioReverb::new(
-                rate,
-                decay,
-                predelay_ms,
-                damping,
-                1.0 - center * 0.5,
-                0.5,
-                dry,
-                wet,
-            )),
             Effect::PhaseCorrection { max_ms } => {
                 Box::new(crate::fx3::PhaseCorrection::new(rate, max_ms))
             }
@@ -4000,6 +3556,8 @@ impl Effect {
                 fft,
                 a4,
             )),
+            // every other effect plays on craft (`CraftFx::new` above)
+            _ => Box::new(Gain { g: 1.0 }),
         }
     }
 }
@@ -4027,12 +3585,16 @@ pub fn fit_phase_points(points: &mut [(f32, f32)], range360: bool) -> bool {
     moved
 }
 
-fn fft_4096() -> u32 {
-    4096
+/// The response graph of a filter effect: the curve craft's effect plays with (`range_db` up and
+/// down).
+fn response_graph(ui: &mut egui::Ui, e: &Effect, rate: f32, range_db: f32) {
+    if let Some(r) = crate::fxcraft::response(e, rate) {
+        crate::equi::response_view(ui, &r, rate, range_db);
+    }
 }
 
-fn coef(ms: f32, rate: f32) -> f32 {
-    (-1.0 / ((ms.max(0.01) / 1000.0) * rate)).exp()
+fn fft_4096() -> u32 {
+    4096
 }
 
 /// An effect parameter row: the label right-aligned, then craft's slider field (its track with
@@ -4618,12 +4180,6 @@ pub fn drop_later(p: Box<dyn Processor>) {
 /// For tests: the dropper's queue counts as full (`drop_mix_later` gives every mix back).
 #[cfg(test)]
 pub static DROPS_FULL: AtomicBool = AtomicBool::new(false);
-
-/// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
-/// window draws).
-pub(crate) fn band_filters(bands: &[EqBand], rate: f32) -> Vec<Biquad> {
-    bands.iter().filter(|b| b.on).map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db)).collect()
-}
 
 /// A rebuild answer let go off the audio thread: its processor, then its settings (see
 /// `drop_later`, `drop_effect_later`).
@@ -5405,13 +4961,9 @@ impl Chain {
 /// Lets a processor be recognised by its concrete type (for [`Processor::retune`]).
 pub trait AsAny {
     fn as_any(&self) -> &dyn std::any::Any;
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 impl<T: std::any::Any> AsAny for T {
     fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
 }
@@ -5479,149 +5031,6 @@ impl Processor for Gain {
         for c in buf.iter_mut() {
             for s in c.iter_mut() {
                 *s *= self.g;
-            }
-        }
-    }
-}
-
-struct FilterChain {
-    filters: Vec<Biquad>,
-    state: Vec<Vec<BqState>>,
-    gain: f32,
-}
-impl Processor for FilterChain {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<FilterChain>() else {
-            return false;
-        };
-        if f.filters.len() != self.filters.len() {
-            return false;
-        }
-        self.filters.clone_from(&f.filters);
-        self.gain = f.gain;
-        true
-    }
-    fn prepare(&mut self, channels: usize) {
-        if self.state.len() < channels {
-            self.state.resize(channels, vec![BqState::default(); self.filters.len()]);
-        }
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        if self.state.len() < buf.len() {
-            self.state
-                .resize(buf.len(), vec![BqState::default(); self.filters.len()]);
-        }
-        for (ci, c) in buf.iter_mut().enumerate() {
-            let st = &mut self.state[ci];
-            for s in c.iter_mut() {
-                let mut x = *s;
-                for (f, z) in self.filters.iter().zip(st.iter_mut()) {
-                    x = z.run(f, x);
-                }
-                *s = x * self.gain;
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum DynMode {
-    Compress { threshold: f32, ratio: f32 },
-    Gate { threshold: f32, floor: f32 },
-}
-
-struct Dynamics {
-    mode: DynMode,
-    att: f32,
-    rel: f32,
-    env: f32,
-    gain: f32,
-    makeup: f32,
-}
-impl Processor for Dynamics {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<Dynamics>() else {
-            return false;
-        };
-        self.mode = f.mode;
-        self.att = f.att;
-        self.rel = f.rel;
-        self.makeup = f.makeup;
-        true
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        for i in 0..n {
-            let lvl = buf.iter().map(|c| c[i].abs()).fold(0.0f32, f32::max);
-            // peak envelope follower
-            let k = if lvl > self.env { self.att } else { self.rel };
-            self.env = lvl + k * (self.env - lvl);
-            let env_db = db(self.env);
-            let target = match self.mode {
-                DynMode::Compress { threshold, ratio } => {
-                    if env_db > threshold {
-                        undb((threshold + (env_db - threshold) / ratio) - env_db)
-                    } else {
-                        1.0
-                    }
-                }
-                DynMode::Gate { threshold, floor } => {
-                    if env_db > threshold {
-                        1.0
-                    } else {
-                        floor
-                    }
-                }
-            };
-            let k2 = if target < self.gain {
-                self.att
-            } else {
-                self.rel
-            };
-            self.gain = target + k2 * (self.gain - target);
-            let g = self.gain * self.makeup;
-            for c in buf.iter_mut() {
-                c[i] *= g;
-            }
-        }
-    }
-}
-
-struct Limiter {
-    ceiling: f32,
-    boost: f32,
-    rel: f32,
-    gain: f32,
-}
-impl Processor for Limiter {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<Limiter>() else {
-            return false;
-        };
-        self.ceiling = f.ceiling;
-        self.boost = f.boost;
-        self.rel = f.rel;
-        true
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        for i in 0..n {
-            let lvl = buf
-                .iter()
-                .map(|c| (c[i] * self.boost).abs())
-                .fold(0.0f32, f32::max);
-            let need = if lvl * self.gain > self.ceiling {
-                self.ceiling / lvl.max(1e-9)
-            } else {
-                1.0
-            };
-            if need < self.gain {
-                self.gain = need;
-            } else {
-                self.gain = need + self.rel * (self.gain - need);
-            }
-            for c in buf.iter_mut() {
-                c[i] = (c[i] * self.boost * self.gain).clamp(-self.ceiling, self.ceiling);
             }
         }
     }
@@ -5712,311 +5121,6 @@ impl GlideLine {
     pub fn write(&mut self, v: f32) {
         self.buf[self.w] = v;
         self.w = (self.w + 1) % self.buf.len();
-    }
-}
-
-struct DelayFx {
-    len: usize,
-    /// How long the lines are (see `line_room`): the longest time, so a new time glides within
-    /// them (ISSUES #801).
-    room: usize,
-    fb: f32,
-    mix: f32,
-    /// `glide_coef` at its rate.
-    k: f32,
-    lines: Vec<GlideLine>,
-}
-impl Processor for DelayFx {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<DelayFx>() else {
-            return false;
-        };
-        self.fb = f.fb;
-        self.mix = f.mix;
-        // a new delay time glides there: what the line holds keeps playing, no jump (#801)
-        self.len = f.len.max(1);
-        for l in self.lines.iter_mut() {
-            l.set(self.len);
-        }
-        true
-    }
-    fn prepare(&mut self, channels: usize) {
-        while self.lines.len() < channels {
-            self.lines.push(GlideLine::new(self.room, self.len));
-        }
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        while self.lines.len() < buf.len() {
-            self.lines.push(GlideLine::new(self.room, self.len));
-        }
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        for i in 0..n {
-            for (c, line) in buf.iter_mut().zip(self.lines.iter_mut()) {
-                let d = line.read(self.k);
-                let x = c[i];
-                line.write(flush_denormal(x + d * self.fb));
-                c[i] = x + d * self.mix;
-            }
-        }
-    }
-}
-
-struct Comb {
-    buf: Vec<f32>,
-    idx: usize,
-    store: f32,
-}
-impl Comb {
-    fn run(&mut self, x: f32, fb: f32, damp: f32) -> f32 {
-        let y = self.buf[self.idx];
-        self.store = flush_denormal(y * (1.0 - damp) + self.store * damp);
-        self.buf[self.idx] = flush_denormal(x + self.store * fb);
-        self.idx = (self.idx + 1) % self.buf.len();
-        y
-    }
-}
-struct Allpass {
-    buf: Vec<f32>,
-    idx: usize,
-}
-impl Allpass {
-    fn run(&mut self, x: f32) -> f32 {
-        let b = self.buf[self.idx];
-        let y = -x + b;
-        self.buf[self.idx] = flush_denormal(x + b * 0.5);
-        self.idx = (self.idx + 1) % self.buf.len();
-        y
-    }
-}
-
-pub(crate) struct Freeverb {
-    combs: [Vec<Comb>; 2],
-    alls: [Vec<Allpass>; 2],
-    fb: f32,
-    damp: f32,
-    width: f32,
-    mix: f32,
-}
-impl Freeverb {
-    pub(crate) fn new(rate: f32, room: f32, damping: f32, width: f32, mix: f32) -> Self {
-        let sc = rate / 44100.0;
-        let ct = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-        let at = [556, 441, 341, 225];
-        let mk = |spread: usize| {
-            (
-                ct.iter()
-                    .map(|&t| Comb {
-                        buf: vec![0.0; (((t + spread) as f32) * sc).max(1.0) as usize],
-                        idx: 0,
-                        store: 0.0,
-                    })
-                    .collect::<Vec<_>>(),
-                at.iter()
-                    .map(|&t| Allpass {
-                        buf: vec![0.0; (((t + spread) as f32) * sc).max(1.0) as usize],
-                        idx: 0,
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let (c0, a0) = mk(0);
-        let (c1, a1) = mk(23);
-        Freeverb {
-            combs: [c0, c1],
-            alls: [a0, a1],
-            fb: 0.7 + room * 0.28,
-            damp: damping * 0.4,
-            width,
-            mix,
-        }
-    }
-}
-impl Processor for Freeverb {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<Freeverb>() else {
-            return false;
-        };
-        self.fb = f.fb;
-        self.damp = f.damp;
-        self.width = f.width;
-        self.mix = f.mix;
-        true
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        let nch = buf.len();
-        let wet1 = self.mix * (self.width / 2.0 + 0.5);
-        let wet2 = self.mix * ((1.0 - self.width) / 2.0);
-        for i in 0..n {
-            let input = buf.iter().map(|c| c[i]).sum::<f32>() * 0.015 / nch as f32 * 2.0;
-            let mut outs = [0.0f32; 2];
-            for (s, out) in outs.iter_mut().enumerate() {
-                let mut acc = 0.0;
-                for c in self.combs[s].iter_mut() {
-                    acc += c.run(input, self.fb, self.damp);
-                }
-                for a in self.alls[s].iter_mut() {
-                    acc = a.run(acc);
-                }
-                *out = acc;
-            }
-            if nch == 1 {
-                buf[0][i] =
-                    buf[0][i] * (1.0 - self.mix * 0.5) + (outs[0] + outs[1]) * 0.5 * self.mix;
-            } else {
-                for (ci, c) in buf.iter_mut().enumerate() {
-                    let (a, b) = if ci % 2 == 0 {
-                        (outs[0], outs[1])
-                    } else {
-                        (outs[1], outs[0])
-                    };
-                    c[i] = c[i] * (1.0 - self.mix * 0.5) + a * wet1 + b * wet2;
-                }
-            }
-        }
-    }
-}
-
-struct ModDelay {
-    rate: f32,
-    lfo_hz: f32,
-    base: f32,
-    depth: f32,
-    /// The delay and the sweep's depth playing now: they glide to `base` and `depth` (moved,
-    /// they jumped and clicked; ISSUES #801).
-    base_now: f32,
-    depth_now: f32,
-    k: f32,
-    fb: f32,
-    mix: f32,
-    phase: f32,
-    /// A quarter second each, the longest sweep: the line keeps its length, so a new depth only
-    /// moves where it is read.
-    lines: Vec<Vec<f32>>,
-    pos: usize,
-}
-impl ModDelay {
-    /// The line's length: a quarter second (and the delay asked for, if longer).
-    fn room(&self) -> usize {
-        line_room(self.rate, 0.25).max((self.base + self.depth + 4.0) as usize + 1)
-    }
-
-    fn new(rate: f32, lfo_hz: f32, base_ms: f32, depth_ms: f32, fb: f32, mix: f32) -> Self {
-        let (base, depth) = (base_ms / 1000.0 * rate, depth_ms / 1000.0 * rate);
-        ModDelay {
-            rate,
-            lfo_hz,
-            base,
-            depth,
-            base_now: base,
-            depth_now: depth,
-            k: glide_coef(rate),
-            fb,
-            mix,
-            phase: 0.0,
-            lines: vec![],
-            pos: 0,
-        }
-    }
-}
-impl Processor for ModDelay {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<ModDelay>() else {
-            return false;
-        };
-        if (f.rate - self.rate).abs() > 0.5 {
-            return false;
-        }
-        self.lfo_hz = f.lfo_hz;
-        // the delay and the depth glide to their new values (ISSUES #801)
-        self.base = f.base;
-        self.depth = f.depth;
-        self.fb = f.fb;
-        self.mix = f.mix;
-        true
-    }
-    fn prepare(&mut self, channels: usize) {
-        let room = self.room();
-        while self.lines.len() < channels {
-            self.lines.push(vec![0.0; room]);
-        }
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        // a quarter second: chorus and flanger sweeps move within it (ISSUES.md #416, #801)
-        let room = self.room();
-        while self.lines.len() < buf.len() {
-            self.lines.push(vec![0.0; room]);
-        }
-        let n = buf.first().map(|c| c.len()).unwrap_or(0);
-        let inc = 2.0 * PI * self.lfo_hz / self.rate;
-        // the lines' own length (made at the room of their day): the position wraps at it
-        let len = self.lines.iter().map(|l| l.len()).min().unwrap_or(room).max(1);
-        self.pos %= len;
-        let most = (len as f32 - 2.0).max(1.0);
-        for i in 0..n {
-            glide(&mut self.base_now, self.base, self.k, 1.0);
-            glide(&mut self.depth_now, self.depth, self.k, 1.0);
-            for (ci, (c, line)) in buf.iter_mut().zip(self.lines.iter_mut()).enumerate() {
-                let ph = self.phase + ci as f32 * PI * 0.5;
-                let d = (self.base_now + self.depth_now * (0.5 + 0.5 * ph.sin())).min(most);
-                let delayed = read_behind(line, self.pos, d);
-                let x = c[i];
-                // flushed, so a fading feedback tail never runs on in denormals (ISSUES #418)
-                line[self.pos] = flush_denormal(x + delayed * self.fb);
-                c[i] = x * (1.0 - self.mix * 0.5) + delayed * self.mix;
-            }
-            self.pos = (self.pos + 1) % len;
-            self.phase = (self.phase + inc) % (2.0 * PI);
-        }
-    }
-}
-
-struct Distort {
-    drive: f32,
-    mix: f32,
-}
-impl Processor for Distort {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<Distort>() else {
-            return false;
-        };
-        self.drive = f.drive;
-        self.mix = f.mix;
-        true
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        let norm = 1.0 / self.drive.tanh().max(1e-6);
-        for c in buf.iter_mut() {
-            for s in c.iter_mut() {
-                let w = (*s * self.drive).tanh() * norm;
-                *s = *s * (1.0 - self.mix) + w * self.mix;
-            }
-        }
-    }
-}
-
-struct Width {
-    w: f32,
-}
-impl Processor for Width {
-    fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        let Some(f) = fresh.as_any().downcast_ref::<Width>() else {
-            return false;
-        };
-        self.w = f.w;
-        true
-    }
-    fn process(&mut self, buf: &mut [Vec<f32>]) {
-        if buf.len() < 2 {
-            return;
-        }
-        let (l, r) = buf.split_at_mut(1);
-        for (a, b) in l[0].iter_mut().zip(r[0].iter_mut()) {
-            let m = (*a + *b) * 0.5;
-            let s = (*a - *b) * 0.5 * self.w;
-            *a = m + s;
-            *b = m - s;
-        }
     }
 }
 
@@ -6793,9 +5897,8 @@ pub fn pv_stretch(src: &AudioData, alpha: f64) -> AudioData {
     AudioData { rate, ch }
 }
 
-/// The delay the DeNoise family adds live, in ms at `rate` (its processor's latency).
-pub fn denoise_delay_ms(rate: f32) -> u32 {
-    let e = Effect::SpectralRepair { mode: 1, amount: 0.5, reduce_db: 12.0, cutoff_hz: 6000.0 };
+/// The delay effect `e` adds live, in ms at `rate` (its processor's latency).
+pub fn latency_ms(e: &Effect, rate: f32) -> u32 {
     let lat = e.make(rate.max(1.0)).latency();
     (lat as f32 / rate.max(1.0) * 1000.0).round() as u32
 }
@@ -7045,24 +6148,29 @@ pub fn curve_editor(
     changed
 }
 
-/// The most harmonics a DeHummer notches (its panel's range, and what `make` builds).
+/// The most harmonics a DeHummer notches: its panel's range, and craft's DeHum's (which caps any
+/// stored value there).
 pub const DEHUM_MAX_HARMONICS: u32 = 10;
 
 #[cfg(test)]
 mod dehum_tests {
     use super::*;
 
-    /// ISSUES #754: a DeHummer with any Harmonics value (here the largest a file can hold) builds
-    /// at most `DEHUM_MAX_HARMONICS` filters, so it never asks for gigabytes and aborts.
+    /// The Harmonics a DeHummer plays with.
+    fn harmonics_played(harmonics: u32) -> Option<f32> {
+        let p = Effect::DeHum { freq: 60.0, harmonics, q: 30.0 }.make(48000.0);
+        p.as_ref().as_any().downcast_ref::<crate::fxcraft::CraftFx>().and_then(|c| c.param("harmonics"))
+    }
+
+    /// ISSUES #754: a DeHummer with any Harmonics value (here the largest a file can hold) plays
+    /// at most `DEHUM_MAX_HARMONICS` notches, so it never asks for gigabytes and aborts.
     #[test]
     fn issue754_a_huge_harmonics_value_is_capped() {
         for harmonics in [u32::MAX, 4_000_000_000, 11, 0] {
-            let p = Effect::DeHum { freq: 60.0, harmonics, q: 30.0 }.make(48000.0);
-            let n = p.as_ref().as_any().downcast_ref::<FilterChain>().map(|c| c.filters.len()).expect("a filter chain");
-            assert!((1..=DEHUM_MAX_HARMONICS as usize).contains(&n), "{harmonics} harmonics gave {n} filters");
+            let n = harmonics_played(harmonics).expect("craft's DeHum");
+            assert!((1.0..=DEHUM_MAX_HARMONICS as f32).contains(&n), "{harmonics} harmonics played as {n}");
         }
-        let p = Effect::DeHum { freq: 60.0, harmonics: 5, q: 30.0 }.make(48000.0);
-        assert_eq!(p.as_ref().as_any().downcast_ref::<FilterChain>().map(|c| c.filters.len()), Some(5), "an ordinary count is kept");
+        assert_eq!(harmonics_played(5), Some(5.0), "an ordinary count is kept");
     }
 }
 
@@ -7070,10 +6178,11 @@ mod dehum_tests {
 mod denormal_tests {
     use super::*;
 
-    /// REVIEW item 50: a reverb's tail decays to zero, never into subnormal values.
+    /// REVIEW item 50: a reverb's tail decays to zero, never into subnormal values (they slow
+    /// the processor down by orders of magnitude).
     #[test]
     fn a_reverb_tail_never_goes_subnormal() {
-        let mut r = Freeverb::new(48000.0, 0.9, 0.5, 1.0, 1.0);
+        let mut r = Effect::Reverb { room: 0.9, damping: 0.5, mix: 1.0 }.make(48000.0);
         let mut first = vec![vec![0.0f32; 1024]; 2];
         first[0][0] = 1.0;
         first[1][0] = 1.0;
@@ -7081,17 +6190,7 @@ mod denormal_tests {
         for _ in 0..(30 * 48000 / 1024) {
             let mut quiet = vec![vec![0.0f32; 1024]; 2];
             r.process(&mut quiet);
-        }
-        let sub = |v: &f32| v.is_subnormal();
-        for side in r.combs.iter().chain(std::iter::empty()) {
-            for c in side {
-                assert!(!c.buf.iter().any(sub) && !c.store.is_subnormal());
-            }
-        }
-        for side in r.alls.iter() {
-            for a in side {
-                assert!(!a.buf.iter().any(sub));
-            }
+            assert!(!quiet.iter().flatten().any(|v| v.is_subnormal()), "a subnormal sample in the tail");
         }
     }
 

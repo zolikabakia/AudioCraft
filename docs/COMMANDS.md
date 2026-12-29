@@ -60,6 +60,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `view.mixer` | Mixer |  | Show the Mixer. |
 | `view.spectral` | Spectral Frequency Display | Shift+D | Show or hide the spectral display. |
 | `view.pitch_display` | Spectral Pitch Display |  | Show or hide the pitch of the sound over time (Waveform Editor). |
+| `view.show_rms` | Show RMS in Waveform |  | Show the RMS level of the sound as a lighter band inside the waveform (Waveform and Multitrack editors). |
 | `window.workspace_reset` | Reset Workspace to Saved Layout |  | Put the panels of the current workspace back where they were saved. |
 | `window.workspace_save` | Save Changes to this Workspace |  | Keep the current panel arrangement as this workspace. |
 | `view.zoom_in` | Zoom In | = | Zoom in on time. |

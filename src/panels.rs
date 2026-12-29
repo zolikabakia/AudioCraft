@@ -1300,7 +1300,6 @@ impl App {
             post.push(EffectSlot::new(Effect::Reverb {
                 room: 0.4 + 0.5 * a,
                 damping: 0.5,
-                width: 1.0,
                 mix: 0.08 + 0.4 * a,
             }));
         }
@@ -1406,7 +1405,6 @@ impl App {
                 let c = one(Effect::Reverb {
                     room: 0.45,
                     damping: 0.5,
-                    width: 1.0,
                     mix: 0.18,
                 });
                 self.process("Light Reverb", move |d, a, b| dsp::apply_chain(d, a, b, &c))

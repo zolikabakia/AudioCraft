@@ -2,8 +2,7 @@
 //! response graph (log Hz axis along the bottom, dB scale on the right, a master gain slider on
 //! the left) with labelled band handles, and a band table underneath.
 
-use crate::audio::db;
-use crate::dsp::{Biquad, EqBand, FilterKind};
+use crate::dsp::{EqBand, FilterKind};
 use crate::fx_ui::curve_col;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
@@ -215,26 +214,18 @@ fn draw_axes(p: &egui::Painter, ax: &Axes, outer: Rect) {
     );
 }
 
-fn response_points(ax: &Axes, filters: &[Biquad], rate: f32, gain_db: f32) -> Vec<Pos2> {
+fn response_points(ax: &Axes, response: &dyn Fn(f32) -> f32, rate: f32) -> Vec<Pos2> {
     let steps = (ax.r.width() as usize).max(2);
     (0..steps)
         .map(|i| {
             let x = ax.r.left() + i as f32;
-            let f = ax.f(x).min(rate * 0.499);
-            let mag: f32 = filters.iter().map(|b| b.response(f, rate)).product();
-            pos2(x, ax.y(db(mag) + gain_db))
+            pos2(x, ax.y(response(ax.f(x).min(rate * 0.499))))
         })
         .collect()
 }
 
-/// A read-only frequency response graph (Scientific, Notch and Graphic filters).
-pub fn response_view(
-    ui: &mut egui::Ui,
-    filters: &[Biquad],
-    rate: f32,
-    range_db: f32,
-    gain_db: f32,
-) {
+/// A read-only frequency response graph (`response`: dB at a frequency) for the filters.
+pub fn response_view(ui: &mut egui::Ui, response: &dyn Fn(f32) -> f32, rate: f32, range_db: f32) {
     let w = ui.available_width().clamp(260.0, 720.0);
     let (outer, _) = ui.allocate_exact_size(vec2(w, 170.0), Sense::hover());
     let ax = Axes {
@@ -246,7 +237,7 @@ pub fn response_view(
     let p = ui.painter_at(outer);
     draw_axes(&p, &ax, outer);
     p.add(egui::Shape::line(
-        response_points(&ax, filters, rate, gain_db),
+        response_points(&ax, response, rate),
         Stroke::new(2.0, curve_col()),
     ));
 }
@@ -507,12 +498,11 @@ pub fn parametric(
             value_col(),
         );
     }
-    // response curve
-    let filters = crate::dsp::band_filters(bands, rate);
-    p.add(egui::Shape::line(
-        response_points(&ax, &filters, rate, *master_db),
-        Stroke::new(2.0, curve_col()),
-    ));
+    // response curve: the one the equalizer plays with
+    let eq = crate::dsp::Effect::ParametricEq { bands: bands.to_vec(), master_db: *master_db };
+    if let Some(r) = crate::fxcraft::response(&eq, rate) {
+        p.add(egui::Shape::line(response_points(&ax, &r, rate), Stroke::new(2.0, curve_col())));
+    }
     // band handles: squares on the curve's own band line, labelled above
     let handle_pos = |b: &EqBand| {
         pos2(

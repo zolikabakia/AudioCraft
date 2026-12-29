@@ -1,7 +1,7 @@
 [package]
 name = "craft-audio-dsp"
 description = "Real-time and offline audio DSP for the Craft apps: BS.1770 / EBU R128 loudness metering, audio effects with a common effect trait, panning, test signals and resampling"
-# craft-libs workspace values at commit 1f5cb949424dbf482ab38015f4a4bcabe888db9f, written out
+# craft-libs workspace values at commit 5e1c66240d9cc3be49eada8ebda1db44fda304be, written out
 # because this copy lives outside the craft-libs workspace (see VENDORED.md)
 version = "0.1.0"
 edition = "2024"

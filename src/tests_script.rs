@@ -525,3 +525,59 @@ fn library_calls_never_hold_the_window_long() {
         assert!(r.ok, "{what} still works: {r:?}");
     }
 }
+
+/// 1.5.0: every effect an assistant or a script can add (the swapped ones run on craft's effects)
+/// works from what came after the swap: a script adds it and sets each of its settings to its
+/// top and to its bottom, the assistant's automation tool moves one of its settings, the session
+/// renders finite sound, and one undo takes the script's changes back.
+#[test]
+fn every_effect_works_from_scripts_automation_and_undo() {
+    let rate = 48000u32;
+    let mut d = crate::audio::AudioData::new(rate, 2, rate as usize / 2);
+    for ch in d.ch.iter_mut() {
+        for (i, v) in ch.iter_mut().enumerate() {
+            *v = 0.3 * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / rate as f32).sin();
+        }
+    }
+    let data = std::sync::Arc::new(d);
+    let names = crate::mcp::effect_list();
+    assert!(names.len() > 40, "{}", names.len());
+    for name in &names {
+        for end in ["max", "min"] {
+            let mut h = Harness::new(false, true);
+            let mut s = Session::new("FX", rate, 1);
+            let id = s.id();
+            s.tracks[0].clips.push(Clip::test(id, 1, 0.0, 0.5));
+            h.app.session = Some(s);
+            h.app.session_push("FX");
+            let before = h.app.session.as_ref().unwrap().hist_state();
+            let code = format!(
+                "local e = session.track(1):add_effect({name:?})\nfor _, p in e:params() do e:set(p.name, p.{end}) end\nprint(e.name, #e:params())"
+            );
+            let r = h.app.run_script_now(&code, RunOpts { name: "FX".into(), trial: false, seed: 0 }, "FX");
+            assert!(r.ok && r.applied, "{name} ({end}): {r:?}");
+            // the assistant's automation tool on its first automatable setting
+            h.app.prefs.mcp_level = 2;
+            h.app.prefs.mcp_confirm = false;
+            let ctx = h.ctx.clone();
+            let auto = h.app.mcp_call("get_automation", &serde_json::json!({"track": 0}), &ctx).expect("reads");
+            let mut steps = 1;
+            if let Some(p) = auto["automatable"].as_array().and_then(|a| a.iter().find(|p| p["param"].as_str().is_some_and(|k| k.starts_with("fx.")))) {
+                let (lo, hi) = (p["min"].as_f64().unwrap_or(0.0), p["max"].as_f64().unwrap_or(1.0));
+                let keys = serde_json::json!([[0.0, lo], [0.25, hi], [0.5, lo]]);
+                h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": p["param"], "keyframes": keys}), &ctx).unwrap_or_else(|e| panic!("{name}: {e}"));
+                steps += 1;
+            }
+            let s = h.app.session.as_ref().unwrap();
+            let mix = s.snapshot(&|_| Some(data.clone()));
+            let mut cache = crate::session::ChainCache::live_synced(&mix, rate as f32);
+            let heard = crate::tests_review::render_left(&mix, &mut cache, rate, 0.0, 48 * 512);
+            assert!(heard.iter().all(|v| v.is_finite()), "{name} ({end}): finite sound");
+            // undo takes the automation, then the whole script, back
+            for _ in 0..steps {
+                h.app.exec("edit.undo", &ctx).expect("undo");
+            }
+            assert_eq!(h.app.session.as_ref().unwrap().hist_state(), before, "{name} ({end}): one undo per step takes it all back");
+        }
+    }
+}

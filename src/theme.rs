@@ -1174,6 +1174,15 @@ pub fn wave_bg() -> Color32 {
 pub fn wave() -> Color32 {
     palette().wave
 }
+/// The RMS band inside the waveform (View > Show RMS in Waveform): the wave colour, lighter.
+pub fn wave_rms() -> Color32 {
+    lighter(wave(), 0.45)
+}
+/// `c` moved the share `k` (0..1) of the way to white.
+pub fn lighter(c: Color32, k: f32) -> Color32 {
+    let up = |v: u8| v + ((255 - v) as f32 * k) as u8;
+    Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
+}
 pub fn zero_line() -> Color32 {
     palette().zero_line
 }

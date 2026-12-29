@@ -182,6 +182,9 @@ pub struct Prefs {
     pub spec_resolution: u32,
     pub spec_db_range: f32,
     pub spec_log_scale: bool,
+    /// View > Show RMS in Waveform: a lighter band of the RMS level inside the waveform (off: as
+    /// before; ISSUES #667, the person's choice).
+    pub show_rms: bool,
     /// Older setting, no longer used (kept so saved preferences still load).
     pub spec_proportional_move: bool,
     /// Moving a spectral selection keeps its octaves instead of its Hz range (off by default:
@@ -310,6 +313,7 @@ impl Default for Prefs {
             spec_resolution: 2048,
             spec_db_range: 132.0,
             spec_log_scale: true,
+            show_rms: false,
             spec_proportional_move: true,
             spec_move_keep_octaves: false,
             pitch_resolution: 8192,

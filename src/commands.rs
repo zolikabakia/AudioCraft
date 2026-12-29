@@ -347,6 +347,12 @@ pub const COMMANDS: &[Cmd] = cmds![
         "Show or hide the pitch of the sound over time (Waveform Editor)."
     ),
     (
+        "view.show_rms",
+        "Show RMS in Waveform",
+        "",
+        "Show the RMS level of the sound as a lighter band inside the waveform (Waveform and Multitrack editors)."
+    ),
+    (
         "window.workspace_reset",
         "Reset Workspace to Saved Layout",
         "",
@@ -1605,6 +1611,10 @@ impl App {
             }
             "view.toggle_clip_stretch" => self.stretch_mode = !self.stretch_mode,
             "view.pitch_display" => self.pitch_display = !self.pitch_display,
+            "view.show_rms" => {
+                self.prefs.show_rms = !self.prefs.show_rms;
+                self.save_prefs();
+            }
             "window.workspace_reset" => self.ws.reset(),
             "window.workspace_save" => self.ws.save_current(),
             "view.toggle_snapping" => self.snapping = !self.snapping,
@@ -2708,7 +2718,6 @@ pub(crate) fn apply_step(d: &mut AudioData, step: &str) -> Result<(), String> {
             &[EffectSlot::new(Effect::Reverb {
                 room: 0.45,
                 damping: 0.5,
-                width: 1.0,
                 mix: 0.18,
             })],
         ),

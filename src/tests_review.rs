@@ -1659,7 +1659,7 @@ fn item295_automation_allocates_nothing() {
         }
     }
     // the chain's own copy follows without a clone
-    let slot = EffectSlot::new(Effect::Reverb { room: 0.5, damping: 0.5, width: 1.0, mix: 0.3 });
+    let slot = EffectSlot::new(Effect::Reverb { room: 0.5, damping: 0.5, mix: 0.3 });
     let uid = slot.uid;
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
@@ -1697,25 +1697,43 @@ fn item292_fft_filter_points_stay_in_range() {
     assert_eq!(points[0].1, 170.0);
 }
 
-/// REVIEW item 295: an effect with lists (a Graphic EQ) whose processor is built again for an
-/// automated setting: its spare copy carries the settings to the builder and the copy replaced
-/// comes back as the next spare, so the audio thread copies and frees nothing.
+/// An automated Graphic EQ band (on craft's equalizer since 1.5.0) moves in place, on the audio
+/// thread, with nothing allocated and no processor built.
+#[test]
+fn an_automated_graphic_eq_band_moves_in_place() {
+    use crate::dsp::{Chain, EffectSlot};
+    let slot = EffectSlot::new(graphic_eq());
+    let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
+    let mut e = slot.effect.clone();
+    for v in [3.0, -6.0, 12.0] {
+        let (done, n) = crate::alloc_count::count(|| {
+            e.set_auto_param("gains.2", v);
+            chain.automate(slot.uid, &e, "gains.2", v)
+        });
+        assert_eq!(done, Some(true), "taken in place");
+        assert_eq!(n, 0, "moving the band allocated {n} times");
+    }
+}
+
+/// REVIEW item 295: an effect with lists (the Graphic Phase Shifter's curve) whose processor is
+/// built again for an automated setting: its spare copy carries the settings to the builder and
+/// the copy replaced comes back as the next spare, so the audio thread copies and frees nothing.
 #[test]
 fn item295_rebuilt_list_effects_allocate_nothing() {
     use crate::dsp::{Chain, EffectSlot};
     crate::dsp::start_effect_builder();
     // a builder of this test's own: no other test takes its answers (ISSUES #777)
     crate::dsp::use_own_builder();
-    let ge = graphic_eq();
-    let slot = EffectSlot::new(ge);
+    let shifter = default_effect(|e| matches!(e, crate::dsp::Effect::PhaseShifter { .. }), "phase shifter");
+    let slot = EffectSlot::new(shifter);
     let uid = slot.uid;
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     let mut e = slot.effect.clone();
     for round in 0..3 {
-        let v = 1.0 + round as f32;
+        let v = 10.0 + 20.0 * round as f32;
         let (sent, n) = crate::alloc_count::count(|| {
-            e.set_auto_param("gains.2", v);
-            if chain.automate(uid, &e, "gains.2", v) == Some(true) {
+            e.set_auto_param("points.1.1", v);
+            if chain.automate(uid, &e, "points.1.1", v) == Some(true) {
                 return true;
             }
             chain.request_rebuild(uid, &e, 48000.0)
@@ -1750,7 +1768,7 @@ fn item295_rebuilt_list_effects_allocate_nothing() {
     let other = EffectSlot::new(slot.effect.clone());
     let mut chain2 = Chain::new(std::slice::from_ref(&other), 48000.0);
     let mut e2 = other.effect.clone();
-    e2.set_auto_param("gains.2", 9.0);
+    e2.set_auto_param("points.1.1", 90.0);
     assert!(chain2.request_rebuild(other.uid, &e2, 48000.0), "(the other instance asks)");
     std::thread::sleep(Duration::from_millis(300));
     let ((), n) = crate::alloc_count::count(|| crate::dsp::take_built_for(uid, |_, eff, p| {
@@ -2986,27 +3004,27 @@ fn item127_huge_pitch_and_stretch_are_refused() {
     assert!(s.frames() <= tone.frames() * 11, "{}", s.frames());
 }
 
-/// REVIEW item 250: at 192 kHz every early reflection is read from inside the line.
+/// REVIEW item 251: a stored room past the last one plays the cathedral, as the last room did.
 #[test]
-fn item250_reverb_reflections_fit_at_high_rates() {
-    for rate in [44100.0, 96000.0, 176400.0, 192000.0] {
-        let r = crate::fx2::StudioReverb::new(rate, 1.0, 500.0, 0.5, 1.0, 0.5, 0.8, 0.3);
-        assert!(r.reflections_fit(), "{rate}");
-    }
+fn item251_convolution_rooms_past_the_last_play_the_cathedral() {
+    let impulse = |kind: u8| {
+        let p = crate::dsp::Effect::ConvolutionReverb { kind, mix: 0.3 }.make(48000.0);
+        p.as_ref().as_any().downcast_ref::<crate::fxcraft::CraftFx>().and_then(|c| c.param("impulse"))
+    };
+    assert_eq!(impulse(200), impulse(4));
+    assert_ne!(impulse(3), impulse(4), "(the plate and the cathedral differ)");
 }
 
-/// REVIEW item 251: every kind past the last room shares the cathedral's cache entry.
-#[test]
-fn item251_convolution_rooms_share_one_entry() {
-    let a = crate::fx2::preset_parts(48000.0, 4);
-    let b = crate::fx2::preset_parts(48000.0, 200);
-    assert!(std::sync::Arc::ptr_eq(&a, &b));
-}
-
-/// REVIEW item 256: the DeNoise note names the delay the processor reports.
+/// REVIEW item 256: the noise reduction's note names the delay its processor reports, for each
+/// kind (craft's DeNoise, Noise Suppression and DeReverb delay differently).
 #[test]
 fn item256_denoise_delay_note() {
-    assert_eq!(crate::dsp::denoise_delay_ms(48000.0), 75);
+    for mode in 0..4u8 {
+        let e = crate::dsp::Effect::SpectralRepair { mode, amount: 0.8, reduce_db: 18.0 };
+        let lat = e.make(48000.0).latency();
+        assert!(lat > 0, "(mode {mode} delays)");
+        assert_eq!(crate::dsp::latency_ms(&e, 48000.0), (lat as f32 / 48.0).round() as u32, "mode {mode}");
+    }
 }
 
 /// REVIEW item 257: the rack's Apply and clipboard actions are commands.
@@ -3044,19 +3062,19 @@ fn item263_short_phase_correction_moves_nothing() {
     assert_eq!(d.ch, before.ch);
 }
 
-/// REVIEW item 249: a Graphic EQ band crossing 0 dB keeps the bank (it is retuned, never rebuilt).
+/// REVIEW item 249: a Graphic EQ band crossing 0 dB keeps the equalizer (it is retuned, never
+/// rebuilt).
 #[test]
 fn item249_graphic_eq_through_0_db_is_retuned() {
-    use crate::dsp::Processor;
-    let mut a = crate::fx2::graphic_bank(48000.0, &[0.0; 10], 0.0);
+    let geq = |g: &[f32]| crate::dsp::Effect::GraphicEq { gains: g.to_vec(), master_db: 0.0 }.make(48000.0);
+    let mut a = geq(&[0.0; 10]);
     let mut g = [0.0f32; 10];
     g[3] = 0.5;
-    let b = crate::fx2::graphic_bank(48000.0, &g, 0.0);
-    assert!(a.retune(&b));
-    // a flat bank passes the sound
+    assert!(a.retune(geq(&g).as_ref()));
+    // a flat equalizer passes the sound
     let mut buf = vec![(0..512).map(|i| (i as f32 * 0.05).sin() * 0.5).collect::<Vec<f32>>()];
     let before = buf.clone();
-    let mut flat = crate::fx2::graphic_bank(48000.0, &[0.0; 10], 0.0);
+    let mut flat = geq(&[0.0; 10]);
     flat.process(&mut buf);
     let err = buf[0].iter().zip(&before[0]).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));
     assert!(err < 1e-4, "{err}");
@@ -3356,14 +3374,14 @@ fn item133_254_rack_slots_are_borrowed() {
 /// the same signal in 512- and 4096-frame blocks comes out the same, the click repaired.
 #[test]
 fn item248_click_remover_sees_ahead_at_block_edges() {
-    use crate::dsp::Processor;
     let tone = crate::dsp::gen_tone(48000, 1, 0.5, 220.0, crate::dsp::Wave::Sine, -20.0);
     let mut x = tone.ch[0].clone();
     for at in [511usize, 1023, 4094, 8191] {
         x[at] += 0.8;
     }
+    let remover = || crate::dsp::Effect::ClickRemover { sensitivity: 0.7 }.make(48000.0);
     let run = |block: usize| -> Vec<f32> {
-        let mut p = crate::fx2::ClickRemover::new(0.7);
+        let mut p = remover();
         let mut out = vec![];
         for k in (0..x.len()).step_by(block) {
             let e = (k + block).min(x.len());
@@ -3374,7 +3392,7 @@ fn item248_click_remover_sees_ahead_at_block_edges() {
         out
     };
     let (small, big) = (run(512), run(4096));
-    let lat = crate::fx2::ClickRemover::new(0.7).latency();
+    let lat = remover().latency();
     let diff = small.iter().zip(&big).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
     assert!(diff < 1e-6, "{diff}");
     for at in [511usize, 1023, 4094, 8191] {
@@ -5294,7 +5312,7 @@ fn issue343_reset_all_keeps_the_named_set() {
 fn issue414_guitar_suite_mix_blends_the_dry_sound() {
     let tone = crate::dsp::gen_tone(48_000, 2, 0.2, 220.0, crate::dsp::Wave::Sine, -12.0);
     let run = |mix: f32| {
-        let e = crate::dsp::Effect::GuitarSuite { comp: 0.5, drive: 0.6, tone_hz: 1500.0, cab_hz: 5000.0, mix };
+        let e = crate::dsp::Effect::GuitarSuite { comp: 0.5, drive: 0.6, cab_hz: 5000.0, mix };
         let mut p = e.make(48_000.0);
         let mut b = tone.ch.clone();
         p.process(&mut b);
@@ -6570,8 +6588,8 @@ fn issue528_filter_counts_never_restart_an_automated_effect() {
     let hum = |f: f32| Effect::DeHum { freq: f, harmonics: 10, q };
     let mut a = hum(50.0).make(rate);
     assert!(a.retune(hum(400.0).make(rate).as_ref()), "harmonics past the top retune");
-    let Effect::GuitarSuite { drive, tone_hz, cab_hz, mix, .. } = crate::tests_app::effect_named("Guitar Suite") else { panic!("a Guitar Suite") };
-    let guitar = |comp: f32| Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix };
+    let Effect::GuitarSuite { drive, cab_hz, mix, .. } = crate::tests_app::effect_named("Guitar Suite") else { panic!("a Guitar Suite") };
+    let guitar = |comp: f32| Effect::GuitarSuite { comp, drive, cab_hz, mix };
     let mut a = guitar(0.5).make(48000.0);
     assert!(a.retune(guitar(0.0).make(48000.0).as_ref()), "Compression down to 0 retunes");
 }
@@ -6678,12 +6696,11 @@ fn issue635_properties_clip_fields_keep_the_group_and_the_source() {
 /// ISSUES.md #528: a Studio Reverb retunes to another Decay or Pre-delay (keeping its tail).
 #[test]
 fn issue528_reverb_decay_and_predelay_glide() {
-    let a = crate::fx2::StudioReverb::new(48_000.0, 0.6, 20.0, 0.5, 1.0, 0.5, 1.0, 0.5);
-    let b = crate::fx2::StudioReverb::new(48_000.0, 0.9, 120.0, 0.5, 1.0, 0.5, 1.0, 0.5);
-    let mut a = a;
-    use crate::dsp::Processor as _;
-    assert!(a.retune(&b), "a new decay and pre-delay keep the reverb");
-    assert!(a.reflections_fit());
+    let reverb = |decay: f32, predelay_ms: f32| {
+        crate::dsp::Effect::StudioReverb { full: false, decay, predelay_ms, damping: 0.5, width: 1.0, early: 0.5, dry: 1.0, wet: 0.5 }.make(48_000.0)
+    };
+    let mut a = reverb(0.6, 20.0);
+    assert!(a.retune(reverb(0.9, 120.0).as_ref()), "a new decay and pre-delay keep the reverb");
 }
 
 /// ISSUES.md #556: a pitch analysis nobody waits for any more stops.
@@ -6857,7 +6874,7 @@ fn a_short_track_hides_its_lane_from_the_lane_header() {
 
 /// A slider named `name` in the window (by its accessibility role, not its number field).
 fn find_slider(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
-    h.accesskit_nodes().iter().find_map(|(_, n)| (n.label() == Some(name) && n.role() == egui::accesskit::Role::Slider).then(|| n.bounds().map(crate::tests_app::ak_rect)).flatten())
+    crate::tests_app::find_role(h, egui::accesskit::Role::Slider, name)
 }
 
 /// A slow drag across the slider `r` of the app: pressed at its first quarter, moved `steps`
@@ -7718,7 +7735,7 @@ fn issue607_a_long_time_and_spread_allocate_nothing() {
 fn issue608_guitar_suite_mix_below_one_allocates_nothing() {
     use crate::dsp::Effect;
     let gs = |mix: f32| match Effect::all_defaults().into_iter().find(|e| matches!(e, Effect::GuitarSuite { .. })) {
-        Some(Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, .. }) => Effect::GuitarSuite { comp, drive, tone_hz, cab_hz, mix },
+        Some(Effect::GuitarSuite { comp, drive, cab_hz, .. }) => Effect::GuitarSuite { comp, drive, cab_hz, mix },
         _ => panic!("guitar suite"),
     };
     let mut p = gs(1.0).make(48_000.0);
@@ -7807,11 +7824,6 @@ fn issue616_esc_in_another_field_keeps_preferences_open() {
     assert_eq!(rate, Some(99), "Preferences stays open with its change");
 }
 
-/// The number box (SpinButton) named `name`, as accessibility sees it.
-fn spin_box(h: &mut crate::tests_app::Harness, name: &str) -> Option<egui::Rect> {
-    h.accesskit_nodes().iter().find_map(|(_, n)| (n.role() == egui::accesskit::Role::SpinButton && n.label() == Some(name)).then(|| n.bounds().map(crate::tests_app::ak_rect)).flatten())
-}
-
 /// Whether the widget with the keys is inside `r` (a field still being edited).
 fn keys_in(h: &crate::tests_app::Harness, r: egui::Rect) -> bool {
     h.ctx.memory(|m| m.focused()).and_then(|id| h.ctx.read_response(id)).is_some_and(|w| r.expand(2.0).contains_rect(w.rect))
@@ -7843,7 +7855,7 @@ fn enter_takes_the_number_and_leaves_the_field() {
     type_and_enter(&mut h, r, "12345");
     assert_eq!(h.app.prefs_edit.as_ref().map(|e| e.0.mcp_port), Some(12345));
     assert!(!keys_in(&h, r), "the port field let go of the keys");
-    let r = spin_box(&mut h, "Most requests a minute").expect("the slider's number box");
+    let r = crate::tests_app::find_role(&mut h, egui::accesskit::Role::SpinButton, "Most requests a minute").expect("the slider's number box");
     type_and_enter(&mut h, r, "77");
     assert_eq!(h.app.prefs_edit.as_ref().map(|e| e.0.mcp_rate_per_min), Some(77));
     assert!(!keys_in(&h, r), "the slider's box let go of the keys");
@@ -7854,7 +7866,7 @@ fn enter_takes_the_number_and_leaves_the_field() {
     h.frames(2);
     h.app.dialog = Some(crate::app::Dialog::Effect { effect: crate::dsp::Effect::Amplify { gain_db: 0.0 }, preview: false });
     h.frames(3);
-    let r = spin_box(&mut h, "Precise").expect("the effect's number box");
+    let r = crate::tests_app::find_role(&mut h, egui::accesskit::Role::SpinButton, "Precise").expect("the effect's number box");
     type_and_enter(&mut h, r, "3");
     let g = match &h.app.dialog {
         Some(crate::app::Dialog::Effect { effect: crate::dsp::Effect::Amplify { gain_db }, .. }) => *gain_db,
@@ -10272,7 +10284,7 @@ fn issue791_clicking_a_tab_makes_that_panel_current() {
     h.frames(2);
     let ctx = h.ctx.clone();
     let (a, b) = issue791_inactive_tab(&h);
-    let tab = crate::tests_app::find_named(&mut h, b.title()).expect("tab B");
+    let tab = crate::tests_app::find_role(&mut h, egui::accesskit::Role::Tab, b.title()).expect("tab B");
     h.click(tab.center());
     h.frames(1);
     assert_eq!(h.app.extra.current_panel, Some(b), "the tab clicked is the current panel ({} not {})", b.title(), a.title());
@@ -10288,7 +10300,7 @@ fn issue792_a_closed_panel_is_not_brought_back() {
     h.frames(2);
     let ctx = h.ctx.clone();
     let (_, b) = issue791_inactive_tab(&h);
-    let tab = crate::tests_app::find_named(&mut h, b.title()).expect("a tab");
+    let tab = crate::tests_app::find_role(&mut h, egui::accesskit::Role::Tab, b.title()).expect("a tab");
     h.click(tab.center());
     h.frames(1);
     h.app.exec("panel.close", &ctx).expect("closed");
@@ -12696,4 +12708,75 @@ fn issue870_a_window_with_a_text_caret_takes_space() {
     assert!(!without, "(no caret, a static window: no text field)");
     assert!(with, "a blinking caret in the focus window: Space goes to it");
     assert!(!after, "the caret gone: no more");
+}
+
+/// ISSUES #667 (the choice offered): the overview gives each range's RMS level from the mean
+/// square craft's buckets keep, as the samples have it: zoomed out (from the buckets) and zoomed
+/// in (from the samples). A non-finite sample still shows in the min and max (#663), not in the
+/// RMS.
+#[test]
+fn issue667_the_overview_gives_the_rms_level() {
+    let mut d = crate::dsp::gen_tone(48_000, 1, 10.0, 440.0, crate::dsp::Wave::Sine, -6.0206);
+    let p = crate::audio::Peaks::build(&d);
+    let want = 0.5 / 2f32.sqrt();
+    let (_, hi, rms) = p.levels(&d, 0, 0, d.frames()).expect("levels");
+    assert!((hi - 0.5).abs() < 0.01 && (rms - want).abs() < 0.01, "zoomed out: peak {hi}, rms {rms}");
+    let (_, _, rms) = p.levels(&d, 0, 1000, 1000 + 4800).expect("levels");
+    assert!((rms - want).abs() < 0.01, "zoomed in: rms {rms}");
+    d.ch[0][2000] = f32::INFINITY;
+    let mut p = crate::audio::Peaks::build(&d);
+    p.mark_non_finite(&d);
+    for (a, b) in [(0, d.frames()), (1500, 2500)] {
+        let (_, hi, rms) = p.levels(&d, 0, a, b).expect("levels");
+        assert!(hi.is_infinite() && rms.is_finite() && rms < 1.0, "{a}..{b}: max {hi}, rms {rms}");
+    }
+}
+
+/// ISSUES #667: with View > Show RMS in Waveform the waveform draws a band of the RMS colour
+/// inside each column of its min/max shape; without it, none (the waveform as before).
+#[test]
+fn issue667_show_rms_draws_a_band_inside_the_wave() {
+    let d = crate::dsp::gen_tone(48_000, 1, 4.0, 440.0, crate::dsp::Wave::Sine, -6.0206);
+    let peaks = crate::audio::Peaks::build(&d);
+    let (wave, band) = (egui::Color32::from_rgb(40, 160, 90), egui::Color32::from_rgb(150, 210, 170));
+    let shapes = |rms: Option<egui::Color32>| -> Vec<egui::Rect> {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let lane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 200.0));
+            crate::ui_wave::draw_wave(ui.painter(), lane, &d, &peaks, 0, 0.0, 4.0, 1.0, wave, rms);
+        });
+        out.textures_delta.clear();
+        let mut v = vec![];
+        for c in &out.shapes {
+            if let egui::Shape::Rect(r) = &c.shape {
+                v.push((r.rect, r.fill));
+            }
+        }
+        let waves: Vec<egui::Rect> = v.iter().filter(|r| r.1 == wave).map(|r| r.0).collect();
+        let bands: Vec<egui::Rect> = v.iter().filter(|r| r.1 == band).map(|r| r.0).collect();
+        assert!(waves.len() > 100, "(the waveform's columns)");
+        for b in &bands {
+            assert!(waves.iter().any(|w| w.contains_rect(*b)), "a band inside its column: {b:?}");
+            // the RMS of a sine is 0.707 of its peak: the band about that share of the column
+            let col = waves.iter().find(|w| w.contains_rect(*b)).expect("(its column)");
+            let share = b.height() / col.height();
+            assert!((0.6..0.8).contains(&share), "band {share} of the column");
+        }
+        bands
+    };
+    assert!(shapes(None).is_empty(), "off: no band");
+    assert!(shapes(Some(band)).len() > 100, "on: a band in every column");
+}
+
+/// ISSUES #667: Show RMS in Waveform is a View command, off by default, and the choice is saved.
+#[test]
+fn issue667_show_rms_is_a_saved_view_command() {
+    assert!(!crate::prefs::Prefs::default().show_rms, "off unless chosen");
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let ctx = h.ctx.clone();
+    let saved = || crate::prefs::LAST_SAVED.with(|l| l.borrow().as_ref().map(|p| p.show_rms));
+    h.app.exec("view.show_rms", &ctx).expect("toggled");
+    assert!(h.app.prefs.show_rms && saved() == Some(true), "on, and saved");
+    h.app.exec("view.show_rms", &ctx).expect("toggled");
+    assert!(!h.app.prefs.show_rms && saved() == Some(false), "off again, and saved");
 }

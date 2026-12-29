@@ -519,6 +519,12 @@ impl PluginProc {
         PluginProc { plugin: Some(p), id: String::new(), max_block: PLUGIN_BLOCK, state: None, error: None, scratch: vec![], others: vec![] }
     }
 
+    /// For tests: the value the plug-in plays parameter `id` with.
+    #[cfg(test)]
+    pub(crate) fn param(&self, id: &str) -> Option<f32> {
+        self.plugin.as_ref()?.param(id)
+    }
+
     pub fn new(id: &str, params: &[(String, f32)], state: Option<&[u8]>, rate: f32) -> Self {
         let (plugin, error) = match create(id) {
             Ok(mut p) => {

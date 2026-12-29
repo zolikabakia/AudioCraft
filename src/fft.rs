@@ -8,16 +8,20 @@ use std::sync::{Arc, Mutex};
 
 pub struct Fft {
     plan: craft_audio_dsp::fft::Fft,
+    /// The size the plan has (craft's own size getter is test-only).
+    size: usize,
     inverse: bool,
     /// Split real and imaginary parts for the transform (kept, so `process` does not allocate).
     scratch: Mutex<(Vec<f32>, Vec<f32>)>,
 }
 
 fn plan(n: usize, inverse: bool) -> Arc<Fft> {
-    let plan = craft_audio_dsp::fft::Fft::new(n);
-    let size = plan.size();
+    use craft_audio_dsp::fft::Fft as Plan;
+    // the size `Plan::new` plans: `n` rounded up to a power of two, 2 to `MAX_SIZE`
+    let size = n.clamp(2, Plan::MAX_SIZE).next_power_of_two();
     Arc::new(Fft {
-        plan,
+        plan: Plan::new(n),
+        size,
         inverse,
         scratch: Mutex::new((vec![0.0; size], vec![0.0; size])),
     })
@@ -36,7 +40,7 @@ pub fn inverse(n: usize) -> Arc<Fft> {
 impl Fft {
     /// Transform the first `len()` values of `buf` in place; a shorter buffer is left as it is.
     pub fn process(&self, buf: &mut [Complex<f32>]) {
-        let n = self.plan.size();
+        let n = self.size;
         if buf.len() < n {
             return;
         }
@@ -58,7 +62,7 @@ impl Fft {
 
     /// The transform size.
     pub fn len(&self) -> usize {
-        self.plan.size()
+        self.size
     }
 }
 

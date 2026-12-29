@@ -1108,18 +1108,17 @@ fn mini_eq(
     on: bool,
     rate: f32,
 ) {
-    let filters: Vec<crate::dsp::Biquad> = bands
-        .iter()
-        .filter(|b| b.on)
-        .map(|b| crate::dsp::Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db))
-        .collect();
+    // the curve the Track EQ plays with
+    let eq = crate::dsp::Effect::ParametricEq { bands: bands.to_vec(), master_db: master };
+    let Some(response) = crate::fxcraft::response(&eq, rate) else {
+        return;
+    };
     let (lo, hi) = (20f32.ln(), (rate * 0.5).min(22000.0).ln());
     let pts: Vec<egui::Pos2> = (0..=(r.width() as usize).max(2))
         .map(|i| {
             let x = r.left() + i as f32;
             let f = (lo + (i as f32 / r.width().max(1.0)) * (hi - lo)).exp();
-            let m: f32 = filters.iter().map(|b| b.response(f, rate)).product();
-            let d = (audio::db(m) + master).clamp(-15.0, 15.0);
+            let d = response(f).clamp(-15.0, 15.0);
             pos2(x, r.center().y - d / 15.0 * r.height() * 0.5)
         })
         .collect();
@@ -3593,13 +3592,7 @@ impl App {
                     let cp = clip_painter.with_clip_rect(vis);
                     let sel = selected_clip == Some(c.id) || sel_clips.contains(&c.id);
                     // A selected clip keeps its track colour, only lighter.
-                    let lighter = |c: Color32, k: f32| {
-                        Color32::from_rgb(
-                            c.r() + ((255 - c.r()) as f32 * k) as u8,
-                            c.g() + ((255 - c.g()) as f32 * k) as u8,
-                            c.b() + ((255 - c.b()) as f32 * k) as u8,
-                        )
-                    };
+                    let lighter = crate::theme::lighter;
                     let body_col = if c.muted {
                         crate::theme::gray(40)
                     } else if sel {
@@ -3708,7 +3701,7 @@ impl App {
                                 [pos2(vis.left(), zy), pos2(vis.right(), zy)],
                                 Stroke::new(1.0, zero_col),
                             );
-                            draw_wave(&wp, lane_r, &f.data, &f.peaks, ch, s0, s1, g, wave_col);
+                            draw_wave(&wp, lane_r, &f.data, &f.peaks, ch, s0, s1, g, wave_col, self.prefs.show_rms.then(|| lighter(wave_col, 0.45)));
                         }
                     }
                     // fades (effective: an overlap gives a balanced crossfade spanning it)

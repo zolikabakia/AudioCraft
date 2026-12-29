@@ -1,0 +1,940 @@
+[
+  {
+    "Amplify": {
+      "gain_db": 0.0
+    }
+  },
+  {
+    "Amplify": {
+      "gain_db": -28.92
+    }
+  },
+  {
+    "Compressor": {
+      "threshold": -20.0,
+      "ratio": 4.0,
+      "attack_ms": 10.0,
+      "release_ms": 100.0,
+      "makeup": 0.0
+    }
+  },
+  {
+    "Compressor": {
+      "threshold": -28.92,
+      "ratio": 11.7300005,
+      "attack_ms": 740.0,
+      "release_ms": 740.0,
+      "makeup": -28.92
+    }
+  },
+  {
+    "HardLimiter": {
+      "ceiling_db": -0.3,
+      "input_boost": 0.0,
+      "release_ms": 50.0
+    }
+  },
+  {
+    "HardLimiter": {
+      "ceiling_db": -28.92,
+      "input_boost": -28.92,
+      "release_ms": 740.0
+    }
+  },
+  {
+    "ParametricEq": {
+      "bands": [
+        {
+          "kind": "HighPass",
+          "freq": 40.0,
+          "gain_db": 0.0,
+          "q": 0.707,
+          "on": false
+        },
+        {
+          "kind": "LowShelf",
+          "freq": 40.0,
+          "gain_db": 0.0,
+          "q": 0.707,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 50.0,
+          "gain_db": 0.0,
+          "q": 2.0,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 200.0,
+          "gain_db": 0.0,
+          "q": 2.0,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 800.0,
+          "gain_db": 0.0,
+          "q": 2.0,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 3200.0,
+          "gain_db": 0.0,
+          "q": 2.0,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 12800.0,
+          "gain_db": 0.0,
+          "q": 2.0,
+          "on": true
+        },
+        {
+          "kind": "HighShelf",
+          "freq": 18000.0,
+          "gain_db": 0.0,
+          "q": 0.707,
+          "on": true
+        },
+        {
+          "kind": "LowPass",
+          "freq": 18000.0,
+          "gain_db": 0.0,
+          "q": 0.707,
+          "on": false
+        }
+      ],
+      "master_db": 0.0
+    }
+  },
+  {
+    "ParametricEq": {
+      "bands": [
+        {
+          "kind": "HighPass",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": false
+        },
+        {
+          "kind": "LowShelf",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "Peak",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "HighShelf",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": true
+        },
+        {
+          "kind": "LowPass",
+          "freq": 7412.6,
+          "gain_db": -28.92,
+          "q": 11.163,
+          "on": false
+        }
+      ],
+      "master_db": -28.92
+    }
+  },
+  {
+    "Filter": {
+      "kind": "HighPass",
+      "freq": 100.0,
+      "q": 0.707,
+      "gain_db": 0.0
+    }
+  },
+  {
+    "Filter": {
+      "kind": "HighPass",
+      "freq": 7412.6,
+      "q": 11.163,
+      "gain_db": -28.92
+    }
+  },
+  {
+    "NoiseGate": {
+      "threshold": -45.0,
+      "attack_ms": 2.0,
+      "release_ms": 120.0,
+      "floor_db": -60.0
+    }
+  },
+  {
+    "NoiseGate": {
+      "threshold": -28.92,
+      "attack_ms": 740.0,
+      "release_ms": 740.0,
+      "floor_db": -28.92
+    }
+  },
+  {
+    "DeHum": {
+      "freq": 50.0,
+      "harmonics": 4,
+      "q": 30.0
+    }
+  },
+  {
+    "DeHum": {
+      "freq": 7412.6,
+      "harmonics": 4,
+      "q": 11.163
+    }
+  },
+  {
+    "Delay": {
+      "time_ms": 350.0,
+      "feedback": 0.35,
+      "mix": 0.35
+    }
+  },
+  {
+    "Delay": {
+      "time_ms": 740.0,
+      "feedback": 0.3589,
+      "mix": 0.37
+    }
+  },
+  {
+    "Reverb": {
+      "room": 0.6,
+      "damping": 0.5,
+      "width": 1.0,
+      "mix": 0.25
+    }
+  },
+  {
+    "Reverb": {
+      "room": 0.37,
+      "damping": 0.37,
+      "width": 1.11,
+      "mix": 0.37
+    }
+  },
+  {
+    "Chorus": {
+      "rate": 0.8,
+      "depth_ms": 6.0,
+      "mix": 0.5
+    }
+  },
+  {
+    "Chorus": {
+      "rate": 7.4063,
+      "depth_ms": 7.4,
+      "mix": 0.37
+    }
+  },
+  {
+    "Flanger": {
+      "rate": 0.25,
+      "depth_ms": 3.0,
+      "feedback": 0.5,
+      "mix": 0.5
+    }
+  },
+  {
+    "Flanger": {
+      "rate": 7.4063,
+      "depth_ms": 7.4,
+      "feedback": 0.3589,
+      "mix": 0.37
+    }
+  },
+  {
+    "Distortion": {
+      "drive_db": 12.0,
+      "mix": 1.0
+    }
+  },
+  {
+    "Distortion": {
+      "drive_db": -28.92,
+      "mix": 0.37
+    }
+  },
+  {
+    "StereoExpander": {
+      "width": 1.5
+    }
+  },
+  {
+    "StereoExpander": {
+      "width": 1.11
+    }
+  },
+  {
+    "Phaser": {
+      "stages": 8,
+      "rate": 0.4,
+      "depth": 0.8,
+      "feedback": 0.4,
+      "mix": 0.5
+    }
+  },
+  {
+    "Phaser": {
+      "stages": 8,
+      "rate": 7.4063,
+      "depth": 0.37,
+      "feedback": 0.3589,
+      "mix": 0.37
+    }
+  },
+  {
+    "ChorusFlanger": {
+      "flanger": false,
+      "rate": 0.6,
+      "depth_ms": 5.0,
+      "feedback": 0.2,
+      "mix": 0.5
+    }
+  },
+  {
+    "ChorusFlanger": {
+      "flanger": false,
+      "rate": 7.4063,
+      "depth_ms": 7.4,
+      "feedback": 0.3589,
+      "mix": 0.37
+    }
+  },
+  {
+    "AnalogDelay": {
+      "time_ms": 300.0,
+      "feedback": 0.45,
+      "drive": 0.4,
+      "spread_ms": 15.0,
+      "tone_hz": 3500.0,
+      "mix": 0.35
+    }
+  },
+  {
+    "AnalogDelay": {
+      "time_ms": 740.0,
+      "feedback": 0.3589,
+      "drive": 0.37,
+      "spread_ms": 740.0,
+      "tone_hz": 7412.6,
+      "mix": 0.37
+    }
+  },
+  {
+    "Echo": {
+      "left_ms": 250.0,
+      "right_ms": 375.0,
+      "feedback": 0.5,
+      "tone_hz": 6000.0,
+      "mix": 0.35
+    }
+  },
+  {
+    "Echo": {
+      "left_ms": 740.0,
+      "right_ms": 740.0,
+      "feedback": 0.3589,
+      "tone_hz": 7412.6,
+      "mix": 0.37
+    }
+  },
+  {
+    "DeEsser": {
+      "freq": 6500.0,
+      "threshold": -30.0,
+      "reduction": 10.0
+    }
+  },
+  {
+    "DeEsser": {
+      "freq": 7412.6,
+      "threshold": -28.92,
+      "reduction": 3.7
+    }
+  },
+  {
+    "Multiband": {
+      "x1": 200.0,
+      "x2": 3000.0,
+      "thr_low": -18.0,
+      "thr_mid": -18.0,
+      "thr_high": -18.0,
+      "ratio": 3.0,
+      "makeup": 2.0
+    }
+  },
+  {
+    "Multiband": {
+      "x1": 7412.6,
+      "x2": 7412.6,
+      "thr_low": -10.969999,
+      "thr_mid": -10.969999,
+      "thr_high": -10.969999,
+      "ratio": 11.7300005,
+      "makeup": -28.92
+    }
+  },
+  {
+    "DynamicsProcessing": {
+      "gate_db": -55.0,
+      "comp_db": -20.0,
+      "ratio": 3.0,
+      "ceiling_db": -0.5,
+      "makeup": 0.0
+    }
+  },
+  {
+    "DynamicsProcessing": {
+      "gate_db": -28.92,
+      "comp_db": -28.92,
+      "ratio": 11.7300005,
+      "ceiling_db": -28.92,
+      "makeup": -28.92
+    }
+  },
+  {
+    "TubeCompressor": {
+      "threshold": -20.0,
+      "ratio": 3.0,
+      "attack_ms": 10.0,
+      "release_ms": 120.0,
+      "drive": 0.4,
+      "makeup": 2.0
+    }
+  },
+  {
+    "TubeCompressor": {
+      "threshold": -28.92,
+      "ratio": 11.7300005,
+      "attack_ms": 740.0,
+      "release_ms": 740.0,
+      "drive": 0.37,
+      "makeup": -28.92
+    }
+  },
+  {
+    "SpeechLeveler": {
+      "target_db": -20.0,
+      "max_gain_db": 12.0,
+      "gate_db": -50.0,
+      "speed": 0.4
+    }
+  },
+  {
+    "SpeechLeveler": {
+      "target_db": -28.92,
+      "max_gain_db": -28.92,
+      "gate_db": -28.92,
+      "speed": 0.37
+    }
+  },
+  {
+    "ChannelMixer": {
+      "ll": 100.0,
+      "lr": 0.0,
+      "rl": 0.0,
+      "rr": 100.0
+    }
+  },
+  {
+    "ChannelMixer": {
+      "ll": -26.0,
+      "lr": -26.0,
+      "rl": -26.0,
+      "rr": -26.0
+    }
+  },
+  {
+    "GraphicEq": {
+      "gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "master_db": 0.0
+    }
+  },
+  {
+    "GraphicEq": {
+      "gains": [
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2,
+        -5.2
+      ],
+      "master_db": -28.92
+    }
+  },
+  {
+    "NotchFilter": {
+      "freqs": [
+        1000.0
+      ],
+      "depth_db": -30.0,
+      "q": 12.0
+    }
+  },
+  {
+    "NotchFilter": {
+      "freqs": [
+        7412.6
+      ],
+      "depth_db": -28.92,
+      "q": 11.163
+    }
+  },
+  {
+    "ScientificFilter": {
+      "kind": 0,
+      "order": 6,
+      "f1": 8000.0,
+      "f2": 12000.0,
+      "gain_db": 0.0
+    }
+  },
+  {
+    "ScientificFilter": {
+      "kind": 0,
+      "order": 6,
+      "f1": 7412.6,
+      "f2": 7412.6,
+      "gain_db": -28.92
+    }
+  },
+  {
+    "FftFilter": {
+      "points": [
+        [
+          20.0,
+          0.0
+        ],
+        [
+          500.0,
+          0.0
+        ],
+        [
+          5000.0,
+          0.0
+        ],
+        [
+          20000.0,
+          0.0
+        ]
+      ]
+    }
+  },
+  {
+    "FftFilter": {
+      "points": [
+        [
+          7412.6,
+          -30.4
+        ],
+        [
+          7412.6,
+          -30.4
+        ],
+        [
+          7412.6,
+          -30.4
+        ],
+        [
+          7412.6,
+          -30.4
+        ]
+      ]
+    }
+  },
+  {
+    "StudioReverb": {
+      "full": false,
+      "decay": 0.6,
+      "predelay_ms": 20.0,
+      "damping": 0.5,
+      "width": 1.0,
+      "early": 0.4,
+      "dry": 0.8,
+      "wet": 0.3
+    }
+  },
+  {
+    "StudioReverb": {
+      "full": false,
+      "decay": 0.37,
+      "predelay_ms": 740.0,
+      "damping": 0.37,
+      "width": 1.11,
+      "early": 0.37,
+      "dry": 0.37,
+      "wet": 0.37
+    }
+  },
+  {
+    "StudioReverb": {
+      "full": true,
+      "decay": 0.75,
+      "predelay_ms": 35.0,
+      "damping": 0.45,
+      "width": 1.0,
+      "early": 0.8,
+      "dry": 0.75,
+      "wet": 0.35
+    }
+  },
+  {
+    "StudioReverb": {
+      "full": true,
+      "decay": 0.37,
+      "predelay_ms": 740.0,
+      "damping": 0.37,
+      "width": 1.11,
+      "early": 0.37,
+      "dry": 0.37,
+      "wet": 0.37
+    }
+  },
+  {
+    "ConvolutionReverb": {
+      "kind": 1,
+      "mix": 0.3
+    }
+  },
+  {
+    "ConvolutionReverb": {
+      "kind": 1,
+      "mix": 0.37
+    }
+  },
+  {
+    "GuitarSuite": {
+      "comp": 0.5,
+      "drive": 0.6,
+      "tone_hz": 3500.0,
+      "cab_hz": 5000.0,
+      "mix": 1.0
+    }
+  },
+  {
+    "GuitarSuite": {
+      "comp": 0.37,
+      "drive": 0.37,
+      "tone_hz": 7412.6,
+      "cab_hz": 7412.6,
+      "mix": 0.37
+    }
+  },
+  {
+    "Mastering": {
+      "low_db": 1.5,
+      "mid_db": 0.0,
+      "high_db": 1.5,
+      "exciter": 0.3,
+      "width": 1.1,
+      "maximize_db": 4.0
+    }
+  },
+  {
+    "Mastering": {
+      "low_db": -28.92,
+      "mid_db": -28.92,
+      "high_db": -28.92,
+      "exciter": 0.37,
+      "width": 1.11,
+      "maximize_db": -28.92
+    }
+  },
+  {
+    "VocalEnhancer": {
+      "mode": 0
+    }
+  },
+  {
+    "VocalEnhancer": {
+      "mode": 0
+    }
+  },
+  {
+    "CenterChannel": {
+      "extract": false,
+      "level_db": -40.0,
+      "lo_hz": 120.0,
+      "hi_hz": 8000.0
+    }
+  },
+  {
+    "CenterChannel": {
+      "extract": false,
+      "level_db": -28.92,
+      "lo_hz": 7412.6,
+      "hi_hz": 7412.6
+    }
+  },
+  {
+    "PhaseShifter": {
+      "left_deg": 0.0,
+      "right_deg": 0.0,
+      "freq": 1000.0,
+      "points": [
+        [
+          20.0,
+          0.0
+        ],
+        [
+          20000.0,
+          0.0
+        ]
+      ],
+      "log": true,
+      "range360": false,
+      "channel": 0,
+      "fft": 4096
+    }
+  },
+  {
+    "PhaseShifter": {
+      "left_deg": -46.800003,
+      "right_deg": -46.800003,
+      "freq": 7412.6,
+      "points": [
+        [
+          7412.6,
+          -46.800003
+        ],
+        [
+          7412.6,
+          -46.800003
+        ]
+      ],
+      "log": true,
+      "range360": false,
+      "channel": 0,
+      "fft": 4096
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 0,
+      "amount": 0.8,
+      "reduce_db": 18.0,
+      "cutoff_hz": 0.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 0,
+      "amount": 0.37,
+      "reduce_db": -28.92,
+      "cutoff_hz": 7400.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 1,
+      "amount": 0.6,
+      "reduce_db": 12.0,
+      "cutoff_hz": 0.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 1,
+      "amount": 0.37,
+      "reduce_db": -28.92,
+      "cutoff_hz": 7400.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 2,
+      "amount": 0.8,
+      "reduce_db": 18.0,
+      "cutoff_hz": 4000.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 2,
+      "amount": 0.37,
+      "reduce_db": -28.92,
+      "cutoff_hz": 7412.6
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 3,
+      "amount": 0.7,
+      "reduce_db": 12.0,
+      "cutoff_hz": 0.0
+    }
+  },
+  {
+    "SpectralRepair": {
+      "mode": 3,
+      "amount": 0.37,
+      "reduce_db": -28.92,
+      "cutoff_hz": 7400.0
+    }
+  },
+  {
+    "ClickRemover": {
+      "sensitivity": 0.5
+    }
+  },
+  {
+    "ClickRemover": {
+      "sensitivity": 37.0
+    }
+  },
+  {
+    "Dynamics": {
+      "gate_db": -60.0,
+      "comp_db": -18.0,
+      "ratio": 3.0,
+      "limit_db": -0.5,
+      "makeup": 0.0
+    }
+  },
+  {
+    "Dynamics": {
+      "gate_db": -28.92,
+      "comp_db": -28.92,
+      "ratio": 11.7300005,
+      "limit_db": -28.92,
+      "makeup": -28.92
+    }
+  },
+  {
+    "LoudnessMeter": {
+      "radar": false,
+      "target": -23.0
+    }
+  },
+  {
+    "LoudnessMeter": {
+      "radar": false,
+      "target": -14.12
+    }
+  },
+  {
+    "LoudnessMeter": {
+      "radar": true,
+      "target": -23.0
+    }
+  },
+  {
+    "LoudnessMeter": {
+      "radar": true,
+      "target": -14.12
+    }
+  },
+  {
+    "SurroundReverb": {
+      "decay": 0.6,
+      "predelay_ms": 25.0,
+      "damping": 0.5,
+      "center": 0.5,
+      "dry": 0.8,
+      "wet": 0.35
+    }
+  },
+  {
+    "SurroundReverb": {
+      "decay": 0.37,
+      "predelay_ms": 740.0,
+      "damping": 0.37,
+      "center": 0.37,
+      "dry": 0.37,
+      "wet": 0.37
+    }
+  },
+  {
+    "AutoPitch": {
+      "scale": 1,
+      "key": 3,
+      "attack": 7.0,
+      "sensitivity": 66.0,
+      "ref_channel": 0,
+      "fft": 4096,
+      "a4": 440.0
+    }
+  },
+  {
+    "AutoPitch": {
+      "scale": 1,
+      "key": 3,
+      "attack": 37.0,
+      "sensitivity": 37.0,
+      "ref_channel": 0,
+      "fft": 4096,
+      "a4": 429.6
+    }
+  },
+  {
+    "PhaseCorrection": {
+      "max_ms": 5.0
+    }
+  },
+  {
+    "PhaseCorrection": {
+      "max_ms": 740.0
+    }
+  }
+]

@@ -18,9 +18,10 @@ pub const PREFIX: &str = "craft:";
 /// `vendor/soundcraft-dsp` in 0.35 (CraftLibs task 4); a saved session naming one opens on the
 /// craft effect `migrate` gives (the test checks that against this list).
 #[cfg(test)]
-pub const OLD_IDS: [&str; 19] = [
+pub const OLD_IDS: [&str; 21] = [
     "eq_1band", "eq_7band", "compressor", "expander_gate", "de_esser", "maximizer", "room_reverb", "plate_reverb", "mod_delay",
-    "chorus", "flanger", "phaser", "pitch_shifter", "gain", "trim", "invert", "dither", "saturator", "signal_generator",
+    "chorus", "flanger", "phaser", "pitch_shifter", "gain", "trim", "invert", "dither", "saturator", "signal_generator", "ring_mod",
+    "lofi",
 ];
 
 /// The craft-libs effect that replaces a SoundCraft built-in in a saved session.
@@ -43,6 +44,9 @@ pub fn migrate(old: &str) -> Option<&'static str> {
         "dither" => "craft:dither",
         "saturator" => "craft:distortion",
         "signal_generator" => "craft:signal_generator",
+        // 1.5.0: the Ring Modulator (the same settings) and the Bit Crusher
+        "ring_mod" => "craft:ring_mod",
+        "lofi" => "craft:bitcrusher",
         _ => return None,
     })
 }
@@ -138,9 +142,46 @@ pub fn create(id: &str) -> Option<Box<dyn Plugin>> {
         fx: None,
         values: vec![],
         offline: false,
+        crush_to_hz: None,
     };
     p.prepare(48_000.0, 1024, 2);
     Some(Box::new(p))
+}
+
+/// The first `frames` of each channel of `io` through `fx`: mono and stereo without allocating, up
+/// to 64 channels in a list on the stack (a list made per block allocated on the audio thread,
+/// REVIEW item 38); more take a short Vec.
+pub fn run(fx: &mut dyn AudioEffect, io: &mut [Vec<f32>], frames: usize) {
+    const STACK: usize = 64;
+    match io {
+        [a] => {
+            let n = frames.min(a.len());
+            fx.process(&mut [&mut a[..n]]);
+        }
+        [a, b] => {
+            let n = frames.min(a.len()).min(b.len());
+            fx.process(&mut [&mut a[..n], &mut b[..n]]);
+        }
+        _ if io.len() <= STACK => {
+            let k = io.len();
+            let mut chans: [&mut [f32]; STACK] = std::array::from_fn(|_| <&mut [f32]>::default());
+            for (slot, c) in chans.iter_mut().zip(io.iter_mut()) {
+                let n = frames.min(c.len());
+                *slot = &mut c[..n];
+            }
+            fx.process(&mut chans[..k]);
+        }
+        _ => {
+            let mut chans: Vec<&mut [f32]> = io
+                .iter_mut()
+                .map(|c| {
+                    let n = frames.min(c.len());
+                    &mut c[..n]
+                })
+                .collect();
+            fx.process(&mut chans);
+        }
+    }
 }
 
 struct CraftPlugin {
@@ -150,6 +191,9 @@ struct CraftPlugin {
     /// The values set so far, kept so a new `prepare` (another rate or channel count) keeps them.
     values: Vec<(&'static str, f32)>,
     offline: bool,
+    /// A Bit Crusher's target rate in Hz from a session saved before 1.5.0: the rate divide it
+    /// is at the rate `prepare` gives.
+    crush_to_hz: Option<f32>,
 }
 
 impl Plugin for CraftPlugin {
@@ -158,6 +202,9 @@ impl Plugin for CraftPlugin {
     }
 
     fn prepare(&mut self, sample_rate: f32, _max_block: usize, channels: usize) {
+        if let Some(hz) = self.crush_to_hz.take() {
+            self.set_param("rate_divide", sample_rate / hz.max(1.0));
+        }
         let mut fx = (self.entry.create)(sample_rate, channels.max(1));
         fx.set_offline(self.offline);
         for (k, v) in &self.values {
@@ -182,6 +229,11 @@ impl Plugin for CraftPlugin {
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
         let Some(spec) = self.entry.params.iter().find(|p| p.id == id) else {
+            // the SoundCraft Bit Crusher's sample rate (its Noise has no counterpart)
+            if self.entry.id == "bitcrusher" && id == "sample_rate" && value.is_finite() {
+                self.crush_to_hz = Some(value);
+                return true;
+            }
             return false;
         };
         let v = spec.sanitize(value);
@@ -201,40 +253,8 @@ impl Plugin for CraftPlugin {
     }
 
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let Some(fx) = &mut self.fx else {
-            return;
-        };
-        // mono and stereo without allocating; up to 64 channels in a list on the stack (a list
-        // made per block allocated on the audio thread, REVIEW item 38); more take a short Vec
-        const STACK: usize = 64;
-        match io {
-            [a] => {
-                let n = frames.min(a.len());
-                fx.process(&mut [&mut a[..n]]);
-            }
-            [a, b] => {
-                let n = frames.min(a.len()).min(b.len());
-                fx.process(&mut [&mut a[..n], &mut b[..n]]);
-            }
-            _ if io.len() <= STACK => {
-                let k = io.len();
-                let mut chans: [&mut [f32]; STACK] = std::array::from_fn(|_| <&mut [f32]>::default());
-                for (slot, c) in chans.iter_mut().zip(io.iter_mut()) {
-                    let n = frames.min(c.len());
-                    *slot = &mut c[..n];
-                }
-                fx.process(&mut chans[..k]);
-            }
-            _ => {
-                let mut chans: Vec<&mut [f32]> = io
-                    .iter_mut()
-                    .map(|c| {
-                        let n = frames.min(c.len());
-                        &mut c[..n]
-                    })
-                    .collect();
-                fx.process(&mut chans);
-            }
+        if let Some(fx) = &mut self.fx {
+            run(fx.as_mut(), io, frames);
         }
     }
 
@@ -309,5 +329,19 @@ mod tests {
         let mut io = tone(1024);
         p.process(&mut io, 1024);
         assert!(io[0].iter().any(|v| v.abs() > 0.01), "sound passes");
+    }
+
+    /// A Ring Modulator and a Bit Crusher saved before 1.5.0 open on craft's with their settings:
+    /// the ring modulator's are craft's own, the Bit Crusher's target rate becomes the rate
+    /// divide at the rate it plays at (8 kHz at 48 kHz: every 6th sample held; craft's default
+    /// is 4).
+    #[test]
+    fn a_saved_ring_modulator_and_bit_crusher_keep_their_settings() {
+        let ring = crate::plugins::PluginProc::new("ring_mod", &[("frequency".into(), 880.0), ("effect".into(), 2.0)], None, 48_000.0);
+        let crush = crate::plugins::PluginProc::new("lofi", &[("bits".into(), 6.0), ("sample_rate".into(), 8_000.0), ("noise".into(), 30.0)], None, 48_000.0);
+        assert_eq!(ring.param("frequency"), Some(880.0));
+        assert_eq!(ring.param("effect"), Some(2.0));
+        assert_eq!(crush.param("bits"), Some(6.0));
+        assert_eq!(crush.param("rate_divide"), Some(6.0));
     }
 }

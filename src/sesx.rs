@@ -472,7 +472,6 @@ fn map_effect(name: &str, params: &[(String, f64)]) -> Effect {
         return Effect::Reverb {
             room: room.clamp(0.0, 1.0),
             damping: 0.5,
-            width: 1.0,
             mix: wet_mix(dry, wet).clamp(0.0, 1.0),
         };
     }

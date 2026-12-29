@@ -3621,15 +3621,17 @@ mod preview_tests {
         s.set_preview(Some(amp(0.0)));
         s.render(2048);
         let loud = peak_of(&s, 2048);
-        // a slider moved while playing: heard in the very next block
+        // a slider moved while playing: heard in the very next block (its second half: the gain
+        // glides there over a few milliseconds instead of jumping with a click)
+        let late = |s: &Shared| s.scratch.iter().flat_map(|c| c[1024..2048].iter()).fold(0.0f32, |m, v| m.max(v.abs()));
         s.set_preview(Some(amp(-12.0)));
         s.render(2048);
-        let quiet = peak_of(&s, 2048);
+        let quiet = late(&s);
         assert!(loud > 0.2, "the preview plays ({loud})");
-        assert!(quiet < loud * 0.4, "the change is heard at once: {loud} -> {quiet}");
+        assert!(quiet < loud * 0.4, "the change is heard in the next block: {loud} -> {quiet}");
         s.set_preview(Some(amp(6.0)));
         s.render(2048);
-        assert!(peak_of(&s, 2048) > loud * 1.5, "and again (not only the first change)");
+        assert!(late(&s) > loud * 1.5, "and again (not only the first change)");
         // a built-in effect that runs as a plug-in previews and changes too
         let entry = crate::plugins::builtin_list().into_iter().find(|e| e.id == "craft:pitch_shifter").expect("the Pitch Shifter");
         let mut e = crate::plugins::effect_for(&entry);

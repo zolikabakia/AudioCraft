@@ -2122,6 +2122,8 @@ impl App {
                     "view.pitch_display",
                     &ctx,
                 );
+                let rms = this.prefs.show_rms;
+                this.menu_cmd_check(ui, true, rms, "Show RMS in Waveform", "view.show_rms", &ctx);
                 theme::check_toggle(ui, &mut this.auto_scroll, "Auto-scroll During Playback", "");
                 this.menu_cmd(ui, true, "Next Colour Theme", "view.theme_toggle", &ctx);
                 theme::check_toggle(ui, &mut this.show_multitrack_tools, "Multitrack Tools", "");

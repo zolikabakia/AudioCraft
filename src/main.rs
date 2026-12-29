@@ -26,6 +26,7 @@ mod fft;
 mod filecmds;
 mod fx2;
 mod fx3;
+mod fxcraft;
 mod fx_ui;
 mod icon;
 mod imports;
@@ -200,6 +201,7 @@ const FLAG_OPTIONS: &[&str] = &[
     "--mixer",
     "--spectral",
     "--pitch",
+    "--rms",
     "--autoshot",
     "--selshot",
     "--mcp-stdio",
@@ -322,7 +324,7 @@ pub(crate) fn parse_args(pairs: Vec<(String, std::ffi::OsString)>) -> Parsed {
                 p.multi = true;
                 continue;
             }
-            "--spectral" | "--pitch" | "--autoshot" | "--selshot" => continue,
+            "--spectral" | "--pitch" | "--rms" | "--autoshot" | "--selshot" => continue,
             "--batch" => {
                 p.batch = args.next().map(|(_, o)| PathBuf::from(o));
                 continue;

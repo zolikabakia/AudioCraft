@@ -1,13 +1,17 @@
-//! Golden outputs of every built-in effect and instrument, recorded from the code AudioCraft
-//! shipped before the craft-libs refactor, so that moving a DSP module to `craft-audio-dsp`
-//! can only keep a module whose effects still sound the same (within a float tolerance). The 19
-//! SoundCraft effects that open as craft-libs effects (`craftfx::migrate`) left the file with
-//! their code in 0.35 (CraftLibs task 4); what the move changed in their sound is in
-//! docs/CRAFT-LIBS.md.
+//! Golden outputs of every built-in effect and instrument, so that a change in their sound is
+//! always a decision.
 //!
-//! `AUDIOCRAFT_WRITE_GOLDEN=dsp cargo test ... builtin_effects_match_their_golden_output`
-//! rewrites `tests/golden/builtin-effects.json`; do that only from code whose sound is the
-//! reference.
+//! - `tests/golden/builtin-effects.json`: the SoundCraft built-ins and instruments, recorded
+//!   from the code AudioCraft shipped before the craft-libs refactor. The 21 that open as
+//!   craft-libs effects (`craftfx::migrate`) left the file with their code (19 in 0.35, the Ring
+//!   Modulator and Bit Crusher in 1.5.0).
+//! - `tests/golden/menu-effects.json`: the Effects menu's own effects, at their defaults and with
+//!   every setting moved, recorded from 1.5.0, when most of them moved onto craft-libs' effects
+//!   (`fxcraft`).
+//!
+//! What each move changed in the sound is in docs/CRAFT-LIBS.md. `AUDIOCRAFT_WRITE_GOLDEN=dsp
+//! cargo test ... _match_their_golden_output` rewrites both files; do that only from code whose
+//! sound is the reference.
 
 use serde_json::{Value, json};
 
@@ -33,8 +37,8 @@ const TOTAL: usize = 60_000;
 /// Every this many frames, one sample is recorded.
 const STRIDE: usize = 997;
 
-fn golden_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("builtin-effects.json")
+fn golden_path(file: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(file)
 }
 
 /// A deterministic test signal: two tones, a decaying click train and a noise burst.
@@ -137,17 +141,65 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 2e-4 + 2e-4 * a.abs().max(b.abs())
 }
 
-#[test]
-fn builtin_effects_match_their_golden_output() {
-    let now = all();
+/// Within `rel` of each other (plus a floor for near-silence).
+fn near(a: f64, b: f64, rel: f64) -> bool {
+    (a - b).abs() <= 1e-4 + rel * a.abs().max(b.abs())
+}
+
+/// An Effects menu effect over the test signal in 512-frame blocks, through the processor the
+/// app plays it with.
+fn render_effect(e: &crate::dsp::Effect) -> Vec<Vec<f32>> {
+    let mut p = e.make(RATE);
+    let src = [input(0), input(1)];
+    let mut out = vec![Vec::with_capacity(TOTAL), Vec::with_capacity(TOTAL)];
+    for pos in (0..TOTAL).step_by(BLOCK) {
+        let n = BLOCK.min(TOTAL - pos);
+        let mut io: Vec<Vec<f32>> = src.iter().map(|c| c[pos..pos + n].to_vec()).collect();
+        p.process(&mut io);
+        for (o, b) in out.iter_mut().zip(io) {
+            o.extend_from_slice(&b);
+        }
+    }
+    out
+}
+
+/// Every Effects menu effect at its defaults and with each setting moved off them, by name.
+fn menu_all() -> Value {
+    let mut m = serde_json::Map::new();
+    for e in crate::dsp::Effect::all_defaults() {
+        if matches!(e, crate::dsp::Effect::Plugin { .. } | crate::dsp::Effect::Imported { .. }) {
+            continue;
+        }
+        for tweak in [false, true] {
+            let mut e = e.clone();
+            if tweak {
+                for (path, _, _, lo, hi) in e.auto_params() {
+                    e.set_auto_param(&path, lo + (hi - lo) * 0.37);
+                }
+            }
+            let key = format!("{}{}", e.name(), if tweak { "/tweaked" } else { "" });
+            m.insert(key, fingerprint(&render_effect(&e)));
+        }
+    }
+    Value::Object(m)
+}
+
+/// `now` against the golden file `file` (or written to it, see the module notes): the same
+/// effects, each with the same levels and samples. With `exact_everywhere` false the samples are
+/// compared only on Windows x86_64, where the file was recorded; elsewhere each effect's levels
+/// (RMS within 3 %, peak within 10 %), as `sin`, `powf` and fused multiply-adds round their last
+/// bit differently on other systems and a reverb's or delay's feedback carries that on (an exact
+/// comparison broke 1.2.0's Linux tests).
+fn check(file: &str, now: Value, exact_everywhere: bool) {
+    let exact = exact_everywhere || cfg!(all(windows, target_arch = "x86_64"));
     if writes_golden("dsp") {
-        let p = golden_path();
+        let p = golden_path(file);
         eprintln!("wrote the golden file {}", p.display());
         let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
         std::fs::write(&p, serde_json::to_string_pretty(&now).unwrap_or_default()).expect("write golden");
         return;
     }
-    let text = std::fs::read_to_string(golden_path()).expect("tests/golden/builtin-effects.json");
+    let text = std::fs::read_to_string(golden_path(file)).unwrap_or_else(|e| panic!("tests/golden/{file}: {e}"));
     let want: Value = serde_json::from_str(&text).expect("golden json");
     let (Some(want), Some(now)) = (want.as_object(), now.as_object()) else {
         panic!("golden file is not an object");
@@ -163,6 +215,12 @@ fn builtin_effects_match_their_golden_output() {
         for c in 0..2 {
             let (wc, nc) = (&w[c], &n[c]);
             let num = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+            if !exact {
+                if !near(num(&wc["rms"]), num(&nc["rms"]), 0.03) || !near(num(&wc["peak"]), num(&nc["peak"]), 0.10) {
+                    bad.push(format!("{k} ch {c}: rms {} -> {}, peak {} -> {}", wc["rms"], nc["rms"], wc["peak"], nc["peak"]));
+                }
+                continue;
+            }
             if !close(num(&wc["rms"]), num(&nc["rms"])) || !close(num(&wc["peak"]), num(&nc["peak"])) {
                 bad.push(format!("{k} ch {c}: rms {} -> {}, peak {} -> {}", wc["rms"], nc["rms"], wc["peak"], nc["peak"]));
                 continue;
@@ -177,4 +235,16 @@ fn builtin_effects_match_their_golden_output() {
         }
     }
     assert!(bad.is_empty(), "effects that sound different:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn builtin_effects_match_their_golden_output() {
+    // the SoundCraft built-ins: exact on every system (they passed Linux CI that way)
+    check("builtin-effects.json", all(), true);
+}
+
+#[test]
+fn menu_effects_match_their_golden_output() {
+    // craft's effects: exact on Windows x86_64, by level elsewhere
+    check("menu-effects.json", menu_all(), false);
 }
