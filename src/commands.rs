@@ -1386,6 +1386,10 @@ pub fn all() -> impl Iterator<Item = &'static Cmd> {
 }
 
 fn effect_by_id(id: &str) -> Option<Effect> {
+    // a Classic's command keeps its 1.6.0 id ("effect.reverb_extra"; `fxextra::COMMANDS`)
+    if let Some(e) = crate::fxextra::command_effect(id) {
+        return Some(e);
+    }
     let want = id.trim_start_matches("effect.");
     Effect::all_defaults().into_iter().find(|e| {
         e.name().to_lowercase().replace([' ', '-', '/'], "_") == want || slug(e.name()) == want

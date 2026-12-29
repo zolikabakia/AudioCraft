@@ -1,18 +1,23 @@
-//! The "Extra" effects (1.6.0): AudioCraft's own effects as they sounded up to 1.4.0, kept next
-//! to craft-libs' effects of the same kind.
+//! The "Classic" effects (1.6.0 called them "Extra"): AudioCraft's own effects as they sounded up to
+//! 1.4.0, kept next to craft-libs' effects of the same kind. Classic is the older, original version;
+//! every note says so, as the name does not.
 //!
 //! 1.5.0 moved the Effects menu onto craft-audio-dsp's effects (`fxcraft`). On 2026-12-29 the
 //! person asked for the old ones back beside them ("can you add back the other effects but with
 //! notes? like reverb extra?"): craft's keep their names and stay the default, and each old one
-//! comes back as "<Name> Extra", with a short note on both saying how they differ. **Both
-//! versions exist on purpose; neither is a leftover to remove** (docs/CRAFT-LIBS.md).
+//! comes back as "<Name> Extra", with a short note on both saying how they differ. In 1.7.0 the
+//! person renamed them "Classic" (the same day, before 1.6.0 was released): what a person sees
+//! says "<Name> Classic"; what is stored keeps the 1.6.0 form (the `Extra` variant, the
+//! `effect.<name>_extra` command ids), and "<Name> Extra" is still understood by scripts and the
+//! assistant (`current_name`). **Both versions exist on purpose; neither is a leftover to
+//! remove** (docs/CRAFT-LIBS.md).
 //!
 //! An Extra is `Effect::Extra(Box<Effect>)`: the counterpart's own settings (the same stored
 //! form, the same automation paths) played by the 1.4.0 code below, which is that version's
 //! code as it was (`tests/golden/extra-effects.json` holds its sound, rendered by 1.4.0). The
 //! settings craft's effects have no place for (the Reverb's Width, the Tube-modeled Compressor's
 //! Drive, the Guitar Suite's Tone, the Hiss Reduction's Above) are stored with the effect again
-//! and kept when a session is saved, so "Use the Extra Version" finds them.
+//! and kept when a session is saved, so "Use the Classic Version" finds them.
 
 use crate::audio::{fit, undb};
 use crate::dsp::{Biquad, BqState, EqBand, Effect, FilterKind, Processor};
@@ -40,117 +45,133 @@ const fn pair(base: &'static str, extra: &'static str, note: &'static str, base_
 /// Every effect with an Extra, in the Effects menu's order. The level differences are those of
 /// docs/CRAFT-LIBS.md's table (the golden test signal at the default settings).
 pub const EXTRAS: &[ExtraInfo] = &[
-    pair("Hard Limiter", "Hard Limiter Extra",
+    pair("Dynamics", "Dynamics Classic",
+        "AudioCraft's original Dynamics. It sounds about the same as Dynamics as it opens; with a low limit or a lot of make-up it is up to about 4 dB louder, as its limit clips the peaks instead of limiting them.",
+        "Dynamics Classic is AudioCraft's original version: about the same as it opens, up to about 4 dB louder with a low limit or a lot of make-up."),
+    pair("Dynamics Processing", "Dynamics Processing Classic",
+        "AudioCraft's original Dynamics Processing. It sounds about the same as Dynamics Processing as it opens; once the settings are changed it is louder: a few dB with a low limit or a lot of make-up (its limit clips instead of limiting), and much more with a high Expander Below (its expander is gentler).",
+        "Dynamics Processing Classic is AudioCraft's original version: about the same as it opens, louder once the limit, the make-up or the expander is turned up."),
+    pair("Hard Limiter", "Hard Limiter Classic",
         "AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher.",
-        "Hard Limiter Extra is the older version: no delay, but harsher on loud peaks."),
-    pair("Multiband Compressor", "Multiband Compressor Extra",
+        "Hard Limiter Classic is AudioCraft's original version: no delay, but harsher on loud peaks."),
+    pair("Multiband Compressor", "Multiband Compressor Classic",
         "AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor.",
-        "Multiband Compressor Extra is the older version, a little quieter."),
-    pair("Tube-modeled Compressor", "Tube-modeled Compressor Extra",
+        "Multiband Compressor Classic is AudioCraft's original version, a little quieter."),
+    pair("Single-band Compressor", "Single-band Compressor Classic",
+        "AudioCraft's original compressor. It sounds about the same as Single-band Compressor as it opens; once the settings are changed it can differ by a few dB, mostly louder with a slow attack or a low threshold.",
+        "Single-band Compressor Classic is AudioCraft's original version: about the same as it opens, a few dB different (mostly louder) once the settings are changed."),
+    pair("Tube-modeled Compressor", "Tube-modeled Compressor Classic",
         "AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor.",
-        "Tube-modeled Compressor Extra is the older version, with a Drive setting."),
-    pair("Analog Delay", "Analog Delay Extra",
+        "Tube-modeled Compressor Classic is AudioCraft's original version, with a Drive setting."),
+    pair("Analog Delay", "Analog Delay Classic",
         "AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay.",
-        "Analog Delay Extra is the older version, with a smooth Tone control and a louder sound."),
-    pair("Delay", "Delay Extra",
+        "Analog Delay Classic is AudioCraft's original version, with a smooth Tone control and a louder sound."),
+    pair("Delay", "Delay Classic",
         "AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay.",
-        "Delay Extra is the older version: the dry sound stays at full level as Mix goes up."),
-    pair("FFT Filter", "FFT Filter Extra",
+        "Delay Classic is AudioCraft's original version: the dry sound stays at full level as Mix goes up."),
+    pair("FFT Filter", "FFT Filter Classic",
         "AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less.",
-        "FFT Filter Extra is the older version, which delays the sound less."),
-    pair("Graphic Equalizer", "Graphic Equalizer Extra",
+        "FFT Filter Classic is AudioCraft's original version, which delays the sound less."),
+    pair("Graphic Equalizer", "Graphic Equalizer Classic",
         "AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer.",
-        "Graphic Equalizer Extra is the older version, with differently shaped bands."),
-    pair("Parametric Equalizer", "Parametric Equalizer Extra",
+        "Graphic Equalizer Classic is AudioCraft's original version, with differently shaped bands."),
+    pair("Parametric Equalizer", "Parametric Equalizer Classic",
         "AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting.",
-        "Parametric Equalizer Extra is the older version, whose high-pass and low-pass follow their Q."),
-    pair("Chorus", "Chorus Extra",
+        "Parametric Equalizer Classic is AudioCraft's original version, whose high-pass and low-pass follow their Q."),
+    pair("Chorus", "Chorus Classic",
         "AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus.",
-        "Chorus Extra is the older version: one voice, a little louder."),
-    pair("Chorus/Flanger", "Chorus/Flanger Extra",
+        "Chorus Classic is AudioCraft's original version: one voice, a little louder."),
+    pair("Chorus/Flanger", "Chorus/Flanger Classic",
         "AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger.",
-        "Chorus/Flanger Extra is the older version, a little louder."),
-    pair("Flanger", "Flanger Extra",
+        "Chorus/Flanger Classic is AudioCraft's original version, a little louder."),
+    pair("Flanger", "Flanger Classic",
         "AudioCraft's original flanger, with narrower stereo movement than Flanger.",
-        "Flanger Extra is the older version, with narrower stereo movement."),
-    pair("Phaser", "Phaser Extra",
+        "Flanger Classic is AudioCraft's original version, with narrower stereo movement."),
+    pair("Phaser", "Phaser Classic",
         "AudioCraft's original phaser. It sounds slightly louder than Phaser.",
-        "Phaser Extra is the older version, slightly louder."),
-    pair("Adaptive Noise Reduction", "Adaptive Noise Reduction Extra",
+        "Phaser Classic is AudioCraft's original version, slightly louder."),
+    pair("Adaptive Noise Reduction", "Adaptive Noise Reduction Classic",
         "AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount.",
-        "Adaptive Noise Reduction Extra is the older version: it takes away more and has an amount setting."),
-    pair("Automatic Click Remover", "Automatic Click Remover Extra",
+        "Adaptive Noise Reduction Classic is AudioCraft's original version: it takes away more and has an amount setting."),
+    pair("Automatic Click Remover", "Automatic Click Remover Classic",
         "AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less.",
-        "Automatic Click Remover Extra is the older version, with a different method."),
-    pair("DeNoise", "DeNoise Extra",
+        "Automatic Click Remover Classic is AudioCraft's original version, with a different method."),
+    pair("DeNoise", "DeNoise Classic",
         "AudioCraft's original DeNoise. It takes away more noise than DeNoise.",
-        "DeNoise Extra is the older version, which takes away more."),
-    pair("DeReverb", "DeReverb Extra",
+        "DeNoise Classic is AudioCraft's original version, which takes away more."),
+    pair("DeReverb", "DeReverb Classic",
         "AudioCraft's original DeReverb, with a Reduce By setting and its own method.",
-        "DeReverb Extra is the older version, with a Reduce By setting."),
-    pair("Hiss Reduction", "Hiss Reduction Extra",
+        "DeReverb Classic is AudioCraft's original version, with a Reduce By setting."),
+    pair("Hiss Reduction", "Hiss Reduction Classic",
         "AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone.",
-        "Hiss Reduction Extra is the older version, with an Above frequency."),
-    pair("Convolution Reverb", "Convolution Reverb Extra",
+        "Hiss Reduction Classic is AudioCraft's original version, with an Above frequency."),
+    pair("Convolution Reverb", "Convolution Reverb Classic",
         "AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for.",
-        "Convolution Reverb Extra is the older version, with AudioCraft's own rooms."),
-    pair("Full Reverb", "Full Reverb Extra",
+        "Convolution Reverb Classic is AudioCraft's original version, with its own five rooms."),
+    pair("Full Reverb", "Full Reverb Classic",
         "AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb.",
-        "Full Reverb Extra is the older version, a little louder."),
-    pair("Reverb", "Reverb Extra",
+        "Full Reverb Classic is AudioCraft's original version, a little louder."),
+    pair("Reverb", "Reverb Classic",
         "AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb.",
-        "Reverb Extra is the older version, with a Width setting."),
-    pair("Studio Reverb", "Studio Reverb Extra",
+        "Reverb Classic is AudioCraft's original version, with a Width setting."),
+    pair("Studio Reverb", "Studio Reverb Classic",
         "AudioCraft's original studio reverb, with a different room sound than Studio Reverb.",
-        "Studio Reverb Extra is the older version, with a different room sound."),
-    pair("Surround Reverb", "Surround Reverb Extra",
+        "Studio Reverb Classic is AudioCraft's original version, with a different room sound."),
+    pair("Surround Reverb", "Surround Reverb Classic",
         "AudioCraft's original surround reverb, with a different room sound than Surround Reverb.",
-        "Surround Reverb Extra is the older version, with a different room sound."),
-    pair("Guitar Suite", "Guitar Suite Extra",
+        "Surround Reverb Classic is AudioCraft's original version, with a different room sound."),
+    pair("Guitar Suite", "Guitar Suite Classic",
         "AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite.",
-        "Guitar Suite Extra is the older version, with a Tone setting."),
-    pair("Mastering", "Mastering Extra",
+        "Guitar Suite Classic is AudioCraft's original version, with a Tone setting."),
+    pair("Mastering", "Mastering Classic",
         "AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering.",
-        "Mastering Extra is the older version, a little louder."),
-    pair("Vocal Enhancer", "Vocal Enhancer Extra",
+        "Mastering Classic is AudioCraft's original version, a little louder."),
+    pair("Vocal Enhancer", "Vocal Enhancer Classic",
         "AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer.",
-        "Vocal Enhancer Extra is the older version, louder."),
+        "Vocal Enhancer Classic is AudioCraft's original version, louder."),
 ];
 
-/// The Extras' commands: each opens its effect as `effect.<id>` does (`commands::effect_by_id`),
-/// and the switch of a rack's effect to its Extra. Checked against `EXTRAS` by
+/// The menu entry, button and undo step that turn craft's effect into its Classic.
+pub const SWITCH: &str = "Use the Classic Version";
+
+/// The Classic versions' commands: each opens its effect (`command_effect`), and the switch of a rack's
+/// effect to its Classic. The ids keep 1.6.0's form ("effect.reverb_extra", saved shortcuts name them;
+/// the three added in 1.7.0 follow it). Checked against `EXTRAS` by
 /// `every_extra_has_its_command`.
 pub const COMMANDS: &[crate::commands::Cmd] = &[
-    crate::commands::Cmd { id: "effect.hard_limiter_extra", title: "Hard Limiter Extra", shortcut: "", doc: "AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher." },
-    crate::commands::Cmd { id: "effect.multiband_compressor_extra", title: "Multiband Compressor Extra", shortcut: "", doc: "AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor." },
-    crate::commands::Cmd { id: "effect.tube_modeled_compressor_extra", title: "Tube-modeled Compressor Extra", shortcut: "", doc: "AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor." },
-    crate::commands::Cmd { id: "effect.analog_delay_extra", title: "Analog Delay Extra", shortcut: "", doc: "AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay." },
-    crate::commands::Cmd { id: "effect.delay_extra", title: "Delay Extra", shortcut: "", doc: "AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay." },
-    crate::commands::Cmd { id: "effect.fft_filter_extra", title: "FFT Filter Extra", shortcut: "", doc: "AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less." },
-    crate::commands::Cmd { id: "effect.graphic_equalizer_extra", title: "Graphic Equalizer Extra", shortcut: "", doc: "AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer." },
-    crate::commands::Cmd { id: "effect.parametric_equalizer_extra", title: "Parametric Equalizer Extra", shortcut: "", doc: "AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting." },
-    crate::commands::Cmd { id: "effect.chorus_extra", title: "Chorus Extra", shortcut: "", doc: "AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus." },
-    crate::commands::Cmd { id: "effect.chorus_flanger_extra", title: "Chorus/Flanger Extra", shortcut: "", doc: "AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger." },
-    crate::commands::Cmd { id: "effect.flanger_extra", title: "Flanger Extra", shortcut: "", doc: "AudioCraft's original flanger, with narrower stereo movement than Flanger." },
-    crate::commands::Cmd { id: "effect.phaser_extra", title: "Phaser Extra", shortcut: "", doc: "AudioCraft's original phaser. It sounds slightly louder than Phaser." },
-    crate::commands::Cmd { id: "effect.adaptive_noise_reduction_extra", title: "Adaptive Noise Reduction Extra", shortcut: "", doc: "AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount." },
-    crate::commands::Cmd { id: "effect.automatic_click_remover_extra", title: "Automatic Click Remover Extra", shortcut: "", doc: "AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less." },
-    crate::commands::Cmd { id: "effect.denoise_extra", title: "DeNoise Extra", shortcut: "", doc: "AudioCraft's original DeNoise. It takes away more noise than DeNoise." },
-    crate::commands::Cmd { id: "effect.dereverb_extra", title: "DeReverb Extra", shortcut: "", doc: "AudioCraft's original DeReverb, with a Reduce By setting and its own method." },
-    crate::commands::Cmd { id: "effect.hiss_reduction_extra", title: "Hiss Reduction Extra", shortcut: "", doc: "AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone." },
-    crate::commands::Cmd { id: "effect.convolution_reverb_extra", title: "Convolution Reverb Extra", shortcut: "", doc: "AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for." },
-    crate::commands::Cmd { id: "effect.full_reverb_extra", title: "Full Reverb Extra", shortcut: "", doc: "AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb." },
-    crate::commands::Cmd { id: "effect.reverb_extra", title: "Reverb Extra", shortcut: "", doc: "AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb." },
-    crate::commands::Cmd { id: "effect.studio_reverb_extra", title: "Studio Reverb Extra", shortcut: "", doc: "AudioCraft's original studio reverb, with a different room sound than Studio Reverb." },
-    crate::commands::Cmd { id: "effect.surround_reverb_extra", title: "Surround Reverb Extra", shortcut: "", doc: "AudioCraft's original surround reverb, with a different room sound than Surround Reverb." },
-    crate::commands::Cmd { id: "effect.guitar_suite_extra", title: "Guitar Suite Extra", shortcut: "", doc: "AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite." },
-    crate::commands::Cmd { id: "effect.mastering_extra", title: "Mastering Extra", shortcut: "", doc: "AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering." },
-    crate::commands::Cmd { id: "effect.vocal_enhancer_extra", title: "Vocal Enhancer Extra", shortcut: "", doc: "AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer." },
+    crate::commands::Cmd { id: "effect.dynamics_extra", title: "Dynamics Classic", shortcut: "", doc: "AudioCraft's original Dynamics. It sounds about the same as Dynamics as it opens; with a low limit or a lot of make-up it is up to about 4 dB louder, as its limit clips the peaks instead of limiting them." },
+    crate::commands::Cmd { id: "effect.dynamics_processing_extra", title: "Dynamics Processing Classic", shortcut: "", doc: "AudioCraft's original Dynamics Processing. It sounds about the same as Dynamics Processing as it opens; once the settings are changed it is louder: a few dB with a low limit or a lot of make-up (its limit clips instead of limiting), and much more with a high Expander Below (its expander is gentler)." },
+    crate::commands::Cmd { id: "effect.hard_limiter_extra", title: "Hard Limiter Classic", shortcut: "", doc: "AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher." },
+    crate::commands::Cmd { id: "effect.multiband_compressor_extra", title: "Multiband Compressor Classic", shortcut: "", doc: "AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor." },
+    crate::commands::Cmd { id: "effect.single_band_compressor_extra", title: "Single-band Compressor Classic", shortcut: "", doc: "AudioCraft's original compressor. It sounds about the same as Single-band Compressor as it opens; once the settings are changed it can differ by a few dB, mostly louder with a slow attack or a low threshold." },
+    crate::commands::Cmd { id: "effect.tube_modeled_compressor_extra", title: "Tube-modeled Compressor Classic", shortcut: "", doc: "AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor." },
+    crate::commands::Cmd { id: "effect.analog_delay_extra", title: "Analog Delay Classic", shortcut: "", doc: "AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay." },
+    crate::commands::Cmd { id: "effect.delay_extra", title: "Delay Classic", shortcut: "", doc: "AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay." },
+    crate::commands::Cmd { id: "effect.fft_filter_extra", title: "FFT Filter Classic", shortcut: "", doc: "AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less." },
+    crate::commands::Cmd { id: "effect.graphic_equalizer_extra", title: "Graphic Equalizer Classic", shortcut: "", doc: "AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer." },
+    crate::commands::Cmd { id: "effect.parametric_equalizer_extra", title: "Parametric Equalizer Classic", shortcut: "", doc: "AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting." },
+    crate::commands::Cmd { id: "effect.chorus_extra", title: "Chorus Classic", shortcut: "", doc: "AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus." },
+    crate::commands::Cmd { id: "effect.chorus_flanger_extra", title: "Chorus/Flanger Classic", shortcut: "", doc: "AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger." },
+    crate::commands::Cmd { id: "effect.flanger_extra", title: "Flanger Classic", shortcut: "", doc: "AudioCraft's original flanger, with narrower stereo movement than Flanger." },
+    crate::commands::Cmd { id: "effect.phaser_extra", title: "Phaser Classic", shortcut: "", doc: "AudioCraft's original phaser. It sounds slightly louder than Phaser." },
+    crate::commands::Cmd { id: "effect.adaptive_noise_reduction_extra", title: "Adaptive Noise Reduction Classic", shortcut: "", doc: "AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount." },
+    crate::commands::Cmd { id: "effect.automatic_click_remover_extra", title: "Automatic Click Remover Classic", shortcut: "", doc: "AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less." },
+    crate::commands::Cmd { id: "effect.denoise_extra", title: "DeNoise Classic", shortcut: "", doc: "AudioCraft's original DeNoise. It takes away more noise than DeNoise." },
+    crate::commands::Cmd { id: "effect.dereverb_extra", title: "DeReverb Classic", shortcut: "", doc: "AudioCraft's original DeReverb, with a Reduce By setting and its own method." },
+    crate::commands::Cmd { id: "effect.hiss_reduction_extra", title: "Hiss Reduction Classic", shortcut: "", doc: "AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone." },
+    crate::commands::Cmd { id: "effect.convolution_reverb_extra", title: "Convolution Reverb Classic", shortcut: "", doc: "AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for." },
+    crate::commands::Cmd { id: "effect.full_reverb_extra", title: "Full Reverb Classic", shortcut: "", doc: "AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb." },
+    crate::commands::Cmd { id: "effect.reverb_extra", title: "Reverb Classic", shortcut: "", doc: "AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb." },
+    crate::commands::Cmd { id: "effect.studio_reverb_extra", title: "Studio Reverb Classic", shortcut: "", doc: "AudioCraft's original studio reverb, with a different room sound than Studio Reverb." },
+    crate::commands::Cmd { id: "effect.surround_reverb_extra", title: "Surround Reverb Classic", shortcut: "", doc: "AudioCraft's original surround reverb, with a different room sound than Surround Reverb." },
+    crate::commands::Cmd { id: "effect.guitar_suite_extra", title: "Guitar Suite Classic", shortcut: "", doc: "AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite." },
+    crate::commands::Cmd { id: "effect.mastering_extra", title: "Mastering Classic", shortcut: "", doc: "AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering." },
+    crate::commands::Cmd { id: "effect.vocal_enhancer_extra", title: "Vocal Enhancer Classic", shortcut: "", doc: "AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer." },
     crate::commands::Cmd {
         id: "rack.use_extra_version",
-        title: "Use the Extra Version",
+        title: SWITCH,
         shortcut: "",
-        doc: "Replace the picked rack effect with its Extra (AudioCraft's original version), every setting and automation lane carried over. One undo step.",
+        doc: "Replace the picked rack effect with its Classic (AudioCraft's original version), every setting and automation lane carried over. One undo step.",
     },
 ];
 
@@ -159,9 +180,51 @@ pub fn for_base(name: &str) -> Option<&'static ExtraInfo> {
     EXTRAS.iter().find(|x| x.base == name)
 }
 
-/// The pair the Extra `name` belongs to.
+/// The pair the Classic `name` belongs to.
 pub fn for_extra(name: &str) -> Option<&'static ExtraInfo> {
     EXTRAS.iter().find(|x| x.extra == name)
+}
+
+/// A Classic's name for what 1.6.0 called it ("Reverb Extra", any letter case, and "Graphic
+/// Equalizer Extra (10 Bands)"): scripts and the assistant may still say it. None for any other name.
+pub fn current_name(name: &str) -> Option<String> {
+    let (n, rest) = split_bands(name.trim());
+    let base = n.get(..n.len().checked_sub(" extra".len())?).filter(|_| n.to_lowercase().ends_with(" extra"))?;
+    EXTRAS.iter().find(|x| x.base.eq_ignore_ascii_case(base)).map(|x| format!("{}{rest}", x.extra))
+}
+
+/// A lane only plays while its stored effect name is its slot's effect's (`session::FxAuto`):
+/// the lanes a 1.6.0 session saved for "Reverb Extra" are renamed to "Reverb Classic" on opening.
+pub fn rename_old_lanes(tracks: &mut [crate::session::Track]) {
+    for t in tracks.iter_mut() {
+        for p in t.auto.params.iter_mut() {
+            if let Some(now) = current_name(&p.fx_name) {
+                rename_lane(p, &now);
+            }
+        }
+    }
+}
+
+/// The lanes of rack slot `slot` of `t` follow its effect's new name `name` (craft's effect
+/// turned into its Classic keeps them, with their label).
+pub fn rename_slot_lanes(t: &mut crate::session::Track, slot: usize, name: &str) {
+    let prefix = format!("fx.{slot}.");
+    for p in t.auto.params.iter_mut().filter(|p| p.key.starts_with(&prefix)) {
+        rename_lane(p, name);
+    }
+}
+
+fn rename_lane(p: &mut crate::session::AutoParam, name: &str) {
+    if let Some(rest) = p.label.strip_prefix(&format!("{}: ", p.fx_name)) {
+        p.label = format!("{name}: {rest}");
+    }
+    p.fx_name = name.to_string();
+}
+
+/// The Classic a command of `COMMANDS` opens, at its defaults.
+pub fn command_effect(id: &str) -> Option<Effect> {
+    let c = COMMANDS.iter().find(|c| c.id == id && c.id.starts_with("effect."))?;
+    Effect::all_defaults().into_iter().find(|e| e.name() == c.title)
 }
 
 /// Whether `e` is one of craft's effects that has an Extra.
@@ -289,7 +352,7 @@ pub fn note(e: &Effect) -> Option<String> {
     let mut s = x.base_note.to_string();
     for (label, v, unit) in loaded_old_values(e) {
         let article = if label.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
-        s.push_str(&format!(" This session has {article} {label} of {}{unit} for the Extra version.", show(v)));
+        s.push_str(&format!(" This session has {article} {label} of {}{unit} for the Classic version.", show(v)));
     }
     Some(s)
 }
@@ -309,8 +372,8 @@ fn split_bands(label: &str) -> (&str, &str) {
     }
 }
 
-/// The entry of the Extra the menus put under craft's entry `label`: "Reverb Extra",
-/// "Graphic Equalizer Extra (10 Bands)".
+/// The entry of the Classic the menus put under craft's entry `label`: "Reverb Classic",
+/// "Graphic Equalizer Classic (10 Bands)".
 pub fn menu_extra(label: &str) -> Option<String> {
     let (name, rest) = split_bands(label);
     for_base(name).map(|x| format!("{}{rest}", x.extra))
@@ -394,6 +457,20 @@ fn build(inner: &Effect, rate: f32) -> Option<Box<dyn Processor>> {
             state: vec![],
             gain: undb(master_db),
         }),
+        Effect::Compressor { threshold, ratio, attack_ms, release_ms, makeup } => Box::new(Dynamics {
+            mode: DynMode::Compress { threshold, ratio },
+            att: coef(attack_ms, rate),
+            rel: coef(release_ms, rate),
+            env: 0.0,
+            gain: 1.0,
+            makeup: undb(makeup),
+        }),
+        Effect::DynamicsProcessing { gate_db, comp_db, ratio, ceiling_db, makeup } => {
+            Box::new(DynamicsProc::new(rate, gate_db, comp_db, ratio, ceiling_db, makeup))
+        }
+        Effect::Dynamics { gate_db, comp_db, ratio, limit_db, makeup } => {
+            Box::new(DynamicsProc::new(rate, gate_db, comp_db, ratio, limit_db, makeup))
+        }
         Effect::HardLimiter { ceiling_db, input_boost, release_ms } => Box::new(Limiter {
             ceiling: undb(ceiling_db),
             boost: undb(input_boost),
@@ -2819,6 +2896,131 @@ impl Processor for Maximizer {
     }
 }
 
+#[derive(Clone, Copy)]
+enum DynMode {
+    Compress { threshold: f32, ratio: f32 },
+}
+
+/// 1.4.0's Single-band Compressor (its `Dynamics` in compress mode; the Noise Gate it also
+/// played has no Classic).
+struct Dynamics {
+    mode: DynMode,
+    att: f32,
+    rel: f32,
+    env: f32,
+    gain: f32,
+    makeup: f32,
+}
+impl Processor for Dynamics {
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        let Some(f) = fresh.as_any().downcast_ref::<Dynamics>() else {
+            return false;
+        };
+        self.mode = f.mode;
+        self.att = f.att;
+        self.rel = f.rel;
+        self.makeup = f.makeup;
+        true
+    }
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        let n = buf.first().map(|c| c.len()).unwrap_or(0);
+        for i in 0..n {
+            let lvl = buf.iter().map(|c| c[i].abs()).fold(0.0f32, f32::max);
+            // peak envelope follower
+            let k = if lvl > self.env { self.att } else { self.rel };
+            self.env = lvl + k * (self.env - lvl);
+            let env_db = crate::audio::db(self.env);
+            let target = match self.mode {
+                DynMode::Compress { threshold, ratio } => {
+                    if env_db > threshold {
+                        undb((threshold + (env_db - threshold) / ratio) - env_db)
+                    } else {
+                        1.0
+                    }
+                }
+            };
+            let k2 = if target < self.gain {
+                self.att
+            } else {
+                self.rel
+            };
+            self.gain = target + k2 * (self.gain - target);
+            let g = self.gain * self.makeup;
+            for c in buf.iter_mut() {
+                c[i] *= g;
+            }
+        }
+    }
+}
+
+pub struct DynamicsProc {
+    gate_thr: f32,
+    comp: Comp,
+    ceiling: f32,
+    env: f32,
+    gg: f32,
+    att: f32,
+    rel: f32,
+    makeup: f32,
+}
+
+impl DynamicsProc {
+    pub fn new(
+        rate: f32,
+        gate_db: f32,
+        comp_db: f32,
+        ratio: f32,
+        ceiling_db: f32,
+        makeup_db: f32,
+    ) -> Self {
+        DynamicsProc {
+            gate_thr: gate_db,
+            comp: Comp::new(rate, comp_db, ratio, 8.0, 150.0),
+            ceiling: undb(ceiling_db),
+            env: 0.0,
+            gg: 1.0,
+            att: coef(2.0, rate),
+            rel: coef(120.0, rate),
+            makeup: undb(crate::audio::fit(makeup_db, -150.0, 150.0)),
+        }
+    }
+}
+
+impl Processor for DynamicsProc {
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        let Some(f) = fresh.as_any().downcast_ref::<DynamicsProc>() else {
+            return false;
+        };
+        self.gate_thr = f.gate_thr;
+        self.comp.take_settings(&f.comp);
+        self.ceiling = f.ceiling;
+        self.att = f.att;
+        self.rel = f.rel;
+        self.makeup = f.makeup;
+        true
+    }
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        let n = frames(buf);
+        for i in 0..n {
+            let lvl = buf.iter().map(|c| c[i].abs()).fold(0.0f32, f32::max);
+            env_follow(&mut self.env, lvl, self.att, self.rel);
+            // 1:3 downward expansion below the gate threshold
+            let d = crate::audio::db(self.env);
+            let target = if d < self.gate_thr {
+                undb(((d - self.gate_thr) * 2.0).max(-80.0))
+            } else {
+                1.0
+            };
+            let k = if target < self.gg { self.att } else { self.rel };
+            self.gg = target + k * (self.gg - target);
+            let g = self.gg * self.comp.gain_for(lvl) * self.makeup;
+            for c in buf.iter_mut() {
+                c[i] = (c[i] * g).clamp(-self.ceiling, self.ceiling);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- tests
 
 /// 1.4.0's own tests of the code above, back with it (they left with it in 1.5.0).
@@ -3073,7 +3275,7 @@ mod tests {
         let all = Effect::all_defaults();
         assert_eq!(extras().len(), EXTRAS.len(), "one Extra per pair");
         for x in EXTRAS {
-            assert_eq!(x.extra, format!("{} Extra", x.base));
+            assert_eq!(x.extra, format!("{} Classic", x.base));
             assert!(x.note.starts_with("AudioCraft's original"), "{}: {}", x.extra, x.note);
             assert!(x.base_note.starts_with(x.extra), "{}: craft's note names the Extra", x.base);
             let base = all.iter().find(|e| e.name() == x.base).unwrap_or_else(|| panic!("{}", x.base));
@@ -3096,7 +3298,7 @@ mod tests {
         // the graphic equalizer's three entries each have theirs, with their band count
         for n in [10, 20, 30] {
             let label = menu_extra(&format!("Graphic Equalizer ({n} Bands)")).expect("an Extra entry");
-            assert_eq!(label, format!("Graphic Equalizer Extra ({n} Bands)"));
+            assert_eq!(label, format!("Graphic Equalizer Classic ({n} Bands)"));
             match crate::menus::effect_named(&label) {
                 Some(Effect::Extra(inner)) => assert!(matches!(*inner, Effect::GraphicEq { ref gains, .. } if gains.len() == n)),
                 other => panic!("{label}: {other:?}"),
@@ -3104,7 +3306,7 @@ mod tests {
             assert_eq!(menu_note(&label), for_base("Graphic Equalizer").map(|x| x.note));
         }
         // nothing else has one: an Extra is never nested, a plug-in has none
-        assert!(extra_name(&named("Amplify")).is_none() && to_extra(&named("Reverb Extra")).is_none());
+        assert!(extra_name(&named("Amplify")).is_none() && to_extra(&named("Reverb Classic")).is_none());
     }
 
     /// The notes say what is true of the settings: an Extra-only setting is the Extra's (at its
@@ -3144,12 +3346,12 @@ mod tests {
             *drive = Some(5.0);
         }
         let n = note(&tube).expect("a note");
-        assert!(n.ends_with("This session has a Drive of 5 for the Extra version."), "{n}");
+        assert!(n.ends_with("This session has a Drive of 5 for the Classic version."), "{n}");
         let mut hiss = named("Hiss Reduction");
         if let Effect::SpectralRepair { cutoff_hz, .. } = &mut hiss {
             *cutoff_hz = Some(6000.0);
         }
-        assert!(note(&hiss).unwrap_or_default().contains("This session has an Above of 6000 Hz for the Extra version."));
+        assert!(note(&hiss).unwrap_or_default().contains("This session has an Above of 6000 Hz for the Classic version."));
         // and the Extra takes it over
         match to_extra(&tube) {
             Some(Effect::Extra(inner)) => assert!(matches!(*inner, Effect::TubeCompressor { drive: Some(d), .. } if d == 5.0)),
@@ -3308,6 +3510,12 @@ mod tests {
         assert_eq!(h.app.session_hist_pos, steps + 1, "one undo step");
         let lane = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().find(|p| p.key == "fx.0.threshold").map(|p| p.env.clone());
         assert_eq!(lane(&h), Some(vec![(0.0, -30.0), (1.0, -10.0)]), "its lane stays");
+        let named_for = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().find(|p| p.key == "fx.0.threshold").map(|p| p.fx_name.clone());
+        assert_eq!(named_for(&h).as_deref(), Some("Tube-modeled Compressor Classic"), "and names the Classic, so it plays");
+        {
+            let t = &h.app.session.as_ref().unwrap().tracks[0];
+            assert_eq!(crate::lanes::lane_problem(t, t.auto.params.iter().find(|p| p.key == "fx.0.threshold").unwrap()), None);
+        }
         let mut x = slot.effect.clone();
         assert!(x.set_auto_param("threshold", -12.0) && x.set_auto_param("drive", 0.2), "and moves the Extra's settings");
         assert!(h.run("rack.use_extra_version").is_err(), "an Extra has no Extra");
@@ -3316,6 +3524,7 @@ mod tests {
         h.app.rack_selected = Some(0);
         h.app.undo();
         assert_eq!(h.app.session.as_ref().unwrap().tracks[0].rack[0].effect, tube, "undone");
+        assert_eq!(named_for(&h).as_deref(), Some("Tube-modeled Compressor"), "its lane too");
         assert_eq!(lane(&h), Some(vec![(0.0, -30.0), (1.0, -10.0)]));
         h.app.redo();
         assert_eq!(h.app.session.as_ref().unwrap().tracks[0].rack[0].effect, Effect::Extra(Box::new(tube)), "redone");
@@ -3325,11 +3534,51 @@ mod tests {
     /// did; craft's effect reports its own.
     #[test]
     fn an_extra_reports_its_own_delay() {
-        for (name, want) in [("FFT Filter Extra", 512 + 511), ("Automatic Click Remover Extra", CLICK_LOOK), ("Delay Extra", 0)] {
+        for (name, want) in [("FFT Filter Classic", 512 + 511), ("Automatic Click Remover Classic", CLICK_LOOK), ("Delay Classic", 0)] {
             let got = named(name).make(48_000.0).latency();
             assert_eq!(got, want, "{name}");
         }
-        assert_eq!(named("Convolution Reverb Extra").make(48_000.0).latency() % CONV_BLOCK, 0);
-        assert_ne!(named("FFT Filter").make(48_000.0).latency(), named("FFT Filter Extra").make(48_000.0).latency());
+        assert_eq!(named("Convolution Reverb Classic").make(48_000.0).latency() % CONV_BLOCK, 0);
+        assert_ne!(named("FFT Filter").make(48_000.0).latency(), named("FFT Filter Classic").make(48_000.0).latency());
+    }
+
+    /// What 1.6.0 saved and said keeps working under the Classic names (1.7.0): the 1.6.0 names in
+    /// scripts and the assistant's tools, the command ids saved shortcuts name, and a session
+    /// with a Classic ("Extra" in the file, as 1.6.0 wrote it) and its lanes, which play again.
+    #[test]
+    fn what_1_6_0_saved_still_works() {
+        assert_eq!(current_name("Reverb Extra").as_deref(), Some("Reverb Classic"));
+        assert_eq!(current_name(" tube-modeled compressor extra ").as_deref(), Some("Tube-modeled Compressor Classic"));
+        assert_eq!(current_name("Graphic Equalizer Extra (20 Bands)").as_deref(), Some("Graphic Equalizer Classic (20 Bands)"));
+        assert!(current_name("Reverb").is_none() && current_name("Amplify Extra").is_none() && current_name("Extra").is_none());
+        assert_eq!(crate::mcp::effect_named("Reverb Extra"), Some(named("Reverb Classic")));
+        assert_eq!(crate::mcp::effect_named("reverb classic"), Some(named("Reverb Classic")));
+        assert_eq!(crate::commands::find("effect.reverb_extra").map(|c| c.title), Some("Reverb Classic"));
+        assert_eq!(command_effect("effect.reverb_extra"), Some(named("Reverb Classic")));
+        assert_eq!(command_effect("effect.dynamics_extra"), Some(named("Dynamics Classic")));
+        assert_eq!(crate::commands::find("rack.use_extra_version").map(|c| c.title), Some(SWITCH));
+        // a session as 1.6.0 saved it: the effect stored as "Extra", its lane named "Reverb Extra"
+        let dir = std::env::temp_dir().join(format!("audiocraft-v2names-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("from 1.6.0.acsession");
+        let mut s = crate::session::Session::new("From 1.6.0", 48_000, 0);
+        let i = s.add_track(true);
+        s.tracks[i].rack = vec![EffectSlot::new(named("Reverb Classic"))];
+        let k = s.tracks[i].auto.param_mut("fx.0.room", "Reverb Extra: Room Size", "Reverb Extra", 0.0, 1.0);
+        s.tracks[i].auto.params[k].env = vec![(0.0, 0.2), (1.0, 0.9)];
+        s.path = Some(file.clone());
+        let mut h = crate::tests_app::Harness::new(false, true);
+        h.app.session = Some(s);
+        h.app.save_session(false);
+        let text = std::fs::read_to_string(&file).expect("saved");
+        assert!(text.contains("\"Extra\"") && text.contains("\"Reverb Extra\""), "(stored as 1.6.0 stored it)");
+        let mut h = crate::tests_app::Harness::new(false, true);
+        h.app.try_load_session(&file).expect("opens");
+        let t = &h.app.session.as_ref().unwrap().tracks[i];
+        assert_eq!(t.rack[0].effect.name(), "Reverb Classic");
+        let lane = t.auto.params.iter().find(|p| p.key == "fx.0.room").expect("the lane");
+        assert_eq!((lane.fx_name.as_str(), lane.label.as_str()), ("Reverb Classic", "Reverb Classic: Room Size"));
+        assert_eq!(crate::lanes::lane_problem(t, lane), None, "it plays");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

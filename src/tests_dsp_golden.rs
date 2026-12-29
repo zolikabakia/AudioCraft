@@ -9,7 +9,7 @@
 //!   every setting moved, recorded from 1.5.0, when most of them moved onto craft-libs' effects
 //!   (`fxcraft`).
 //!
-//! - `tests/golden/extra-effects.json`: the Extras (1.6.0, `fxextra`), rendered by 1.4.0
+//! - `tests/golden/extra-effects.json`: the Classic versions (1.6.0's Extras, `fxextra`), rendered by 1.4.0
 //!   (b4899030) itself: each case's settings as 1.4.0 stored them, and its sound (the same
 //!   signal and fingerprint as here; defaults, settings at 37 % and 81 % of their ranges, and the
 //!   cases a setting outside those does: the equalizers' pass filters and band counts, the
@@ -300,5 +300,5 @@ fn extra_effects_sound_as_1_4_0_did() {
             }
         }
     }
-    assert!(bad.is_empty(), "Extras that do not sound as 1.4.0 did:\n{}", bad.join("\n"));
+    assert!(bad.is_empty(), "Classic versions that do not sound as 1.4.0 did:\n{}", bad.join("\n"));
 }

@@ -176,8 +176,9 @@ Fields: `name` and `index` (read only), `enabled`, `mix` (0..1). Methods: `e:par
 `{name=, label=, value=, min=, max=}`), `e:get("name")`, `e:set("name", value)`.
 
 Many effects come in two versions: craft-libs' (the plain name, the default) and AudioCraft's
-original, named "<Name> Extra" (`t:add_effect("Reverb Extra")`), with the settings it had up to
-1.4.0 (the Reverb Extra's `width`, for one). docs/CRAFT-LIBS.md lists how each pair differs.
+original, older one, named "<Name> Classic" (`t:add_effect("Reverb Classic")`), with the settings it had up
+to 1.4.0 (the Reverb Classic's `width`, for one). The 1.6.0 name "<Name> Extra" is still taken.
+docs/CRAFT-LIBS.md lists how each pair differs.
 
 ```lua
 local e = session.track("Guitar"):add_effect("Delay")

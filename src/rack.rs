@@ -696,10 +696,16 @@ impl App {
             return Err("Show a rack first.".into());
         };
         let slot = slots.get_mut(i).ok_or("That rack slot is empty.")?;
-        let x = crate::fxextra::to_extra(&slot.effect).ok_or_else(|| format!("{} has no Extra version.", slot.effect.name()))?;
+        let x = crate::fxextra::to_extra(&slot.effect).ok_or_else(|| format!("{} has no Classic version.", slot.effect.name()))?;
         let name = x.name().to_string();
         slot.effect = x;
-        self.rack_set(t, slots, Some("Use the Extra Version"));
+        // its lanes follow it: a lane plays only while it names its slot's effect
+        if let RackTarget::Track(ti) = t
+            && let Some(tr) = self.session.as_mut().and_then(|s| s.tracks.get_mut(ti))
+        {
+            crate::fxextra::rename_slot_lanes(tr, i, &name);
+        }
+        self.rack_set(t, slots, Some(crate::fxextra::SWITCH));
         self.status = format!("Slot {} now plays {name}", i + 1);
         Ok(())
     }
@@ -1034,7 +1040,7 @@ impl App {
                 });
                 ui.separator();
                 // craft's effect with an Extra (1.6.0): switch it here too
-                if crate::fxextra::has_extra(&s.effect) && crate::cw::button_if(ui, true, "Use the Extra Version").clicked() {
+                if crate::fxextra::has_extra(&s.effect) && crate::cw::button_if(ui, true, crate::fxextra::SWITCH).clicked() {
                     want_extra = true;
                 }
                 if let Effect::Plugin { id, .. } = &s.effect
@@ -1085,7 +1091,7 @@ impl App {
             self.rack_set(t, slots.clone(), None);
         }
         if want_extra && let Err(e) = self.use_extra_version(t, i) {
-            self.message("Use the Extra Version", &e);
+            self.message(crate::fxextra::SWITCH, &e);
         }
         if want_editor
             && let Err(e) = self.plug_open(t, i) {
@@ -1486,7 +1492,7 @@ impl App {
                         }
                         // craft's effect with an Extra (1.6.0): only there, not greyed elsewhere
                         if can_extra
-                            && crate::cmenu::item(ui, true, "Use the Extra Version", "", "Play AudioCraft's original version of this effect, with these settings.")
+                            && crate::cmenu::item(ui, true, crate::fxextra::SWITCH, "", "Play AudioCraft's original version of this effect (its Classic version), with these settings.")
                                 .clicked()
                         {
                             use_extra = Some(i);
@@ -1722,7 +1728,7 @@ impl App {
         if let Some(i) = use_extra
             && let Err(e) = self.use_extra_version(t, i)
         {
-            self.message("Use the Extra Version", &e);
+            self.message(crate::fxextra::SWITCH, &e);
         }
         let stored_now = self.rack_get(t).map(|r| r.1);
         if stored_now.as_ref() == Some(&orig) && slots != orig {

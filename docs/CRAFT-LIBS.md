@@ -373,7 +373,7 @@ Loudness Meters pass the sound untouched as before and now measure with craft's 
 ignored): the Reverb's Width, the Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the
 Hiss Reduction's Above frequency, the DeReverb's Reduce By and the Adaptive Noise Reduction's
 amount, and the SoundCraft Bit Crusher's Noise. (1.6.0: they are kept with the effect again and
-used by its Extra; see "Both versions" below.) The Parametric Equalizer's high- and low-pass Q has
+used by its Classic version; see "Both versions" below.) The Parametric Equalizer's high- and low-pass Q has
 no effect (craft's are Butterworth slopes).
 
 The level change is that of the golden test signal (two tones, clicks, a noise burst; 0.75 s and
@@ -400,8 +400,8 @@ holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback
 | Analog Delay | own | `analog_delay` | delay time in the middle, the sides spread apart around it; feedback, trash; tone as mode (6.5, 5, 3.2 kHz); dry 1 - mix/2, wet mix | -6.1 dB; the left side half the spread earlier; tone in three steps |
 | DeEsser | own | `deesser` | frequency, threshold, max reduction | +0.2 dB |
 | Multiband Compressor | 3 bands | `multiband_compressor` | crossovers (the third at the top), thresholds, ratio, output | +3.1 dB |
-| Dynamics Processing | own | `dynamics_rack` | 1:3 expander, compressor (8/150 ms), limiter, output | -0.2 dB |
-| Dynamics | own | `dynamics_rack` | gate, compressor, limiter, make-up | +0.3 dB |
+| Dynamics Processing | own | `dynamics_rack` | 1:3 expander, compressor (8/150 ms), limiter; make-up before the limit (1.7.0) | -0.2 dB |
+| Dynamics | own | `dynamics_rack` | gate, compressor, limiter; make-up before the limit (1.7.0) | +0.3 dB |
 | Tube-modeled Compressor | compressor and saturation | `tube_compressor` | threshold, ratio, attack, release, output | -5.2 dB (no Drive) |
 | Channel Mixer | matrix | `channel_mixer` | the four amounts | the same |
 | Graphic Equalizer | peak biquads | `graphic_eq_10/20/30` | each band, master | the same when flat; bands at the standard centres |
@@ -428,67 +428,92 @@ a file, and every setting 1.0.6 saved (`tests/fixtures/effects-1.0.6.json`) stil
 the conversions (gain, filter, distortion level, delay times and spread, reverb times, the FFT
 curve) are checked one by one, and the goldens hold the new sound.
 
-## Both versions: craft's effects and the Extras (1.6.0, the person's decision, 2026-12-29)
+## Both versions: craft's effects and the Classic ones (1.6.0 and 1.7.0, the person's decision, 2026-12-29)
 
 After 1.5.0 the person asked for AudioCraft's own effects back beside craft's ("can you add back
 the other effects but with notes? like reverb extra?"). **Both versions are kept on purpose:
-the Extras are not leftovers of the 1.5.0 move, and craft's are not duplicates. Do not remove
-either.** Craft's effects keep their names and stay the default; each of AudioCraft's own comes
-back as "<Name> Extra", right under its counterpart in the Effects menu and the rack's list.
+the Classic ones are not leftovers of the 1.5.0 move, and craft's are not duplicates. Do not
+remove either.** Craft's effects keep their names and stay the default; each of AudioCraft's own
+comes back as "<Name> Classic" (1.6.0 called them "<Name> Extra"; 1.6.0 was not released),
+right under its counterpart in the Effects menu and the rack's list. Classic is the older,
+original version, and every note says so.
 
-- **Their own kind:** an Extra is `Effect::Extra` around its counterpart's stored settings
-  (`src/fxextra.rs`), so craft's effects and 1.5.0 sessions are untouched, and an Extra has
-  the same automation paths, plus its own. It has its command (`effect.<name>_extra`), and is
-  in scripts (`add_effect("Reverb Extra")`) and the assistant's `list_effects`.
-- **The sound is 1.4.0's:** its code is back in `src/fxextra.rs` as it was in b4899030, with
-  its tests. `tests/golden/extra-effects.json` was rendered by b4899030 itself (87 cases); each
-  Extra gives the same fingerprint to the bit on Windows x86_64, and the same levels elsewhere.
+- **Their own kind:** a Classic effect is `Effect::Extra` around its counterpart's stored
+  settings (`src/fxextra.rs`), so craft's effects and 1.5.0 sessions are untouched, and it has
+  the same automation paths, plus its own. It has its command (`effect.<name>_extra`), and is in
+  scripts (`add_effect("Reverb Classic")`) and the assistant's `list_effects`.
+- **What 1.6.0 stored stays readable:** the `Extra` variant in sessions, the `effect.<name>_extra`
+  command ids (saved shortcuts) and `rack.use_extra_version` keep their names; lanes saved for
+  "<Name> Extra" are renamed when the session opens, so they play; scripts and the assistant
+  still take "Reverb Extra" (`fxextra::current_name`; test `what_1_6_0_saved_still_works`).
+- **The sound is 1.4.0's:** its code is back in `src/fxextra.rs` as it was in b4899030, with its
+  tests. `tests/golden/extra-effects.json` was rendered by b4899030 itself (102 cases; the three
+  dynamics effects added in 1.7.0 at their defaults, at changed settings and with make-up cuts and
+  boosts); each Classic effect gives the same fingerprint to the bit on Windows x86_64, and the
+  same levels elsewhere.
 - **The old settings stay with the effect:** the Reverb's Width, the Tube-modeled Compressor's
   Drive, the Guitar Suite's Tone and the Hiss Reduction's Above are stored with craft's effect
   again (unused by it, left out of its automation) and kept when a session is saved. Nothing is
-  converted by itself: **Use the Extra Version** (the effect's dialog and rack window, the slot's
-  menu, `rack.use_extra_version`; one undo step) turns craft's effect into its Extra with every
-  setting, the kept old ones too, and its automation lanes. Craft's effect's note says when the
-  session holds such a value ("This session has a Drive of 5 for the Extra version").
-- **An older AudioCraft** (1.5.0 and before) refuses a session that holds an Extra, as it
+  converted by itself: **Use the Classic Version** (the effect's dialog and rack window, the
+  slot's menu, `rack.use_extra_version`; one undo step) turns craft's effect into its Classic
+  version with every setting, the kept old ones too, and its automation lanes. Craft's effect's
+  note says when the session holds such a value ("This session has a Drive of 5 for the Classic
+  version").
+- **An older AudioCraft** (1.5.0 and before) refuses a session that holds a Classic effect, as it
   refuses any effect it does not know (REVIEW item 92): it names the part it cannot read
   ("tracks (unknown variant `Extra` ...)"), opens nothing, writes nothing, and Open Recent keeps
   the entry.
-- **Left out:** the effects that sound about the same at their defaults (Amplify, Simple Filter,
-  Single-band Compressor, Noise Gate, Distortion, DeHummer, Stereo Expander, DeEsser, Dynamics
-  Processing, Dynamics, Channel Mixer, Notch Filter, Scientific Filter; the Loudness Meters pass
-  the sound untouched), and the SoundCraft Ring Modulator and Bit Crusher, whose code came from
-  the SoundCraft project, not AudioCraft, and left `vendor/soundcraft-dsp` with CraftLibs task 4.
+- **The dynamics effects (1.7.0):** Dynamics, Dynamics Processing and Single-band Compressor sound
+  about the same at their defaults, but not once their settings change, so they have Classic
+  versions too. Looking at why showed a fault of ours: AudioCraft's Dynamics and Dynamics
+  Processing apply their make-up before their limit, but 1.5.0 sent the Dynamics' make-up to
+  craft's compressor make-up, which takes only 0 to 30 dB (a cut, from a lane or a script, played
+  up to 30 dB louder: +21 dB in the golden test), and the Dynamics Processing's to craft's output
+  gain after its limiter (a boost passed the limit by as much, a cut came twice: -8 dB). Both now
+  go in before the limit (`fxcraft::makeup_before_limit`, test
+  `dynamics_makeup_comes_before_the_limit`). What still differs is craft's design: its limiter
+  limits where ours clipped (up to about 4 dB quieter with a low limit or a big boost), its
+  expander is stronger (about 12 dB quieter with Expander Below at -10 dB), and its compressor's
+  attack differs and stops at 300 ms (the -6.5 dB of the golden test came from an automation-only
+  attack of 740 ms; at the knobs' values within 2 dB).
+- **Left out:** the effects that sound about the same (Amplify, Simple Filter, Noise Gate,
+  Distortion, DeHummer, Stereo Expander, DeEsser, Channel Mixer, Notch Filter, Scientific Filter;
+  the Loudness Meters pass the sound untouched), and the SoundCraft Ring Modulator and Bit
+  Crusher, whose code came from the SoundCraft project, not AudioCraft, and left
+  `vendor/soundcraft-dsp` with CraftLibs task 4.
 
 The notes, as `fxextra::EXTRAS` has them (`the_notes_are_in_the_docs` checks this table):
 
-| Extra | Its note | The note on craft's effect |
+| Classic | Its note | The note on craft's effect |
 |---|---|---|
-| Hard Limiter Extra | AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher. | Hard Limiter Extra is the older version: no delay, but harsher on loud peaks. |
-| Multiband Compressor Extra | AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor. | Multiband Compressor Extra is the older version, a little quieter. |
-| Tube-modeled Compressor Extra | AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor. | Tube-modeled Compressor Extra is the older version, with a Drive setting. |
-| Analog Delay Extra | AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay. | Analog Delay Extra is the older version, with a smooth Tone control and a louder sound. |
-| Delay Extra | AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay. | Delay Extra is the older version: the dry sound stays at full level as Mix goes up. |
-| FFT Filter Extra | AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less. | FFT Filter Extra is the older version, which delays the sound less. |
-| Graphic Equalizer Extra | AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer. | Graphic Equalizer Extra is the older version, with differently shaped bands. |
-| Parametric Equalizer Extra | AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting. | Parametric Equalizer Extra is the older version, whose high-pass and low-pass follow their Q. |
-| Chorus Extra | AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus. | Chorus Extra is the older version: one voice, a little louder. |
-| Chorus/Flanger Extra | AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger. | Chorus/Flanger Extra is the older version, a little louder. |
-| Flanger Extra | AudioCraft's original flanger, with narrower stereo movement than Flanger. | Flanger Extra is the older version, with narrower stereo movement. |
-| Phaser Extra | AudioCraft's original phaser. It sounds slightly louder than Phaser. | Phaser Extra is the older version, slightly louder. |
-| Adaptive Noise Reduction Extra | AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount. | Adaptive Noise Reduction Extra is the older version: it takes away more and has an amount setting. |
-| Automatic Click Remover Extra | AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less. | Automatic Click Remover Extra is the older version, with a different method. |
-| DeNoise Extra | AudioCraft's original DeNoise. It takes away more noise than DeNoise. | DeNoise Extra is the older version, which takes away more. |
-| DeReverb Extra | AudioCraft's original DeReverb, with a Reduce By setting and its own method. | DeReverb Extra is the older version, with a Reduce By setting. |
-| Hiss Reduction Extra | AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone. | Hiss Reduction Extra is the older version, with an Above frequency. |
-| Convolution Reverb Extra | AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for. | Convolution Reverb Extra is the older version, with AudioCraft's own rooms. |
-| Full Reverb Extra | AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb. | Full Reverb Extra is the older version, a little louder. |
-| Reverb Extra | AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb. | Reverb Extra is the older version, with a Width setting. |
-| Studio Reverb Extra | AudioCraft's original studio reverb, with a different room sound than Studio Reverb. | Studio Reverb Extra is the older version, with a different room sound. |
-| Surround Reverb Extra | AudioCraft's original surround reverb, with a different room sound than Surround Reverb. | Surround Reverb Extra is the older version, with a different room sound. |
-| Guitar Suite Extra | AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite. | Guitar Suite Extra is the older version, with a Tone setting. |
-| Mastering Extra | AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering. | Mastering Extra is the older version, a little louder. |
-| Vocal Enhancer Extra | AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer. | Vocal Enhancer Extra is the older version, louder. |
+| Dynamics Classic | AudioCraft's original Dynamics. It sounds about the same as Dynamics as it opens; with a low limit or a lot of make-up it is up to about 4 dB louder, as its limit clips the peaks instead of limiting them. | Dynamics Classic is AudioCraft's original version: about the same as it opens, up to about 4 dB louder with a low limit or a lot of make-up. |
+| Dynamics Processing Classic | AudioCraft's original Dynamics Processing. It sounds about the same as Dynamics Processing as it opens; once the settings are changed it is louder: a few dB with a low limit or a lot of make-up (its limit clips instead of limiting), and much more with a high Expander Below (its expander is gentler). | Dynamics Processing Classic is AudioCraft's original version: about the same as it opens, louder once the limit, the make-up or the expander is turned up. |
+| Hard Limiter Classic | AudioCraft's original limiter. It does not look ahead, so it adds no delay, but it holds loud peaks down at once and can sound harsher. | Hard Limiter Classic is AudioCraft's original version: no delay, but harsher on loud peaks. |
+| Multiband Compressor Classic | AudioCraft's original three-band compressor. It sounds about 3 dB quieter than Multiband Compressor. | Multiband Compressor Classic is AudioCraft's original version, a little quieter. |
+| Single-band Compressor Classic | AudioCraft's original compressor. It sounds about the same as Single-band Compressor as it opens; once the settings are changed it can differ by a few dB, mostly louder with a slow attack or a low threshold. | Single-band Compressor Classic is AudioCraft's original version: about the same as it opens, a few dB different (mostly louder) once the settings are changed. |
+| Tube-modeled Compressor Classic | AudioCraft's original tube compressor. Has a Drive setting for tube warmth; sounds about 5 dB louder than Tube-modeled Compressor. | Tube-modeled Compressor Classic is AudioCraft's original version, with a Drive setting. |
+| Analog Delay Classic | AudioCraft's original analog delay. Its Tone moves smoothly instead of in three steps, and it sounds about 6 dB louder than Analog Delay. | Analog Delay Classic is AudioCraft's original version, with a smooth Tone control and a louder sound. |
+| Delay Classic | AudioCraft's original delay. The dry sound stays at full level as Mix goes up, so it sounds about 3 dB louder than Delay. | Delay Classic is AudioCraft's original version: the dry sound stays at full level as Mix goes up. |
+| FFT Filter Classic | AudioCraft's original FFT filter. It follows the curve with a shorter filter, so it delays the sound less. | FFT Filter Classic is AudioCraft's original version, which delays the sound less. |
+| Graphic Equalizer Classic | AudioCraft's original graphic equalizer. Its bands are shaped differently, so neighbouring sliders add up differently than in Graphic Equalizer. | Graphic Equalizer Classic is AudioCraft's original version, with differently shaped bands. |
+| Parametric Equalizer Classic | AudioCraft's original parametric equalizer. Its high-pass and low-pass follow their Q setting. | Parametric Equalizer Classic is AudioCraft's original version, whose high-pass and low-pass follow their Q. |
+| Chorus Classic | AudioCraft's original chorus: one voice instead of three, about 4 dB louder than Chorus. | Chorus Classic is AudioCraft's original version: one voice, a little louder. |
+| Chorus/Flanger Classic | AudioCraft's original Chorus/Flanger. It sounds about 4 dB louder than Chorus/Flanger. | Chorus/Flanger Classic is AudioCraft's original version, a little louder. |
+| Flanger Classic | AudioCraft's original flanger, with narrower stereo movement than Flanger. | Flanger Classic is AudioCraft's original version, with narrower stereo movement. |
+| Phaser Classic | AudioCraft's original phaser. It sounds slightly louder than Phaser. | Phaser Classic is AudioCraft's original version, slightly louder. |
+| Adaptive Noise Reduction Classic | AudioCraft's original noise reduction. It takes away more noise than Adaptive Noise Reduction and has a Noise Reduction amount. | Adaptive Noise Reduction Classic is AudioCraft's original version: it takes away more and has an amount setting. |
+| Automatic Click Remover Classic | AudioCraft's original click remover, with its own way of finding and mending clicks. It delays the sound less. | Automatic Click Remover Classic is AudioCraft's original version, with a different method. |
+| DeNoise Classic | AudioCraft's original DeNoise. It takes away more noise than DeNoise. | DeNoise Classic is AudioCraft's original version, which takes away more. |
+| DeReverb Classic | AudioCraft's original DeReverb, with a Reduce By setting and its own method. | DeReverb Classic is AudioCraft's original version, with a Reduce By setting. |
+| Hiss Reduction Classic | AudioCraft's original hiss reduction. It works only above its Above frequency, so the lower sound is left alone. | Hiss Reduction Classic is AudioCraft's original version, with an Above frequency. |
+| Convolution Reverb Classic | AudioCraft's original convolution reverb, with its own five rooms (the cathedral rings for 6 seconds). It delays the sound more, which playback makes up for. | Convolution Reverb Classic is AudioCraft's original version, with its own five rooms. |
+| Full Reverb Classic | AudioCraft's original full reverb. It sounds about 2 dB louder than Full Reverb. | Full Reverb Classic is AudioCraft's original version, a little louder. |
+| Reverb Classic | AudioCraft's original reverb. Has a Width setting; sounds a little louder than Reverb. | Reverb Classic is AudioCraft's original version, with a Width setting. |
+| Studio Reverb Classic | AudioCraft's original studio reverb, with a different room sound than Studio Reverb. | Studio Reverb Classic is AudioCraft's original version, with a different room sound. |
+| Surround Reverb Classic | AudioCraft's original surround reverb, with a different room sound than Surround Reverb. | Surround Reverb Classic is AudioCraft's original version, with a different room sound. |
+| Guitar Suite Classic | AudioCraft's original guitar suite. Has a Tone setting and its own amp sound, about 8 dB louder than Guitar Suite. | Guitar Suite Classic is AudioCraft's original version, with a Tone setting. |
+| Mastering Classic | AudioCraft's original mastering chain. It sounds about 2 dB louder than Mastering. | Mastering Classic is AudioCraft's original version, a little louder. |
+| Vocal Enhancer Classic | AudioCraft's original vocal enhancer. It sounds about 5 dB louder than Vocal Enhancer. | Vocal Enhancer Classic is AudioCraft's original version, louder. |
 
 ## Where the move onto craft-libs stands
 

@@ -1443,7 +1443,7 @@ impl App {
                         // craft's effect with an Extra: switch to it, every setting carried over
                         // (`fxextra`); the window's title follows
                         if crate::fxextra::has_extra(effect)
-                            && crate::cw::button_if(ui, true, "Use the Extra Version").clicked()
+                            && crate::cw::button_if(ui, true, crate::fxextra::SWITCH).clicked()
                             && let Some(x) = crate::fxextra::to_extra(effect)
                         {
                             *effect = x;

@@ -6,7 +6,7 @@ use crate::dsp::{self, Effect};
 
 /// An effect by its menu name (the defaults from `Effect::all_defaults`).
 pub fn effect_named(name: &str) -> Option<Effect> {
-    // an Extra: its counterpart's entry, as its Extra ("Graphic Equalizer Extra (20 Bands)")
+    // an Extra: its counterpart's entry, as its Extra ("Graphic Equalizer Classic (20 Bands)")
     if let Some(base) = crate::fxextra::menu_base(name) {
         return effect_named(&base).as_ref().and_then(crate::fxextra::to_extra);
     }

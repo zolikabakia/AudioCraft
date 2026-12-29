@@ -223,18 +223,16 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("exp_on", 1.0);
             set("exp_threshold", *gate_db);
             set("exp_ratio", 3.0);
-            dynamics_rack(set, *comp_db, *ratio, *ceiling_db);
-            set("comp_makeup", 0.0);
-            set("output", *makeup);
+            dynamics_rack(set, *comp_db, *ratio);
+            makeup_before_limit(set, *makeup, *ceiling_db);
             "dynamics_rack"
         }
         Effect::Dynamics { gate_db, comp_db, ratio, limit_db, makeup } => {
             set("gate_on", 1.0);
             set("gate_threshold", *gate_db);
             set("exp_on", 0.0);
-            dynamics_rack(set, *comp_db, *ratio, *limit_db);
-            set("comp_makeup", *makeup);
-            set("output", 0.0);
+            dynamics_rack(set, *comp_db, *ratio);
+            makeup_before_limit(set, *makeup, *limit_db);
             "dynamics_rack"
         }
         Effect::TubeCompressor { threshold, ratio, attack_ms, release_ms, makeup, .. } => {
@@ -413,7 +411,7 @@ fn chorus_flanger(set: &mut dyn FnMut(&'static str, f32), flanger: bool, rate: f
 }
 
 /// The compressor and limiter of craft's Dynamics, as AudioCraft's two dynamics effects had them.
-fn dynamics_rack(set: &mut dyn FnMut(&'static str, f32), comp_db: f32, ratio: f32, limit_db: f32) {
+fn dynamics_rack(set: &mut dyn FnMut(&'static str, f32), comp_db: f32, ratio: f32) {
     set("comp_on", 1.0);
     set("comp_threshold", comp_db);
     set("comp_ratio", ratio);
@@ -421,7 +419,26 @@ fn dynamics_rack(set: &mut dyn FnMut(&'static str, f32), comp_db: f32, ratio: f3
     set("comp_release", 150.0);
     set("comp_auto", 0.0);
     set("lim_on", 1.0);
-    set("lim_threshold", limit_db);
+}
+
+/// AudioCraft's Dynamics and Dynamics Processing apply their make-up before their limit, so the
+/// limit holds whatever the make-up (1.4.0: `clamp(x * gain * makeup, ceiling)`). craft's rack
+/// takes a make-up of 0 to 30 dB before its limiter and an output gain after it: a boost goes in
+/// as the make-up; a cut as the output, with the limiter raised by as much, which comes to the
+/// same. 1.5.0 and 1.6.0 sent the Dynamics' make-up to the 0..30 dB one, so a cut (an automation
+/// lane, a script) played up to 30 dB louder, and the Dynamics Processing's to the output, so a
+/// boost passed its limit and a cut came twice (1.7.0).
+fn makeup_before_limit(set: &mut dyn FnMut(&'static str, f32), makeup_db: f32, limit_db: f32) {
+    let m = if makeup_db.is_finite() { makeup_db } else { 0.0 };
+    if m >= 0.0 {
+        set("comp_makeup", m);
+        set("output", 0.0);
+        set("lim_threshold", limit_db);
+    } else {
+        set("comp_makeup", 0.0);
+        set("output", m);
+        set("lim_threshold", (limit_db - m).min(0.0));
+    }
 }
 
 /// craft's Surround Reverb as AudioCraft's studio and surround reverbs: `decay` (0..1) as their
@@ -705,6 +722,41 @@ mod tests {
         }
     }
 
+    /// 1.7.0: the Dynamics' and the Dynamics Processing's make-up comes before their limit, as
+    /// AudioCraft's own did: a cut (an automation lane or a script can give one) plays quieter,
+    /// never louder (craft's 0..30 dB make-up turned it into up to 30 dB more), a boost never
+    /// passes the limit, and craft's level stays near the Classic's (AudioCraft's original).
+    #[test]
+    fn dynamics_makeup_comes_before_the_limit() {
+        let db = |x: &[Vec<f32>]| {
+            let n = x.iter().map(|c| c.len()).sum::<usize>().max(1);
+            10.0 * (x.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / n as f64).max(1e-20).log10()
+        };
+        let peak = |x: &[Vec<f32>]| x.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        for name in ["Dynamics", "Dynamics Processing"] {
+            let base = Effect::all_defaults().into_iter().find(|e| e.name() == name).expect("the effect");
+            let limit = if name == "Dynamics" { "limit_db" } else { "ceiling_db" };
+            let at = |m: f32, classic: bool| {
+                let mut e = base.clone();
+                *e.num_mut("makeup").expect("make-up") = m;
+                *e.num_mut(limit).expect("limit") = -6.0;
+                let e = if classic { crate::fxextra::to_extra(&e).expect("its Classic") } else { e };
+                let mut p = e.make(48_000.0);
+                // after the first half second, once the dynamics have settled
+                run(p.as_mut(), tone(2, 48_000)).iter().map(|c| c[24_000..].to_vec()).collect::<Vec<_>>()
+            };
+            let zero = db(&at(0.0, false));
+            for m in [-24.0f32, -12.0, 12.0] {
+                let (craft, classic) = (at(m, false), at(m, true));
+                if m < 0.0 {
+                    assert!(db(&craft) < zero + f64::from(m) * 0.5, "{name}: a {m} dB make-up plays quieter: {} dB, at 0 dB {zero} dB", db(&craft));
+                }
+                assert!(peak(&craft) <= 10f32.powf(-6.0 / 20.0) * 1.12, "{name}: the -6 dB limit holds with {m} dB make-up: peak {}", peak(&craft));
+                assert!((db(&craft) - db(&classic)).abs() < 3.0, "{name} at {m} dB make-up: craft {} dB, Classic {} dB", db(&craft), db(&classic));
+            }
+        }
+    }
+
     /// Whatever a session, preset or assistant stored (NaN, huge, tiny, empty lists), each
     /// swapped effect builds and plays finite sound, mono, stereo and in six channels.
     #[test]
@@ -780,7 +832,7 @@ mod tests {
         h.app.session = Some(s);
         h.app.save_session(false);
         // every value is kept, the Extra-only ones too (1.6.0: craft's effect keeps them unused,
-        // for "Use the Extra Version"; 1.5.0 dropped them)
+        // for "Use the Classic Version"; 1.5.0 dropped them)
         let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).expect("saved")).expect("json");
         let stored: Vec<serde_json::Value> = saved["tracks"].as_array().unwrap().iter().flat_map(|t| t["rack"].as_array().unwrap().iter().map(|e| e["effect"].clone())).collect();
         assert_eq!(stored.len(), raw.len());

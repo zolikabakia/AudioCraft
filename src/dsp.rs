@@ -1471,8 +1471,12 @@ impl Effect {
     /// The effect's settings editor, under its note when it has a pair (`fxextra::note`): an
     /// Extra edits its counterpart's settings with the 1.4.0 controls.
     pub fn ui(&mut self, ui: &mut egui::Ui, rate: f32) -> bool {
+        // wrapped at a readable width: a long note no longer stretches the window (1.7.0)
         if let Some(n) = crate::fxextra::note(self) {
-            crate::fx_ui::note(ui, n);
+            ui.scope(|ui| {
+                ui.set_max_width(ui.available_width().min(560.0));
+                crate::cw::text_as(ui, n, crate::cw::Look::new().caption().muted());
+            });
         }
         match self {
             Effect::Extra(inner) => inner.ui_as(ui, rate, true),

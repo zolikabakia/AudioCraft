@@ -5851,6 +5851,8 @@ The take is still open; save it with File > Save As."
         }
         let mut tracks: Vec<Track> =
             serde_json::from_value(v["tracks"].clone()).unwrap_or_default();
+        // lanes 1.6.0 saved for "<Name> Extra" play its Classic (1.7.0's name)
+        crate::fxextra::rename_old_lanes(&mut tracks);
         let mut maxid = 1;
         for t in tracks.iter_mut() {
             maxid = maxid.max(t.id);

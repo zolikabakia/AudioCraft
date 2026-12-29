@@ -914,7 +914,7 @@ fn tool_list() -> Value {
          "description": "Every change in the project since change number `since` (0 or left out: the most recent ones), newest last: its number, who made it (\"you\" is the person at the keyboard, \"assistant\" is an AI) and what it was. Call it before you work and again now and then: the person works in the same project at the same time. `latest` is the number to pass next time. At most 100 come at once: `more` says there are others after `latest`; `missed` counts changes too old to be listed any more; `restarted` means AudioCraft started again and the numbers began afresh.",
          "inputSchema": obj(json!({"since": {"type": "integer", "minimum": 0}}), &[]), "annotations": looks},
         {"name": "list_effects", "title": "List the effects",
-         "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's). An effect named \"<Name> Extra\" is AudioCraft's original version of <Name>, kept beside it: `note` says how the two differ.",
+         "description": "The effects add_effect can put on a track: AudioCraft's own by name, and the built-in plug-ins by name and id (give the id when a plug-in shares its name with one of AudioCraft's). An effect named \"<Name> Classic\" is AudioCraft's original (older) version of <Name>, kept beside it (1.6.0 called it \"<Name> Extra\", which add_effect still takes): `note` says how the two differ.",
          "inputSchema": obj(json!({}), &[]), "annotations": looks},
         {"name": "add_track", "title": "Add a track",
          "description": "Add a track at the end of the multitrack session. One undoable step.",
@@ -3168,6 +3168,10 @@ pub(crate) fn knob_paths(e: &crate::dsp::Effect) -> Vec<String> {
 /// The effect called `name` (any letter case), or the built-in plug-in of that id, with its
 /// default settings.
 pub(crate) fn effect_named(name: &str) -> Option<crate::dsp::Effect> {
+    // a Classic by what 1.6.0 called it ("Reverb Extra"): a script or an assistant may still say it
+    if let Some(now) = crate::fxextra::current_name(name) {
+        return effect_named(&now);
+    }
     let n = name.trim();
     if let Some(e) = crate::plugins::builtin_list().into_iter().find(|e| e.id == n) {
         return Some(crate::plugins::effect_for(&e));

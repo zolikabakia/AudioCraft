@@ -589,8 +589,9 @@ bundled. AIFF files are written by `craft-audio`, and the waveform overview and 
 are `craft-audio`'s peaks (`peak_file`). Sessions are read with `craft-xml`, every save goes
 through `craft-atomic`, and since 1.5.0 the Effects menu's effects play on `craft-audio-dsp`'s
 effects (six that craft has nothing of the same kind for stay AudioCraft's; `docs/CRAFT-LIBS.md`
-compares their sound), with its loudness meter measuring. Since 1.6.0 AudioCraft's own versions
-of 25 of them are there too, as "<Name> Extra" beside craft's, on purpose (the person's choice). They are used unmodified from the
+compares their sound), with its loudness meter measuring. Since 1.7.0 AudioCraft's own, original
+versions of 28 of them are there too, as "<Name> Classic" beside craft's, on purpose (the person's
+choice). They are used unmodified from the
 copy in `vendor/craft-libs` at commit `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main,
 2026-12-24; see `docs/CRAFT-LIBS.md`; `craft-audio-dsp` from a copy whose FFT is public),
 licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:

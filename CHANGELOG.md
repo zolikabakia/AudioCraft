@@ -10,6 +10,35 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.0 (2026-12-29)
+
+**Fixed: Dynamics and Dynamics Processing could play much louder than set.** Their make-up gain
+was passed to craft's effect in the wrong place since 1.5.0. On Dynamics a make-up below 0 dB
+(from an automation lane or a script) was turned into 0 dB, so it played up to 30 dB louder than
+asked. On Dynamics Processing the make-up came after the "Limit At" ceiling, so a boost went past
+the limit. Both now come before the limit, as they always did in AudioCraft.
+
+### Changed
+- The original effects are now called **Classic** ("Reverb Classic", "Use the Classic Version").
+  1.6.0, which called them "Extra", was never released: on GitHub's slower Linux machine one
+  script test asked a very large text replacement to finish within the script time limit (it is
+  allowed to reach it now). Sessions,
+  automation and shortcuts made with 1.6.0 open unchanged, and scripts and the assistant still
+  understand "Reverb Extra".
+- Every note says plainly that the Classic version is AudioCraft's original one.
+
+### Added
+- Classic versions of Dynamics, Dynamics Processing and Single-band Compressor (28 in all). They
+  sound about the same as craft's as they open; once their settings change, the Classic ones are
+  mostly a few dB louder (their limit clips instead of limiting, their expander is gentler).
+
+### Fixed
+- Automation lanes now follow an effect turned into its Classic version (they stopped playing).
+
+### Tests
+- The three new Classic effects are compared with 15 sounds rendered by 1.4.0 itself; new tests
+  check the make-up and limit of both dynamics effects, and what 1.6.0 saved.
+
 ## 1.6.0 (2026-12-29)
 
 **AudioCraft's own effects are back, beside craft's.** You asked for the old effects back with
