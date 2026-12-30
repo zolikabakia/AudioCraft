@@ -731,6 +731,13 @@ impl App {
 
     /// A key press's action: Copy, Cut, Paste and Delete act where the mouse is.
     pub fn run_key(&mut self, c: &str, ctx: &egui::Context) {
+        // the Script window's shortcuts work anywhere, but never run a text that is not in
+        // sight (a draft kept from last time): they show it first
+        if matches!(c, "cmd:script.run" | "cmd:script.trial") && !self.question_up() && !self.ws.layout.shows(crate::workspace::PanelId::Script) {
+            self.show_panel(crate::workspace::PanelId::Script);
+            self.status = "This is the script the shortcut runs: press it again to run it".into();
+            return;
+        }
         let on_rack = self.pointer_on_rack(ctx);
         self.run_at(c, ctx, on_rack);
     }
@@ -1186,7 +1193,7 @@ impl App {
             .and_then(|p| ctx.layer_id_at(p))
             .is_some_and(|l| l.order != egui::Order::Background);
         let multi = !browser_drop && !over_float && self.mode == Mode::Multitrack && self.session.is_some();
-        let (mut track, at) = self.multitrack_drop_target(drop_pos);
+        let mut target = self.multitrack_drop_target(drop_pos);
         for p in dropped {
             let ext = crate::library::ext_lower(&p);
             let is_session = matches!(ext.as_str(), "sesx" | "acsession" | "audiocraft")
@@ -1200,29 +1207,9 @@ impl App {
                 self.open_path(&p);
                 continue;
             }
-            let before = self.files.len();
-            let known = self.file_at(&p);
-            let id = match known {
-                Some(id) => Some(id),
-                None => {
-                    self.open_path(&p);
-                    if self.files.len() > before {
-                        self.files.last().map(|f| f.id)
-                    } else {
-                        None
-                    }
-                }
-            };
-            // opening must not leave Multitrack
-            self.mode = Mode::Multitrack;
-            if let Some(id) = id {
-                if self.imports.is_pending(id) {
-                    // The file is still decoding: place the clip when its real length is known.
-                    self.pending_placements.push((id, track, at));
-                } else {
-                    self.place_file(id, track, at);
-                }
-                track += 1;
+            match &mut target {
+                Some((track, at)) => *track = self.insert_path(&p, *track, *at),
+                None => self.status = crate::ui_multi::FOLDED_DROP.into(),
             }
         }
     }

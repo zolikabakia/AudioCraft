@@ -628,3 +628,32 @@ fn issue910_every_invisible_character_shows() {
     let plain = "-- \u{e9}\u{4e2d}\u{1f3b5} \u{ac00}\tok\n";
     assert_eq!(crate::script_panel::sanitize(plain), plain, "letters, signs and emoji stay");
 }
+
+/// Ctrl+Enter and Ctrl+Shift+Enter never run a script that is not in sight: with the Script
+/// window closed, or behind another tab, they show it first and the next press runs it
+/// (ISSUES #947).
+#[test]
+fn issue947_the_shortcuts_run_only_the_script_in_sight() {
+    use crate::workspace::PanelId::Script;
+    for m in [ctrl(), ctrl() | Modifiers::SHIFT] {
+        for closed in [true, false] {
+            let mut h = harness();
+            h.app.extra.script_doc.text = "print('ran')".into();
+            if closed {
+                h.app.ws.layout.remove(Script);
+            } else {
+                let g = h.app.ws.layout.right.iter_mut().find(|g| g.tabs.contains(&Script)).unwrap();
+                g.tabs.push(crate::workspace::PanelId::Markers);
+                g.active = g.tabs.len() - 1;
+            }
+            h.frames(2);
+            assert!(!h.app.ws.layout.shows(Script));
+            press(&mut h, Key::Enter, m);
+            assert!(h.app.extra.script.is_none() && h.app.extra.script_last.is_none(), "nothing ran");
+            assert!(h.app.ws.layout.shows(Script), "it is shown");
+            press(&mut h, Key::Enter, m);
+            until_done(&mut h);
+            assert!(h.app.extra.script_last.is_some(), "the next press runs it: {}", h.app.status);
+        }
+    }
+}

@@ -242,6 +242,7 @@ impl App {
                         _ => t.hidden || t.clips.is_empty(),
                     };
                 }
+                s.let_go_off_screen();
                 s.touch();
                 let shown = s.tracks.iter().filter(|t| !t.hidden).count();
                 self.status = format!("{shown} of {} tracks shown", s.tracks.len());

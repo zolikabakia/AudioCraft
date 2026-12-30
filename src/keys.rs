@@ -75,6 +75,24 @@ pub enum EnvTarget {
 }
 
 impl EnvTarget {
+    /// Whether it is a clip's envelope or fade (not a track's or the Master's lane).
+    pub fn on_clip(self) -> bool {
+        matches!(self, EnvTarget::ClipVol(_) | EnvTarget::ClipPan(_) | EnvTarget::FadeIn(_) | EnvTarget::FadeOut(_))
+    }
+
+    /// The place of the track it is on (none for the Master, or when that clip or track is gone).
+    pub fn track_in(self, s: &Session) -> Option<usize> {
+        match self {
+            EnvTarget::ClipVol(id) | EnvTarget::ClipPan(id) | EnvTarget::FadeIn(id) | EnvTarget::FadeOut(id) => {
+                s.find_clip(id).map(|(ti, _)| ti)
+            }
+            EnvTarget::TrackVol(id) | EnvTarget::TrackPan(id) | EnvTarget::TrackParam(id, _) => {
+                s.tracks.iter().position(|t| t.id == id)
+            }
+            EnvTarget::MasterVol => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             EnvTarget::ClipVol(_) => "Clip Volume",
@@ -404,6 +422,15 @@ pub(crate) fn sort_keys_with_handles(env: &mut Vec<(f64, f32)>, hs: &mut Vec<cra
     } else {
         env.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
+}
+
+/// Keyframe `idx` of envelope `t` (its time and value) with the envelope's handles, one per
+/// keyframe; none when it is gone.
+fn key_handles(s: &mut Session, t: EnvTarget, idx: usize) -> Option<((f64, f32), &mut Vec<Handles>)> {
+    let (env, hs) = env_mut(s, t)?;
+    let key = *env.get(idx)?;
+    curves::fit(hs, env.len());
+    Some((key, hs))
 }
 
 pub fn env_mut(s: &mut Session, t: EnvTarget) -> Option<EnvelopeMut<'_>> {
@@ -907,24 +934,24 @@ impl App {
         let Some(s) = self.session.as_mut() else {
             return;
         };
-        match t {
-            EnvTarget::ClipVol(id)
-            | EnvTarget::ClipPan(id)
-            | EnvTarget::FadeIn(id)
-            | EnvTarget::FadeOut(id) => {
-                if let Some((ti, _)) = s.find_clip(id) {
-                    s.selected_track = ti;
-                    s.clear_selected_clips();
-                    s.master_selected = false;
-                }
+        if t == EnvTarget::MasterVol {
+            s.master_selected = true;
+        } else if let Some(ti) = t.track_in(s) {
+            s.selected_track = ti;
+            s.master_selected = false;
+            if t.on_clip() {
+                s.clear_selected_clips();
             }
-            EnvTarget::TrackVol(id) | EnvTarget::TrackPan(id) | EnvTarget::TrackParam(id, _) => {
-                if let Some(ti) = s.tracks.iter().position(|t| t.id == id) {
-                    s.selected_track = ti;
-                    s.master_selected = false;
-                }
-            }
-            EnvTarget::MasterVol => s.master_selected = true,
+        }
+    }
+
+    /// Keyframes picked on a track that went off screen (folded in its group, hidden) are let
+    /// go, so Delete never removes what is out of sight.
+    pub fn forget_unseen_keys(&mut self) {
+        if let (Some(t), Some(s)) = (self.multi_drag.key_sel.target, self.session.as_ref())
+            && t.track_in(s).is_some_and(|ti| !s.on_screen(ti))
+        {
+            self.multi_drag.key_sel.clear();
         }
     }
 
@@ -1021,17 +1048,8 @@ impl App {
     /// Alt+drag on a keyframe: fresh smooth handles, the out handle at the pointer and the in
     /// handle mirrored through the keyframe.
     fn pull_handles(&mut self, v: &KeyView, idx: usize, pp: Pos2) {
-        let Some(s) = self.session.as_mut() else {
-            return;
-        };
-        let Some((env, hs)) = env_mut(s, v.target) else {
-            return;
-        };
-        if idx >= env.len() {
-            return;
-        }
-        curves::fit(hs, env.len());
-        let (t, val) = env[idx];
+        let Some(s) = self.session.as_mut() else { return };
+        let Some(((t, val), hs)) = key_handles(s, v.target, idx) else { return };
         let c = v.pos(t, val);
         let mut d = pp - c;
         // pulling right of the keyframe drags the out handle (time runs right on screen,
@@ -1061,17 +1079,8 @@ impl App {
     /// Drag one handle. Unless broken, the opposite handle turns to stay in line (keeping its
     /// own length on screen).
     fn move_handle(&mut self, v: &KeyView, idx: usize, side: Side, alone: bool, pp: Pos2) {
-        let Some(s) = self.session.as_mut() else {
-            return;
-        };
-        let Some((env, hs)) = env_mut(s, v.target) else {
-            return;
-        };
-        if idx >= env.len() {
-            return;
-        }
-        curves::fit(hs, env.len());
-        let (t, val) = env[idx];
+        let Some(s) = self.session.as_mut() else { return };
+        let Some(((t, val), hs)) = key_handles(s, v.target, idx) else { return };
         let c = v.pos(t, val);
         let h = hs[idx];
         let (ht, _) = v.inv(pp);
@@ -1182,6 +1191,7 @@ impl App {
 
     /// Delete the selected keyframes (Delete / Backspace in the Multitrack Editor).
     pub fn delete_selected_keys(&mut self) -> bool {
+        self.forget_unseen_keys();
         let sel = std::mem::take(&mut self.multi_drag.key_sel);
         let Some(t) = sel.target else { return false };
         if sel.idx.is_empty() {

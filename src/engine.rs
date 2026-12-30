@@ -2906,6 +2906,36 @@ impl Engine {
         T: cpal::SizedSample,
         f32: cpal::FromSample<T>,
     {
+        self.input_stream::<T>(device, config, " (extra device)", move |shared, data, chans, rate, owed, out_block_us| {
+            extra_input_block(shared, data, chans, rate, first, owed, out_block_us);
+        })
+    }
+
+    /// The main input device's stream.
+    fn build_in<T>(&self, device: &cpal::Device, config: cpal::StreamConfig) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample,
+        f32: cpal::FromSample<T>,
+    {
+        let wake = self.wake.clone();
+        self.input_stream::<T>(device, config, "", move |shared, data, chans, rate, owed, out_block_us| {
+            main_input_block(shared, data, chans, rate, owed, out_block_us, &wake);
+        })
+    }
+
+    /// An input device's stream whose blocks go to `on_block` (the shared state, the samples,
+    /// the channels, the rate, what is owed, the output's block in microseconds); a device that
+    /// went away is reported. `which` names it in an error.
+    fn input_stream<T>(
+        &self,
+        device: &cpal::Device,
+        config: cpal::StreamConfig,
+        which: &'static str,
+        mut on_block: impl FnMut(&Mutex<Shared>, &[T], usize, f64, &mut InputState, u64) + Send + 'static,
+    ) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample,
+    {
         let shared = self.shared.clone();
         let lost = self.lost_in.clone();
         let era = lost.token();
@@ -2918,45 +2948,10 @@ impl Engine {
             .build_input_stream(
                 config,
                 move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    extra_input_block(&shared, data, chans, rate, first, &mut owed, out_block.load(Ordering::Relaxed));
+                    on_block(&shared, data, chans, rate, &mut owed, out_block.load(Ordering::Relaxed));
                 },
                 move |e| {
-                    eprintln!("audio input error (extra device): {e}");
-                    if device_gone(&e) {
-                        lost.report(era);
-                    }
-                },
-                None,
-            )
-            .map_err(|e| e.to_string())
-    }
-
-    fn build_in<T>(
-        &self,
-        device: &cpal::Device,
-        config: cpal::StreamConfig,
-    ) -> Result<cpal::Stream, String>
-    where
-        T: cpal::SizedSample,
-        f32: cpal::FromSample<T>,
-    {
-        let shared = self.shared.clone();
-        let lost = self.lost_in.clone();
-        let era = lost.token();
-        let chans = config.channels.max(1) as usize;
-        let wake = self.wake.clone();
-        let rate = config.sample_rate.max(1) as f64;
-        // blocks the lock was not had for in time, kept for the take (ISSUES #796), or owed
-        let mut owed = InputState::new(chans, rate);
-        let out_block = self.out_block_us.clone();
-        device
-            .build_input_stream(
-                config,
-                move |data: &[T], _: &cpal::InputCallbackInfo| {
-                    main_input_block(&shared, data, chans, rate, &mut owed, out_block.load(Ordering::Relaxed), &wake);
-                },
-                move |e| {
-                    eprintln!("audio input error: {e}");
+                    eprintln!("audio input error{which}: {e}");
                     if device_gone(&e) {
                         lost.report(era);
                     }

@@ -657,7 +657,7 @@ pub const COMMANDS: &[Cmd] = cmds![
         "script.run",
         "Run Script",
         "Ctrl+Enter",
-        "Run the Script window's script on the session: its changes are one undo step named after it."
+        "Run the Script window's script on the session: its changes are one undo step named after it. The shortcut shows the window first when it is closed."
     ),
     (
         "script.trial",
@@ -831,13 +831,13 @@ pub const COMMANDS: &[Cmd] = cmds![
         "track.mute_all",
         "Mute All Tracks",
         "",
-        "Mute or unmute every track at once."
+        "Mute or unmute every track at once, track groups included."
     ),
     (
         "track.solo_clear",
         "Clear All Solos",
         "",
-        "Turn off solo on every track."
+        "Turn off solo on every track and track group."
     ),
     (
         "view.volume_automation",
@@ -2090,13 +2090,9 @@ impl App {
             }
             "track.duplicate" => {
                 self.need_session()?;
-                let spec = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.tracks.get(s.selected_track).cloned());
-                let Some(src) = spec else {
-                    return Err("Select a track to duplicate.".into());
-                };
+                let s = self.session.as_ref().ok_or("No session")?;
+                let src = s.tracks.get(s.selected_track).cloned().ok_or("Select a track to duplicate.")?;
+                s.refuse_off_screen(s.selected_track)?;
                 let (tid, mut nid) = {
                     let s = self.session.as_mut().ok_or("No session")?;
                     (s.id(), s.next_id + 1)
@@ -2131,6 +2127,7 @@ impl App {
                     .session
                     .as_mut()
                     .ok_or("Open a multitrack session first.")?;
+                s.refuse_off_screen(s.selected_track)?;
                 let n = crate::session::match_clip_loudness(s, |fid| {
                     files.iter().find(|f| f.id == fid).map(|f| f.data.clone())
                 });
@@ -2152,6 +2149,7 @@ impl App {
                 self.need_session()?;
                 if let Some(s) = self.session.as_mut() {
                     let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
+                    s.refuse_off_screen(i)?;
                     s.selected_track = s.add_track_below(i);
                     s.touch();
                 }
@@ -2238,6 +2236,7 @@ impl App {
                 self.need_session()?;
                 let s = self.session.as_mut().ok_or("Open a multitrack session first.")?;
                 let ids: Vec<u64> = if s.picked_tracks.is_empty() {
+                    s.refuse_off_screen(s.selected_track)?;
                     s.tracks.get(s.selected_track).map(|t| vec![t.id]).unwrap_or_default()
                 } else {
                     s.picked_tracks.clone()
@@ -2298,17 +2297,10 @@ impl App {
             }
             "track.delete" => {
                 self.need_session()?;
-                // never a track folded out of sight
-                if let Some(s) = self.session.as_ref() {
-                    s.refuse_folded(s.selected_track.min(s.tracks.len().saturating_sub(1)))?;
-                }
-                let removed = self.session.as_mut().is_some_and(|s| {
-                    let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
-                    s.delete_track(i).is_some()
-                });
-                if !removed {
-                    return Err("The session has no tracks to delete.".into());
-                }
+                let s = self.session.as_mut().ok_or("No session")?;
+                let i = s.selected_track.min(s.tracks.len().saturating_sub(1));
+                s.refuse_off_screen(i)?;
+                s.delete_track(i).ok_or("The session has no tracks to delete.")?;
                 self.forget_track_windows();
                 self.session_push("Delete Track");
             }
@@ -2326,17 +2318,18 @@ impl App {
             }
             "track.mute_all" => {
                 self.need_session()?;
-                let any_on = self
-                    .session
-                    .as_ref()
-                    .map(|s| s.tracks.iter().any(|t| !t.mute))
-                    .unwrap_or(false);
-                if let Some(s) = self.session.as_mut() {
-                    for t in s.tracks.iter_mut() {
-                        t.mute = any_on;
-                    }
-                    s.touch();
+                let s = self.session.as_mut().ok_or("No session")?;
+                // as the mix plays them: a track in a muted group is muted
+                let any_on = s.track_mute_solo().iter().any(|(mute, _)| !mute);
+                for t in s.tracks.iter_mut() {
+                    t.mute = any_on;
                 }
+                if !any_on {
+                    for g in s.track_groups.iter_mut() {
+                        g.mute = false;
+                    }
+                }
+                s.touch();
                 self.session_push(if any_on {
                     "Mute All Tracks"
                 } else {
@@ -2348,6 +2341,9 @@ impl App {
                 if let Some(s) = self.session.as_mut() {
                     for t in s.tracks.iter_mut() {
                         t.solo = false;
+                    }
+                    for g in s.track_groups.iter_mut() {
+                        g.solo = false;
                     }
                     s.touch();
                 }
@@ -2362,11 +2358,14 @@ impl App {
                     let master = s.master_selected || s.tracks.is_empty();
                     if master {
                         s.master.show_vol_env = !s.master.show_vol_env;
-                    } else if let Some(t) = s.tracks.get_mut(s.selected_track) {
-                        t.show_vol_env = !t.show_vol_env;
-                        if t.show_vol_env {
-                            t.height = t.height.max(120.0);
-                            t.minimized = false;
+                    } else {
+                        s.refuse_off_screen(s.selected_track)?;
+                        if let Some(t) = s.tracks.get_mut(s.selected_track) {
+                            t.show_vol_env = !t.show_vol_env;
+                            if t.show_vol_env {
+                                t.height = t.height.max(120.0);
+                                t.minimized = false;
+                            }
                         }
                     }
                     s.touch();
@@ -2378,6 +2377,9 @@ impl App {
                 self.switch_mode(Mode::Multitrack);
                 let t = self.session.as_ref().map(|s| s.cursor).unwrap_or(0.0);
                 if let Some(s) = self.session.as_mut() {
+                    if !s.master_selected {
+                        s.refuse_off_screen(s.selected_track)?;
+                    }
                     if s.master_selected || s.tracks.is_empty() {
                         let db = s.master_db;
                         crate::workflows::insert_auto_point(&mut s.master.vol_env, t, db);
@@ -2393,7 +2395,7 @@ impl App {
             "track.automation_clear" => {
                 let s = self.session.as_ref().ok_or("Open or create a multitrack session first.")?;
                 if !s.master_selected {
-                    s.refuse_folded(s.selected_track)?;
+                    s.refuse_off_screen(s.selected_track)?;
                 }
                 if let Some(s) = self.session.as_mut() {
                     if s.master_selected || s.tracks.is_empty() {

@@ -299,7 +299,8 @@ impl Layout {
         }
     }
 
-    pub fn contains(&self, p: PanelId) -> bool {
+    /// Every group of panels, wherever it is (docked, in a window of its own, floating).
+    fn groups(&self) -> impl Iterator<Item = &Group> {
         [
             &self.left,
             &self.left2,
@@ -313,7 +314,16 @@ impl Layout {
         .chain(self.more_left.iter().chain(&self.more_right).chain(&self.more_top).map(|c| &c.groups))
         .chain(self.windows.iter().map(|w| &w.groups))
         .chain(self.floats.iter().map(|f| &f.groups))
-        .any(|c| c.iter().any(|g| g.tabs.contains(&p)))
+        .flatten()
+    }
+
+    pub fn contains(&self, p: PanelId) -> bool {
+        self.groups().any(|g| g.tabs.contains(&p))
+    }
+
+    /// Panel `p` is in the layout and in front in its group: its contents are on screen.
+    pub fn shows(&self, p: PanelId) -> bool {
+        self.groups().any(|g| g.tabs.get(g.active) == Some(&p))
     }
 
     /// Open a new, empty window for panels; returns its id.

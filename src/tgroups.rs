@@ -12,6 +12,7 @@
 //! The Multitrack editor lays its rows out once, here (`rows`): group headers, tracks, and the
 //! rows that take no room (hidden tracks, the members of a folded group).
 
+use crate::app::NEW_TRACK;
 use crate::session::{MAX_ID, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -187,6 +188,24 @@ impl Session {
         self.group_of_track(ti).is_some_and(|g| g.folded)
     }
 
+    /// Track `ti` has a row in the Multitrack editor: neither hidden (the eye in the Tracks
+    /// panel) nor folded in its group. The one rule for what the mouse, a drag, Insert and Paste
+    /// may reach and what may stay selected: nothing changes unseen.
+    pub fn on_screen(&self, ti: usize) -> bool {
+        self.tracks.get(ti).is_some_and(|t| !t.hidden) && !self.track_folded(ti)
+    }
+
+    /// The places of the tracks on screen, top to bottom.
+    pub fn on_screen_tracks(&self) -> Vec<usize> {
+        (0..self.tracks.len()).filter(|&i| self.on_screen(i)).collect()
+    }
+
+    /// Where a clip meant for track `from` goes: the first track on screen from there down, or
+    /// a new track ([`NEW_TRACK`]) when there is none.
+    pub fn on_screen_from(&self, from: usize) -> usize {
+        (from..self.tracks.len()).find(|&i| self.on_screen(i)).unwrap_or(NEW_TRACK)
+    }
+
     /// The places of group `id`'s members (empty when there is no such group).
     pub fn group_members(&self, id: u64) -> std::ops::Range<usize> {
         let a = self.tracks.iter().position(|t| t.group == Some(id));
@@ -271,9 +290,21 @@ impl Session {
         n
     }
 
-    /// Fold or unfold group `id`. What a folded group hides is let go: its clips and empty
-    /// spans leave the selection and its tracks the picked tracks, so Delete never removes what
-    /// is out of sight. A view change: no undo step.
+    /// What went off screen is let go: its clips and empty spans leave the selection and its
+    /// tracks the picked tracks, so Delete never removes what is out of sight.
+    pub fn let_go_off_screen(&mut self) {
+        let off: Vec<usize> = (0..self.tracks.len()).filter(|&i| !self.on_screen(i)).collect();
+        let ids: HashSet<u64> = off.iter().map(|&i| self.tracks[i].id).collect();
+        let clips: HashSet<u64> = off.iter().flat_map(|&i| self.tracks[i].clips.iter().map(|c| c.id)).collect();
+        self.picked_tracks.retain(|t| !ids.contains(t));
+        self.selected_clips.retain(|c| !clips.contains(c));
+        if self.selected_clip.is_some_and(|c| clips.contains(&c)) {
+            self.selected_clip = self.selected_clips.first().copied();
+        }
+        self.selected_gaps.retain(|g| !ids.contains(&g.trk));
+    }
+
+    /// Fold or unfold group `id`; what it hides is let go. A view change: no undo step.
     pub fn set_group_folded(&mut self, id: u64, folded: bool) -> bool {
         let Some(g) = self.track_group_mut(id) else { return false };
         if g.folded == folded {
@@ -281,15 +312,7 @@ impl Session {
         }
         g.folded = folded;
         if folded {
-            let r = self.group_members(id);
-            let ids: HashSet<u64> = self.tracks[r.clone()].iter().map(|t| t.id).collect();
-            let clips: HashSet<u64> = self.tracks[r].iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
-            self.picked_tracks.retain(|t| !ids.contains(t));
-            self.selected_clips.retain(|c| !clips.contains(c));
-            if self.selected_clip.is_some_and(|c| clips.contains(&c)) {
-                self.selected_clip = self.selected_clips.first().copied();
-            }
-            self.selected_gaps.retain(|g| !ids.contains(&g.trk));
+            self.let_go_off_screen();
         }
         self.touch();
         true
@@ -360,12 +383,14 @@ impl Session {
         true
     }
 
-    /// A command that would move, delete or cut what is on track `ti` while it is folded in its
-    /// group, out of sight, is refused (Move Track, Delete Track, Clear Automation, Select the
-    /// Track's Clips): nothing changes unseen.
-    pub fn refuse_folded(&self, ti: usize) -> Result<(), String> {
+    /// A command that would change what is on track `ti`, or the order and number of tracks
+    /// there, while it is off screen is refused (Paste, Duplicate, Move and Delete Track, ...):
+    /// a click on a folded group's header makes its first track the current one.
+    pub fn refuse_off_screen(&self, ti: usize) -> Result<(), String> {
         if self.track_folded(ti) {
             Err("The track is folded in its group: open the group first.".into())
+        } else if self.tracks.get(ti).is_some_and(|t| t.hidden) {
+            Err("The track is hidden: show it in the Tracks panel first.".into())
         } else {
             Ok(())
         }
@@ -380,7 +405,7 @@ impl Session {
         if i >= n {
             return Err("Select a track first.".into());
         }
-        self.refuse_folded(i)?;
+        self.refuse_off_screen(i)?;
         let end = || format!("The track is already at the {}.", if up { "top" } else { "bottom" });
         let to = match self.tracks[i].group {
             Some(gid) => {
@@ -529,6 +554,20 @@ pub fn rows(s: &Session) -> Rows {
     }
     out.total = y;
     out
+}
+
+/// The track a clip or file let go at `y` (points below the first row's top) lands on: the one
+/// under it, over an open group's header the group's first track on screen, below the last row
+/// a new track ([`NEW_TRACK`]). None over a folded group's header: its tracks are out of sight.
+pub fn drop_place(s: &Session, y: f32) -> Option<usize> {
+    let lay = rows(s);
+    if y >= lay.total {
+        return Some(NEW_TRACK);
+    }
+    match lay.rows.iter().find(|r| r.h > 0.0 && y >= r.top && y < r.bottom())?.kind {
+        RowKind::Track(ti) => Some(ti),
+        RowKind::Group(gi) => s.group_members(s.track_groups[gi].id).find(|&i| s.on_screen(i)),
+    }
 }
 
 /// Where a dragged track lands: before track place `to`, in `group` (None: outside every

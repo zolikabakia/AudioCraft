@@ -463,6 +463,80 @@ fn compressor_graph(ui: &mut egui::Ui, threshold: f32, ratio: f32) {
     );
 }
 
+/// A gate, compressor and limiter's transfer curve (`floor`..0 dB in and out, a line every `step`
+/// dB) with the three marked: the Dynamics and the Dynamics Processing editors.
+fn dynamics_graph(ui: &mut egui::Ui, (floor, step): (f32, f32), gate: f32, comp: f32, limit: f32, ratio: f32) {
+    let ratio = ratio.max(1.0);
+    let ticks = crate::fx_ui::db_ticks(floor, 0.0, step);
+    crate::fx_ui::graph(
+        ui,
+        132.0,
+        floor,
+        0.0,
+        floor,
+        0.0,
+        |x| {
+            let v = if x < gate {
+                floor
+            } else if x > comp {
+                comp + (x - comp) / ratio
+            } else {
+                x
+            };
+            v.min(limit)
+        },
+        &ticks,
+        &ticks,
+        &[
+            (gate, "Gate".into(), crate::theme::time_blue()),
+            (comp, "Comp".into(), crate::fx_ui::value_col()),
+            (limit, "Limit".into(), egui::Color32::from_rgb(230, 180, 70)),
+        ],
+        true,
+    );
+}
+
+/// A mark on an effect's graph: where, its name, its colour.
+type Mark = (f32, String, egui::Color32);
+
+/// How a reverb's sound dies away over a second, `decay` and `damping` 0..1: the reverbs' editors.
+fn decay_graph(ui: &mut egui::Ui, decay: f32, damping: f32, marks: &[Mark]) {
+    crate::fx_ui::graph(
+        ui,
+        128.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0,
+        |x| (-x * (1.0 + decay * 7.0) * (1.0 + damping * 0.5)).exp(),
+        &crate::fx_ui::ticks(crate::fx_ui::SECONDS),
+        &crate::fx_ui::ticks(crate::fx_ui::UNIT),
+        marks,
+        false,
+    );
+}
+
+/// The echoes over a second, one every `time_ms`, each `feedback` of the one before: the Delay's
+/// and the Analog Delay's editors.
+fn delay_graph(ui: &mut egui::Ui, time_ms: f32, feedback: f32, ticks: &[(f32, String)], marks: &[Mark]) {
+    crate::fx_ui::graph(
+        ui,
+        128.0,
+        0.0,
+        1000.0,
+        0.0,
+        1.0,
+        |x| {
+            let k = (x / time_ms).floor();
+            if k < 1.0 { 1.0 } else { feedback.clamp(0.0, 0.97).powf(k - 1.0) }
+        },
+        ticks,
+        &crate::fx_ui::ticks(crate::fx_ui::UNIT),
+        marks,
+        false,
+    );
+}
+
 // ---------------------------------------------------------------- effect definitions
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1769,43 +1843,13 @@ impl Effect {
                 feedback,
                 mix,
             } => {
-                let (tm, fb) = ((*time_ms).max(1.0), *feedback);
-                let ticks = vec![
-                    (0.0, "0".into()),
-                    (250.0, "250".into()),
-                    (500.0, "500".into()),
-                    (750.0, "750".into()),
-                    (1000.0, "1000 ms".into()),
-                ];
-                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
-                let marks = vec![
+                let tm = (*time_ms).max(1.0);
+                let ticks = crate::fx_ui::ticks(&[(0.0, "0"), (250.0, "250"), (500.0, "500"), (750.0, "750"), (1000.0, "1000 ms")]);
+                let marks = [
                     (tm.min(1000.0), "1st".into(), crate::fx_ui::value_col()),
-                    (
-                        (tm * 2.0).min(1000.0),
-                        "2nd".into(),
-                        crate::theme::time_blue(),
-                    ),
+                    ((tm * 2.0).min(1000.0), "2nd".into(), crate::theme::time_blue()),
                 ];
-                crate::fx_ui::graph(
-                    ui,
-                    128.0,
-                    0.0,
-                    1000.0,
-                    0.0,
-                    1.0,
-                    |x| {
-                        let k = (x / tm).floor();
-                        if k < 1.0 {
-                            1.0
-                        } else {
-                            fb.clamp(0.0, 0.97).powf(k - 1.0)
-                        }
-                    },
-                    &ticks,
-                    &yticks,
-                    &marks,
-                    false,
-                );
+                delay_graph(ui, tm, *feedback, &ticks, &marks);
                 ch |= crate::fx_ui::bank(ui, "Delay", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(
@@ -1839,22 +1883,7 @@ impl Effect {
                 mix,
                 width,
             } => {
-                let (sz, damp) = (*room, *damping);
-                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
-                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
-                crate::fx_ui::graph(
-                    ui,
-                    128.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    1.0,
-                    |x| (-x * (1.0 + sz * 7.0) * (1.0 + damp * 0.5)).exp(),
-                    &ticks,
-                    &yticks,
-                    &[(0.04, "Early".into(), crate::theme::time_blue())],
-                    false,
-                );
+                decay_graph(ui, *room, *damping, &[(0.04, "Early".into(), crate::theme::time_blue())]);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(
@@ -2104,29 +2133,9 @@ impl Effect {
                 tone_hz,
                 mix,
             } => {
-                let (tm, fb) = ((*time_ms).max(1.0), *feedback);
+                let tm = (*time_ms).max(1.0);
                 let ticks = crate::fx_ui::db_ticks(0.0, 1000.0, 250.0);
-                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
-                crate::fx_ui::graph(
-                    ui,
-                    128.0,
-                    0.0,
-                    1000.0,
-                    0.0,
-                    1.0,
-                    |x| {
-                        let k = (x / tm).floor();
-                        if k < 1.0 {
-                            1.0
-                        } else {
-                            fb.clamp(0.0, 0.97).powf(k - 1.0)
-                        }
-                    },
-                    &ticks,
-                    &yticks,
-                    &[(tm.min(1000.0), "Delay".into(), crate::fx_ui::value_col())],
-                    false,
-                );
+                delay_graph(ui, tm, *feedback, &ticks, &[(tm.min(1000.0), "Delay".into(), crate::fx_ui::value_col())]);
                 ch |= crate::fx_ui::bank(ui, "Delay", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(
@@ -2458,34 +2467,7 @@ impl Effect {
                 ceiling_db,
                 makeup,
             } => {
-                let (g, c, lim, rt) = (*gate_db, *comp_db, *ceiling_db, (*ratio).max(1.0));
-                let ticks = crate::fx_ui::db_ticks(-90.0, 0.0, 15.0);
-                crate::fx_ui::graph(
-                    ui,
-                    132.0,
-                    -90.0,
-                    0.0,
-                    -90.0,
-                    0.0,
-                    |x| {
-                        let v = if x < g {
-                            -90.0
-                        } else if x > c {
-                            c + (x - c) / rt
-                        } else {
-                            x
-                        };
-                        v.min(lim)
-                    },
-                    &ticks,
-                    &ticks,
-                    &[
-                        (g, "Gate".into(), crate::theme::time_blue()),
-                        (c, "Comp".into(), crate::fx_ui::value_col()),
-                        (lim, "Limit".into(), egui::Color32::from_rgb(230, 180, 70)),
-                    ],
-                    true,
-                );
+                dynamics_graph(ui, (-90.0, 15.0), *gate_db, *comp_db, *ceiling_db, *ratio);
                 ch |= crate::fx_ui::bank(ui, "Dynamics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b = crate::fx_ui::knob(
@@ -2815,34 +2797,7 @@ impl Effect {
                 limit_db,
                 makeup,
             } => {
-                let (g, c, lim, rt) = (*gate_db, *comp_db, *limit_db, (*ratio).max(1.0));
-                let ticks = crate::fx_ui::db_ticks(-80.0, 0.0, 10.0);
-                crate::fx_ui::graph(
-                    ui,
-                    132.0,
-                    -80.0,
-                    0.0,
-                    -80.0,
-                    0.0,
-                    |x| {
-                        let v = if x < g {
-                            -80.0
-                        } else if x > c {
-                            c + (x - c) / rt
-                        } else {
-                            x
-                        };
-                        v.min(lim)
-                    },
-                    &ticks,
-                    &ticks,
-                    &[
-                        (g, "Gate".into(), crate::theme::time_blue()),
-                        (c, "Comp".into(), crate::fx_ui::value_col()),
-                        (lim, "Limit".into(), egui::Color32::from_rgb(230, 180, 70)),
-                    ],
-                    true,
-                );
+                dynamics_graph(ui, (-80.0, 10.0), *gate_db, *comp_db, *limit_db, *ratio);
                 ch |= crate::fx_ui::bank(ui, "AutoGate", |ui| {
                     crate::fx_ui::knob(
                         ui,
@@ -3010,22 +2965,7 @@ impl Effect {
                 dry,
                 wet,
             } => {
-                let (dec, damp) = (*decay, *damping);
-                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
-                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
-                crate::fx_ui::graph(
-                    ui,
-                    128.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    1.0,
-                    |x| (-x * (1.0 + dec * 7.0) * (1.0 + damp * 0.5)).exp(),
-                    &ticks,
-                    &yticks,
-                    &[],
-                    false,
-                );
+                decay_graph(ui, *decay, *damping, &[]);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =
@@ -3205,22 +3145,7 @@ impl Effect {
                 dry,
                 wet,
             } => {
-                let (dec, pre, damping_v) = (*decay, *predelay_ms, *damping);
-                let ticks = crate::fx_ui::ticks(crate::fx_ui::SECONDS);
-                let yticks = crate::fx_ui::ticks(crate::fx_ui::UNIT);
-                crate::fx_ui::graph(
-                    ui,
-                    128.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    1.0,
-                    |x| (-x * (1.0 + dec * 7.0) * (1.0 + damping_v * 0.5)).exp(),
-                    &ticks,
-                    &yticks,
-                    &[(pre / 200.0, "Pre-delay".into(), crate::theme::time_blue())],
-                    false,
-                );
+                decay_graph(ui, *decay, *damping, &[(*predelay_ms / 200.0, "Pre-delay".into(), crate::theme::time_blue())]);
                 ch |= crate::fx_ui::bank(ui, "Characteristics", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =
@@ -4432,12 +4357,16 @@ pub fn take_built_for(uid: u64, mut f: impl FnMut(BuildTag, Effect, Box<dyn Proc
     });
 }
 
+/// What a test runs for each processor built.
+#[cfg(test)]
+type OnMake = Box<dyn Fn(&Effect)>;
+
 #[cfg(test)]
 thread_local! {
     /// Processors built on this thread (the tests check the audio thread builds none).
     pub static MAKES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Called for each processor built on this thread (the tests look at the engine's lock then).
-    pub static ON_MAKE: std::cell::RefCell<Option<Box<dyn Fn(&Effect)>>> = const { std::cell::RefCell::new(None) };
+    pub static ON_MAKE: std::cell::RefCell<Option<OnMake>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A fresh `EffectSlot::uid`.

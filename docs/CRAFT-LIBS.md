@@ -381,7 +381,9 @@ range or no counterpart:
 
 - **Levels past craft's range** (a make-up or output lane fading to silence, a ceiling below
   -24 dB, a cut on the Hard Limiter's input) are played by a gain of AudioCraft's own before or
-  after craft's effect, which glides over 20 ms (`fxcraft::output`, `CraftFx`).
+  after craft's effect, which glides over 20 ms (`fxcraft::output`, `CraftFx`). A lowered limit
+  keeps the old gain until craft's limiter, which looks ahead, plays the sound it was set for
+  (1.7.2, `fxcraft::Rest`), so a jump never bursts.
 - **AudioCraft's original effect plays instead** (`fxcraft::kept_original`), and the dialog says so:
   a Parametric Equalizer with a notch or band-pass, a second pass filter or shelf, or more than five
   peaks; a DeHummer at any frequency but 50 and 60 Hz; an FFT Filter curve of more than eight points.
@@ -390,7 +392,8 @@ range or no counterpart:
   order 12, Reduce By 40 dB, Cabinet 10 kHz. A stored value past the end is kept and played at the
   end, and the dialog says that too. The Classic versions keep the old ranges.
 - **A new FFT Filter curve or Convolution Reverb room** is worked out off the audio thread and faded
-  in; nothing drops out while it plays.
+  in; nothing drops out while it plays. Since 1.7.2 it is also worked out before the lock the audio
+  shares is taken (`dsp::Ready`), in the rack's plug-ins too.
 
 The level change is that of the golden test signal (two tones, clicks, a noise burst; 0.75 s and
 0.5 s of tail) at the effect's default settings, 1.5.0 against 1.0.6; `tests/golden/menu-effects.json`

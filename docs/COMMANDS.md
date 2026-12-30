@@ -120,7 +120,7 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `track.height_medium` | Track Height: Medium |  | Make the selected track medium height. |
 | `track.height_large` | Track Height: Large |  | Make the selected track large. |
 | `window.script` | Script |  | Show or hide the Script window, where you and an AI assistant write and run scripts that change the whole session in one go. |
-| `script.run` | Run Script | Ctrl+Enter | Run the Script window's script on the session: its changes are one undo step named after it. |
+| `script.run` | Run Script | Ctrl+Enter | Run the Script window's script on the session: its changes are one undo step named after it. The shortcut shows the window first when it is closed. |
 | `script.trial` | Trial Run Script | Ctrl+Shift+Enter | Run the Script window's script without changing anything: it lists what would change. |
 | `script.new` | New Script |  | Start a new, empty script in the Script window (asks first when yours is not saved). |
 | `script.open` | Open Script... |  | Open a .luau script file in the Script window. |
@@ -149,8 +149,8 @@ Every feature is a command with a stable ID. Run commands from the menus, from t
 | `clip.match_loudness` | Match Clip Loudness |  | Set the gain of every clip on the selected track so they all play at the same average loudness. |
 | `help.settings_folder` | Open Settings Folder |  | Show the folder where preferences, workspaces and recent files are kept. |
 | `track.rename` | Rename Track... |  | Change the name of the selected track. |
-| `track.mute_all` | Mute All Tracks |  | Mute or unmute every track at once. |
-| `track.solo_clear` | Clear All Solos |  | Turn off solo on every track. |
+| `track.mute_all` | Mute All Tracks |  | Mute or unmute every track at once, track groups included. |
+| `track.solo_clear` | Clear All Solos |  | Turn off solo on every track and track group. |
 | `view.volume_automation` | Show/Hide Volume Automation Lane | Alt+A | Use the chevron beside the Read selector to open or close the selected track's volume-automation lane. |
 | `track.automation_point` | Add Volume Automation Point |  | Add a volume-automation point at the playhead on the selected track (or Master). |
 | `track.automation_clear` | Clear Volume Automation |  | Remove every volume-automation point from the selected track (or Master). |

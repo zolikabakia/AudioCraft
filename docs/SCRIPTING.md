@@ -55,6 +55,8 @@ it. Click the message to go there.
 
 - **Run** (Ctrl+Enter) runs the script: its changes are one undo step named after it.
   **Trial Run** (Ctrl+Shift+Enter) runs it without changing anything and lists what would change.
+  The shortcuts work anywhere in AudioCraft; with the window closed they open it first, and the
+  next press runs the script.
   **Stop** ends a running script (nothing of it is applied); the rest of AudioCraft stays usable
   while a script runs.
 - **New**, **Open...**, **Save**: saved scripts are `.luau` text files in the Scripts folder beside

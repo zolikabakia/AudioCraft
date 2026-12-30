@@ -302,27 +302,24 @@ impl App {
     }
 
     /// Where a file dropped from outside the app at `p` goes: (track, time). Over the clip area
-    /// it is the track and time under the pointer (below the last track: a new track);
-    /// elsewhere the selected track at the playhead.
-    pub fn multitrack_drop_target(&self, p: Option<egui::Pos2>) -> (usize, f64) {
-        let s = match self.session.as_ref() {
-            Some(s) => s,
-            None => return (0, 0.0),
-        };
-        if let (Some(p), Some((lanes, rows, view))) = (p, &self.multi_drag.geom)
+    /// it is the track ([`crate::tgroups::drop_place`]) and time under the pointer; elsewhere the
+    /// current track (or the next one on screen) at the playhead. None over a folded group.
+    pub fn multitrack_drop_target(&self, p: Option<egui::Pos2>) -> Option<(usize, f64)> {
+        let s = self.session.as_ref()?;
+        if let (Some(p), Some((lanes, _, view))) = (p, &self.multi_drag.geom)
             && lanes.contains(p) {
                 let t = (view.0
                     + ((p.x - lanes.left()) / lanes.width().max(1.0)) as f64 * (view.1 - view.0))
                     .max(0.0);
-                let tk = rows
-                    .iter()
-                    .position(|r| p.y >= r.top() && p.y < r.bottom())
-                    .unwrap_or(s.tracks.len());
-                return (tk, t);
+                let tk = crate::tgroups::drop_place(s, p.y - lanes.top() + self.multi_drag.scroll_y)?;
+                return Some((tk, t));
             }
-        (s.selected_track.min(s.tracks.len()), s.cursor)
+        Some((s.on_screen_from(s.selected_track), s.cursor))
     }
 }
+
+/// Said when a file is let go over a folded group's header.
+pub const FOLDED_DROP: &str = "The group is folded: open it first, or drop the file on a track";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
@@ -405,10 +402,10 @@ pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl:
     if shift {
         let from = s.selected_track.min(s.tracks.len().saturating_sub(1));
         let (a, b) = (from.min(ti), from.max(ti));
-        // only tracks on screen: a hidden track or one folded in its group is never picked by
-        // surprise (Delete would remove it unseen)
+        // only tracks on screen: one out of sight is never picked by surprise (Delete would
+        // remove it unseen)
         let run: Vec<u64> = (a..=b)
-            .filter(|&i| i == ti || (!s.tracks[i].hidden && !s.track_folded(i)))
+            .filter(|&i| i == ti || s.on_screen(i))
             .map(|i| s.tracks[i].id)
             .collect();
         if !ctrl {
@@ -422,6 +419,7 @@ pub fn pick_track(s: &mut crate::session::Session, ti: usize, shift: bool, ctrl:
     } else if ctrl {
         // the current track counts as picked when Ctrl+click starts a set
         if s.picked_tracks.is_empty()
+            && s.on_screen(s.selected_track)
             && let Some(cur) = s.tracks.get(s.selected_track).map(|t| t.id)
                 && cur != id {
                     s.picked_tracks.push(cur);
@@ -1363,19 +1361,14 @@ impl App {
             // fit every track in the view
             if let Some(s) = self.session.as_mut() {
                 // the open tracks on screen grow or shrink; the rest of the rows (group headers,
-                // minimized tracks, lanes) keep their height
-                let lay = crate::tgroups::rows(s);
-                let open_raw: f32 = s
-                    .tracks
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, t)| !t.minimized && lay.track(*i).is_some_and(|r| r.h > 0.0))
-                    .map(|(_, t)| t.height)
-                    .sum();
-                let fixed = (lay.total - open_raw).max(0.0);
-                let open = open_raw.max(1.0);
-                let k = ((view_h - fixed).max(40.0) / open).max(0.01);
-                for t in s.tracks.iter_mut() {
+                // minimized tracks, lanes) and the tracks off screen keep their height
+                let mut open = s.on_screen_tracks();
+                open.retain(|&i| !s.tracks[i].minimized);
+                let open_h: f32 = open.iter().map(|&i| s.tracks[i].height).sum();
+                let fixed = (crate::tgroups::rows(s).total - open_h).max(0.0);
+                let k = ((view_h - fixed).max(40.0) / open_h.max(1.0)).max(0.01);
+                for i in open {
+                    let t = &mut s.tracks[i];
                     t.height = (t.height * k).clamp(40.0, 600.0);
                 }
             }
@@ -1580,7 +1573,7 @@ impl App {
     /// then (a click, Select All, a menu) drop the keyframes. So a clip and a keyframe never
     /// look selected together, and Delete removes exactly what is highlighted.
     pub(crate) fn keys_take_selection(&mut self) {
-        use crate::keys::EnvTarget as T;
+        self.forget_unseen_keys();
         let keys_now = self.multi_drag.key_sel.clone();
         let clips_now = self
             .session
@@ -1600,11 +1593,12 @@ impl App {
         if keys_changed && keys_on {
             if let Some(s) = self.session.as_mut() {
                 // the keyframe's own track stays the current track, but no clip stays selected
-                if let Some(T::ClipVol(id) | T::ClipPan(id) | T::FadeIn(id) | T::FadeOut(id)) =
-                    keys_now.target
-                    && let Some((ti, _)) = s.find_clip(id) {
-                        s.selected_track = ti;
-                    }
+                if let Some(t) = keys_now.target
+                    && t.on_clip()
+                    && let Some(ti) = t.track_in(s)
+                {
+                    s.selected_track = ti;
+                }
                 s.clear_selected_clips();
             }
         } else if clips_changed && clips_on && keys_on {
@@ -2934,25 +2928,17 @@ impl App {
                                         ui.close();
                                     }
                                     crate::cmenu::sep(ui);
-                                    crate::cmenu::submenu(ui, "Stereo", |ui| {
-                                        for n in in_names.iter().filter(|n| !n.starts_with("Mono"))
-                                        {
-                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, n, "").clicked() {
-                                                tr.io.input = n.clone();
-                                                touched = true;
-                                                ui.close();
+                                    for (kind, mono) in [("Stereo", false), ("Mono", true)] {
+                                        crate::cmenu::submenu(ui, kind, |ui| {
+                                            for n in in_names.iter().filter(|n| n.starts_with("Mono") == mono) {
+                                                if crate::cmenu::radio(ui, true, tr.io.input == *n, n, "").clicked() {
+                                                    tr.io.input = n.clone();
+                                                    touched = true;
+                                                    ui.close();
+                                                }
                                             }
-                                        }
-                                    });
-                                    crate::cmenu::submenu(ui, "Mono", |ui| {
-                                        for n in in_names.iter().filter(|n| n.starts_with("Mono")) {
-                                            if crate::cmenu::radio(ui, true, tr.io.input == *n, n, "").clicked() {
-                                                tr.io.input = n.clone();
-                                                touched = true;
-                                                ui.close();
-                                            }
-                                        }
-                                    });
+                                        });
+                                    }
                                     crate::cmenu::sep(ui);
                                     if crate::cmenu::item(ui, true, "Audio Hardware...", "", "").clicked() {
                                         *eq_open = Some(u64::MAX);
@@ -3242,8 +3228,10 @@ impl App {
                 let head = Rect::from_min_max(row.min, pos2(lanes.left(), row.bottom()));
                 let lane = Rect::from_min_max(pos2(lanes.left(), row.top()), row.max);
                 let gcol = crate::theme::saturated(Color32::from_rgb(g.color[0], g.color[1], g.color[2]));
-                let picked = !members.is_empty()
-                    && s.tracks[members.clone()].iter().all(|t| s.picked_tracks.contains(&t.id));
+                // its tracks on screen: none when it is folded
+                let on_screen: Vec<usize> = members.clone().filter(|&i| s.on_screen(i)).collect();
+                let picked = !on_screen.is_empty()
+                    && on_screen.iter().all(|&i| s.picked_tracks.contains(&s.tracks[i].id));
                 clip_painter.rect_filled(head, 0.0, if picked { theme::track_head_sel() } else { theme::track_head() });
                 clip_painter.rect_filled(head, 0.0, gcol.gamma_multiply(0.12));
                 clip_painter.rect_filled(lane, 0.0, gcol.gamma_multiply(if g.folded { 0.16 } else { 0.08 }));
@@ -3369,15 +3357,11 @@ impl App {
                     None => {}
                 }
                 if hresp.clicked() {
-                    // an open group's tracks are picked (what Delete and the track commands take);
-                    // a folded group's are out of sight, so none is (Delete never removes them
-                    // unseen): its first track just becomes the current one, for the group commands
-                    s.picked_tracks = if g.folded {
-                        vec![]
-                    } else {
-                        s.tracks[members.clone()].iter().map(|t| t.id).collect()
-                    };
-                    s.selected_track = members.start;
+                    // the group's tracks on screen are picked (what Delete and the track commands
+                    // take); a folded group has none: its first track just becomes the current
+                    // one, for the group commands
+                    s.picked_tracks = on_screen.iter().map(|&i| s.tracks[i].id).collect();
+                    s.selected_track = on_screen.first().copied().unwrap_or(members.start);
                     s.master_selected = false;
                     header_picked = true;
                 }
@@ -3570,7 +3554,7 @@ impl App {
                 let Some(lane) = clip_rects.get(ti) else {
                     continue;
                 };
-                if t.hidden || s.track_folded(ti) {
+                if !s.on_screen(ti) {
                     // a hidden or folded track's clips are neither drawn nor hit
                     hits.extend(t.clips.iter().map(|c| (Rect::NOTHING, c.id, ti)));
                     continue;
@@ -4122,13 +4106,9 @@ impl App {
         // under an open automation lane changes the lane's height. A double-click on either gives
         // every track this track's height (under the lane: its lane's height too).
         for (ti, lr) in lane_rects.iter().enumerate() {
-            // a hidden track has no border: its zone lay on the border of the visible track above
-            // it and, registered later, took that track's drags
-            if self
-                .session
-                .as_ref()
-                .is_none_or(|s| s.tracks.get(ti).is_none_or(|t| t.hidden) || s.track_folded(ti))
-            {
+            // a track off screen has no border: its zone lay on the border of the visible track
+            // above it and, registered later, took that track's drags
+            if !self.session.as_ref().is_some_and(|s| s.on_screen(ti)) {
                 continue;
             }
             let cb = clip_rects
@@ -4799,9 +4779,6 @@ impl App {
                     pp
                 };
                 let t = on_grid(t_of(pp.x).max(0.0));
-                let track_at = lane_rects
-                    .iter()
-                    .position(|r| pp.y >= r.top() && pp.y < r.bottom());
                 let mut snapped: Option<f64> = None;
                 // a trimmed or stretched clip edge snaps like a moved clip: to the other clips'
                 // starts and ends on every track (above and below too), markers, the playhead...
@@ -4834,13 +4811,6 @@ impl App {
                     let speed = ui.input(|i| i.pointer.velocity().length());
                     snapped = Some(sticky_snap(self.session.as_ref().unwrap(), raw, id, len, speed));
                 }
-                // dragged below the last track: the clip gets a new track of its own
-                let below_last = track_at.is_none()
-                    && lane_rects
-                        .last()
-                        .map(|r| pp.y >= r.bottom())
-                        .unwrap_or(false)
-                    && pp.y < tracks_rect.bottom();
                 let s = self.session.as_mut().unwrap();
                 match drag {
                     MDrag::Move { id, .. } => {
@@ -4862,9 +4832,11 @@ impl App {
                             let earliest = crew.iter().map(|(_, st, _)| *st).fold(orig0, f64::min);
                             new_start = new_start.max(orig0 - earliest);
                             let delta = new_start - orig0;
-                            // one row for the clip in hand: the row under the pointer, a
-                            // new track below the last one, or its own when the pointer
-                            // left the tracks
+                            // one row for the clip in hand: the track under the pointer, a
+                            // new one below the last, or its own when the pointer left the
+                            // tracks or is over a folded group
+                            let under = crate::tgroups::drop_place(s, pp.y - base_y);
+                            let below_last = under == Some(crate::app::NEW_TRACK) && pp.y < tracks_rect.bottom();
                             let made = self.multi_drag.new_track.and_then(|tid| s.tracks.iter().position(|t| t.id == tid));
                             let target = if below_last {
                                 match made {
@@ -4880,30 +4852,27 @@ impl App {
                                 // the track made for this drag, left and empty: gone again
                                 // (it is the last one, so no other row moves)
                                 if let Some(i) = made
-                                    && track_at != Some(i)
+                                    && under != Some(i)
                                     && s.tracks[i].clips.is_empty()
                                 {
                                     s.delete_track(i);
                                     self.multi_drag.new_track = None;
                                 }
-                                track_at.filter(|t| *t < s.tracks.len())
+                                under.filter(|t| *t < s.tracks.len())
                             };
-                            let dtrack = target.map(|nt| nt as i64 - otrk0 as i64).unwrap_or(0);
-                            let rows = s.tracks.len() as i64;
+                            // the shift counts the tracks on screen only: no clip of the unit
+                            // lands on one out of sight
+                            let shown = s.on_screen_tracks();
+                            let place = |t: usize| shown.iter().position(|&i| i == t).map(|p| p as i64);
+                            let shift = target.and_then(place).zip(place(otrk0)).map_or(0, |(to, from)| to - from);
                             for (cid, ost, otrk) in crew {
                                 let Some((ct, cc)) = s.find_clip(cid) else {
                                     continue;
                                 };
                                 s.tracks[ct].clips[cc].start = (ost + delta).max(0.0);
-                                // the unit keeps its shape across the rows too
-                                let mut row = otrk as i64 + dtrack;
-                                if row < 0 {
-                                    row = 0;
-                                }
-                                if row > rows - 1 {
-                                    row = rows - 1;
-                                }
-                                let row = row as usize;
+                                // the unit keeps its shape across the rows too; a clip on a
+                                // track off screen (one of a clip group) keeps its track
+                                let row = place(otrk).map_or(otrk, |p| shown[(p + shift).clamp(0, shown.len() as i64 - 1) as usize]);
                                 if row != ct {
                                     let c = s.tracks[ct].clips.remove(cc);
                                     s.tracks[row].clips.push(c);
@@ -5339,10 +5308,11 @@ impl App {
             };
         if let Some(fid) = resp.dnd_hover_payload::<u64>()
             && let Some(hp) = ui.ctx().pointer_hover_pos() {
-                let tk = lane_rects
-                    .iter()
-                    .position(|r| hp.y >= r.top() && hp.y < r.bottom());
-                if let (Some(tk), Some(f)) = (tk, self.file(*fid)) {
+                let tk = crate::tgroups::drop_place(self.session.as_ref().unwrap(), hp.y - base_y);
+                if tk.is_none() {
+                    // over a folded group: nothing lands there
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::NoDrop);
+                } else if let (Some(tk), Some(f)) = (tk.filter(|t| *t < lane_rects.len()), self.file(*fid)) {
                     let lane = lane_rects[tk];
                     let len = f.data.duration();
                     let (t0, snapped) = drop_start(self.session.as_ref().unwrap(), hp, tk, len);
@@ -5373,8 +5343,7 @@ impl App {
                         .unwrap_or(tracks_rect.top());
                     if hp.y >= top {
                         let len = f.data.duration();
-                        let tk = lane_rects.len();
-                        let (t0, _) = drop_start(self.session.as_ref().unwrap(), hp, tk, len);
+                        let (t0, _) = drop_start(self.session.as_ref().unwrap(), hp, crate::app::NEW_TRACK, len);
                         let x0 = x_of(t0);
                         let x1 = x0 + (len / span) as f32 * lanes.width();
                         let r = Rect::from_min_max(pos2(x0, top + 2.0), pos2(x1, top + 94.0));
@@ -5409,13 +5378,15 @@ impl App {
                 .pointer_interact_pos()
                 .or(ui.ctx().pointer_hover_pos())
             {
-                let tk = lane_rects
-                    .iter()
-                    .position(|r| hp.y >= r.top() && hp.y < r.bottom())
-                    .unwrap_or(lane_rects.len());
-                let len = self.file(*fid).map(|f| f.data.duration()).unwrap_or(0.0);
-                let (t, _) = drop_start(self.session.as_ref().unwrap(), hp, tk, len);
-                self.place_file(*fid, tk, t);
+                let s = self.session.as_ref().unwrap();
+                match crate::tgroups::drop_place(s, hp.y - base_y) {
+                    Some(tk) => {
+                        let len = self.file(*fid).map(|f| f.data.duration()).unwrap_or(0.0);
+                        let (t, _) = drop_start(s, hp, tk, len);
+                        self.place_file(*fid, tk, t);
+                    }
+                    None => self.status = FOLDED_DROP.into(),
+                }
             }
         crate::cmenu::context(ui, "Track", &resp, |ui| {
             let has = self

@@ -377,9 +377,13 @@ fn folded_rows_take_no_clicks_hits_or_picks() {
     assert!(h.app.multi_drag.lane_places[1].is_none() && h.app.multi_drag.clip_places[1].height() <= 0.0);
     let head = group_row(&h, 0);
     let (_, lanes, _) = geo(&h);
-    h.click(pos2(lanes.left() + 40.0, head.center().y));
-    h.frames(2);
-    assert!(sess(&h).selected_clips.is_empty(), "a click in the header row picks no hidden clip");
+    // its clip's rectangle would sit at the header's lower edge, without height
+    for dy in [-17.0, -2.0, -1.0, 0.0, 1.0, 2.0] {
+        h.click(pos2(lanes.left() + 40.0, head.bottom() + dy));
+        h.frames(2);
+        let s = sess(&h);
+        assert!(s.selected_clips.is_empty() && s.selected_clip.is_none(), "a click {dy} from the header's lower edge picks no hidden clip");
+    }
     let heights = track_heights(&h);
     let edge = pos2(lanes.left() + 200.0, head.bottom());
     drag_path(&mut h, &[edge, edge + vec2(0.0, 30.0)]);
@@ -452,7 +456,7 @@ fn loaded(path: &std::path::Path) -> Harness {
 
 /// Saved and opened again: the groups with their names, colours, folding, mute and solo; the
 /// id counter past them. A session without groups is written as before (no new keys); a file
-/// from 1.1.0 opens with every track; what an older version reads of a grouped file is every
+/// from 1.1.0 opens with every track; what 1.1.0 (its track's fields: `Track110`) reads of a grouped file is every
 /// track; a damaged file is repaired.
 #[test]
 fn session_files_keep_groups_and_older_ones_open() {
@@ -491,15 +495,8 @@ fn session_files_keep_groups_and_older_ones_open() {
     assert_eq!(sess(&h).tracks.len(), 4);
     assert!(sess(&h).track_groups.is_empty() && sess(&h).tracks.iter().all(|t| t.group.is_none()));
     // what an older version reads of a grouped file: its tracks, the new fields ignored
-    #[derive(serde::Deserialize)]
-    struct OldTrack {
-        #[allow(dead_code)]
-        id: u64,
-        name: String,
-    }
-    let read: Vec<OldTrack> = serde_json::from_value(v["tracks"].clone()).expect("an older Track reads it");
-    assert_eq!(read.len(), 4);
-    assert_eq!(read[1].name, s.tracks[1].name);
+    let read: Vec<Track110> = serde_json::from_value(v["tracks"].clone()).expect("1.1.0 reads it");
+    assert_eq!(serde_json::to_value(&read).unwrap(), old["tracks"], "all of every track but its group");
     // damaged: a repeated group id, an unknown one on a track, members apart, a wild id
     let mut bad = v.clone();
     let mut g2 = bad["track_groups"][0].clone();
@@ -736,7 +733,14 @@ fn existing_track_features_keep_working_with_groups() {
     h.app.exec("track.group_fold", &ctx2).expect("folds");
     h.frames(2);
     assert!(h.app.multi_drag.lane_places[first].is_none(), "no lane while folded");
-    assert!(sess(&h).tracks[first].arm && sess(&h).tracks.iter().any(|t| t.arm && t.can_record()), "an armed member still records folded");
+    // an armed member still records folded; the take, out of sight, is not selected
+    let d = temp("take");
+    h.app.prefs.recordings_folder = d.to_string_lossy().into();
+    h.app.recording_at = Some((1.0, Some(0)));
+    h.app.place_take(crate::audio::AudioData { rate: 48000, ch: vec![vec![0.5; 4800]] });
+    let s = sess(&h);
+    assert!(s.tracks[first].clips.iter().any(|c| c.start == 1.0), "the take is on the folded track");
+    assert!(s.tracks[0].clips.is_empty() && s.selected_clip.is_none(), "nowhere else, and not selected");
     crate::tests_app::double_click_border(&mut h, 0, false);
     assert!(track_heights(&h).iter().all(|t| t.0 == 111.0), "every track, folded ones too: {:?}", track_heights(&h));
     // hidden members
@@ -751,4 +755,347 @@ fn existing_track_features_keep_working_with_groups() {
     s.tracks[r.start].hidden = false;
     let lay = rows(s);
     assert_eq!(lay.rows[lay.group_row[0]].h, GROUP_HEAD_H, "one shown: the header comes back");
+}
+
+/// The fields of 1.1.0's `Track` (the last version without track groups), for what it reads of a
+/// newer file.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Track110 {
+    id: u64,
+    name: String,
+    volume_db: f32,
+    pan: f32,
+    mute: bool,
+    solo: bool,
+    arm: bool,
+    stereo: bool,
+    clips: Vec<Clip>,
+    rack: Vec<crate::dsp::EffectSlot>,
+    #[serde(default)]
+    fx: crate::dsp::RackOpts,
+    #[serde(default)]
+    prerender: bool,
+    color: [u8; 3],
+    #[serde(default)]
+    height: f32,
+    #[serde(default)]
+    io: crate::session::TrackIo,
+    #[serde(default)]
+    minimized: bool,
+    #[serde(default)]
+    send: crate::session::TrackSend,
+    #[serde(default)]
+    eq_on: bool,
+    #[serde(default)]
+    eq: Vec<crate::dsp::EqBand>,
+    #[serde(default)]
+    eq_master: f32,
+    #[serde(default)]
+    hidden: bool,
+    #[serde(default)]
+    vol_env: Vec<(f64, f32)>,
+    #[serde(default)]
+    show_vol_env: bool,
+    #[serde(default)]
+    auto: crate::session::TrackAuto,
+    #[serde(default)]
+    bus: bool,
+}
+
+// ---- nothing changes on a track off screen (ISSUES #940-#948) --------------------------------
+
+fn exec(h: &mut Harness, id: &str) -> Result<(), String> {
+    let ctx = h.ctx.clone();
+    h.app.exec(id, &ctx)
+}
+
+/// How many clips each track holds.
+fn clip_counts(h: &Harness) -> Vec<usize> {
+    sess(h).tracks.iter().map(|t| t.clips.len()).collect()
+}
+
+/// A clip of 5 s at `at` on track `ti`; its id.
+fn put_clip(s: &mut Session, ti: usize, at: f64) -> u64 {
+    let id = s.id();
+    s.tracks[ti].clips.push(Clip::test(id, 1, at, 5.0));
+    id
+}
+
+/// A short sound at the session's rate and depth, open as a file (nothing is asked when it is
+/// placed).
+fn sound(h: &mut Harness) -> u64 {
+    let (rate, bits) = (sess(h).rate, sess(h).bits);
+    h.app.add_file("snd.wav".into(), None, crate::audio::AudioData { rate, ch: vec![vec![0.1; 4800]; 2] }, bits, bits == 32, "New File")
+}
+
+/// Clear All Solos and Mute / Unmute All Tracks count the groups' own mute and solo, as the mix
+/// does (ISSUES #940); each is one undo step.
+#[test]
+fn issue940_all_solos_and_mutes_count_the_groups() {
+    let (mut h, g) = grouped(4, &[1, 2], |s| s.track_groups[0].solo = true);
+    exec(&mut h, "track.solo_clear").unwrap();
+    assert!(sess(&h).track_mute_solo().iter().all(|m| !m.1), "nothing is soloed any more");
+    ctrl_z(&mut h);
+    h.frames(2);
+    assert!(sess(&h).track_group(g).unwrap().solo, "undone");
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.track_groups[0].solo = false;
+        s.track_groups[0].mute = true;
+        s.tracks[0].mute = true;
+        s.tracks[3].mute = true;
+    }
+    h.app.session_push("Test Mutes");
+    exec(&mut h, "track.mute_all").unwrap();
+    assert!(sess(&h).track_mute_solo().iter().all(|m| !m.0), "every track is muted: all are unmuted, the group's too");
+    assert_eq!(hist_labels(&h).last().map(String::as_str), Some("Unmute All Tracks"));
+    exec(&mut h, "track.mute_all").unwrap();
+    assert!(sess(&h).track_mute_solo().iter().all(|m| m.0), "and muted again");
+}
+
+/// A file dropped on a group's header, from outside or from the Files panel, lands on the
+/// group's first track on screen; on a folded group's header it lands nowhere (never on a new
+/// track at the bottom), and says why; below the last track it makes a new one (ISSUES #941).
+#[test]
+fn issue941_a_file_dropped_on_a_group_header_stays_with_the_group() {
+    let d = temp("drop941");
+    let wav = d.join("a.wav");
+    let (mut h, g) = grouped(5, &[0, 1, 2], |s| s.tracks[0].hidden = true);
+    let fid = sound(&mut h);
+    let (rate, bits) = (sess(&h).rate, sess(&h).bits);
+    crate::audio::save_wav(&wav, &crate::audio::AudioData { rate, ch: vec![vec![0.1; 4800]; 2] }, bits, bits == 32).unwrap();
+    let outside = |h: &mut Harness, p: Pos2| {
+        h.app.files_drop_rects.clear();
+        h.frames_with_drop(p, vec![wav.clone()]);
+        crate::tests_app::frames_until(h, 0, |h| h.app.pending_placements.is_empty());
+    };
+    let from_panel = |h: &mut Harness, p: Pos2| {
+        h.frames_with(1, vec![egui::Event::PointerMoved(p), primary(p, true)]);
+        egui::DragAndDrop::set_payload(&h.ctx, fid);
+        h.frames_with(2, vec![egui::Event::PointerMoved(p + vec2(3.0, 0.0))]);
+        h.frames_with(1, vec![primary(p, false)]);
+        h.frames(2);
+    };
+    let spot = |h: &Harness| pos2(geo(h).1.left() + 300.0, group_row(h, 0).center().y);
+    let p = spot(&h);
+    outside(&mut h, p);
+    assert_eq!(clip_counts(&h), [0, 1, 0, 0, 0], "from outside: the first track shown");
+    from_panel(&mut h, p);
+    assert_eq!(clip_counts(&h), [0, 2, 0, 0, 0], "from the Files panel: the same");
+    h.app.session.as_mut().unwrap().set_group_folded(g, true);
+    h.frames(2);
+    let p = spot(&h);
+    for (what, drop) in [("outside", &outside as &dyn Fn(&mut Harness, Pos2)), ("the Files panel", &from_panel)] {
+        h.app.status.clear();
+        drop(&mut h, p);
+        assert_eq!(clip_counts(&h), [0, 2, 0, 0, 0], "from {what}: nothing lands on a folded group");
+        assert_eq!(h.app.status, crate::ui_multi::FOLDED_DROP, "from {what}: said");
+    }
+    let below = pos2(p.x, track_row(&h, 4).bottom() + 20.0);
+    outside(&mut h, below);
+    assert_eq!(clip_counts(&h), [0, 2, 0, 0, 0, 1], "below the last track: a new one");
+    let below = pos2(p.x, track_row(&h, 5).bottom() + 20.0);
+    from_panel(&mut h, below);
+    assert_eq!(clip_counts(&h), [0, 2, 0, 0, 0, 1, 1]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Picked clips dragged up or down count the tracks on screen: none lands on a folded or hidden
+/// track, and a clip of the unit on a track off screen keeps its track (ISSUES #942).
+#[test]
+fn issue942_a_dragged_unit_skips_the_tracks_off_screen() {
+    let mut unit = (0, 0, 0);
+    let (mut h, _) = grouped(7, &[1, 2], |s| {
+        s.tracks[4].hidden = true;
+        unit = (put_clip(s, 0, 1.0), put_clip(s, 3, 1.0), put_clip(s, 1, 1.0));
+        let g = s.track_groups[0].id;
+        s.set_group_folded(g, true);
+        s.selected_clips = vec![unit.0, unit.1, unit.2];
+        s.selected_clip = Some(unit.1);
+    });
+    h.app.snapping = false;
+    h.app.tool = crate::app::Tool::Move;
+    h.frames(2);
+    let (_, lanes, _) = geo(&h);
+    let view = sess(&h).view;
+    let x = lanes.left() + (((3.0 - view.0) / (view.1 - view.0)) as f32) * lanes.width();
+    // on the clip's name bar
+    let at = |h: &Harness, ti: usize| pos2(x, track_row(h, ti).top() + 9.0);
+    let (from, to) = (at(&h, 3), at(&h, 5));
+    drag_path(&mut h, &[from, to]);
+    let place = |h: &Harness, id: u64| sess(h).find_clip(id).unwrap().0;
+    assert_eq!(place(&h, unit.1), 5, "the clip in hand is under the pointer (track 4 is hidden)");
+    assert_eq!(place(&h, unit.0), 3, "one track on screen down, past the folded group");
+    assert_eq!(place(&h, unit.2), 1, "the one off screen keeps its track");
+    // and back up
+    drag_path(&mut h, &[to, from]);
+    assert_eq!((place(&h, unit.1), place(&h, unit.0), place(&h, unit.2)), (3, 0, 1));
+}
+
+/// With a folded group's header clicked, or a hidden track current, Paste and the track
+/// commands change nothing and say why, and the Insert commands use the next track on screen
+/// (ISSUES #943).
+#[test]
+fn issue943_nothing_lands_on_a_track_off_screen() {
+    for folded in [true, false] {
+        let (mut h, _) = grouped(4, &[1, 2], |s| {
+            put_clip(s, 1, 50.0);
+            if folded {
+                let g = s.track_groups[0].id;
+                s.set_group_folded(g, true);
+            } else {
+                s.tracks[1].hidden = true;
+                s.tracks[2].hidden = true;
+                s.selected_track = 1;
+            }
+        });
+        if folded {
+            let head = group_row(&h, 0);
+            h.click(pos2(head.left() + 120.0, head.bottom() - 3.0));
+            h.frames(2);
+        }
+        assert_eq!(sess(&h).selected_track, 1);
+        let fid = sound(&mut h);
+        let mut c = Clip::test(1, fid, 0.0, 0.1);
+        c.file_id = fid;
+        h.app.clip_clipboard = Some(c);
+        h.app.mode = crate::app::Mode::Multitrack;
+        let steps = hist_labels(&h).len();
+        let before = sess(&h).tracks.clone();
+        h.app.paste(false);
+        assert!(h.app.status.starts_with("Not pasted"), "{}", h.app.status);
+        for id in [
+            "track.duplicate",
+            "track.add_below",
+            "track.group",
+            "track.delete",
+            "track.move_down",
+            "track.automation_point",
+            "track.automation_clear",
+            "view.volume_automation",
+            "clip.match_loudness",
+            "edit.select_track_clips",
+        ] {
+            assert!(exec(&mut h, id).is_err(), "{id} is refused (folded: {folded})");
+        }
+        assert_eq!(sess(&h).tracks, before, "nothing changed (folded: {folded})");
+        assert_eq!(hist_labels(&h).len(), steps, "and no undo step");
+        h.app.insert_into_multitrack(fid);
+        assert_eq!(clip_counts(&h), [0, 1, 0, 1], "Insert into Multitrack: the next track on screen");
+        h.app.session.as_mut().unwrap().selected_track = 1;
+        h.app.insert_into_session_now(fid, false);
+        assert_eq!(clip_counts(&h), [0, 1, 0, 2], "Insert into Existing Session too");
+    }
+}
+
+/// A click on an open group's header picks its tracks on screen only, so Delete leaves a hidden
+/// one alone; tracks hidden after they were picked are let go too (ISSUES #944).
+#[test]
+fn issue944_a_group_header_never_picks_hidden_tracks() {
+    let (mut h, g) = grouped(5, &[1, 2, 3], |s| s.tracks[1].hidden = true);
+    let all = ids(&h);
+    let head = group_row(&h, 0);
+    h.click(pos2(head.left() + 120.0, head.bottom() - 3.0));
+    h.frames(2);
+    assert_eq!(sess(&h).picked_tracks, all[2..4]);
+    assert_eq!(sess(&h).selected_track, 2, "the first one on screen is the current one");
+    press_keys(&mut h, egui::Key::Delete, Default::default());
+    h.frames(2);
+    assert_eq!(ids(&h), [all[0], all[1], all[4]], "the hidden track stays");
+    assert_eq!(sess(&h).group_members(g), 1..2);
+    // picked, then hidden
+    h.app.session.as_mut().unwrap().picked_tracks = vec![all[4]];
+    exec(&mut h, "tracks.hide_all").unwrap();
+    assert!(sess(&h).picked_tracks.is_empty(), "a hidden track is let go");
+}
+
+/// Fit all tracks (a double-click on the vertical navigator) scales the open tracks on screen
+/// and leaves the others' heights alone; with none on screen it changes nothing (ISSUES #945).
+#[test]
+fn issue945_fit_leaves_the_tracks_off_screen_alone() {
+    let (mut h, g) = grouped(5, &[1, 2], |s| {
+        s.tracks[3].hidden = true;
+        let g = s.track_groups[0].id;
+        s.set_group_folded(g, true);
+    });
+    let (_, lanes, _) = geo(&h);
+    let nav = pos2(lanes.right() + 8.0, lanes.center().y);
+    crate::tests_app::double_click_at(&mut h, nav);
+    let hs: Vec<f32> = track_heights(&h).iter().map(|t| t.0).collect();
+    assert!(hs[0] > 100.0 && hs[4] > 100.0, "the tracks on screen fill the view: {hs:?}");
+    assert_eq!(hs[1..4], [64.0; 3], "the others keep their height");
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.set_group_folded(g, true);
+        s.tracks[0].hidden = true;
+        s.tracks[4].hidden = true;
+    }
+    h.frames(2);
+    crate::tests_app::double_click_at(&mut h, nav);
+    assert_eq!(track_heights(&h).iter().map(|t| t.0).collect::<Vec<_>>(), hs, "nothing on screen: nothing changes");
+}
+
+/// Keyframes picked on a track are let go when it goes off screen, folded by the arrow or a
+/// command or hidden, so Delete does not remove them unseen (ISSUES #946).
+#[test]
+fn issue946_delete_leaves_keyframes_off_screen_alone() {
+    type Hide = fn(&mut Harness);
+    let ways: [(&str, Hide); 4] = [
+        ("the arrow", |h| {
+            let a = fold_arrow(h, 0);
+            h.click(a);
+        }),
+        ("Fold Group", |h| exec(h, "track.group_fold").unwrap()),
+        ("Fold All Groups", |h| exec(h, "track.group_fold_all").unwrap()),
+        ("Hide All Tracks", |h| exec(h, "tracks.hide_all").unwrap()),
+    ];
+    for (what, hide) in ways {
+        for on_clip in [false, true] {
+            let mut clip = 0;
+            let (mut h, _) = grouped(3, &[1, 2], |s| {
+                clip = put_clip(s, 1, 0.0);
+                s.tracks[1].clips[0].env = vec![(0.0, 0.0), (1.0, -6.0)];
+                s.tracks[1].vol_env = vec![(0.0, 0.0), (1.0, -6.0)];
+                s.tracks[1].show_vol_env = true;
+                s.selected_track = 1;
+            });
+            let t = if on_clip { crate::keys::EnvTarget::ClipVol(clip) } else { crate::keys::EnvTarget::TrackVol(sess(&h).tracks[1].id) };
+            h.app.multi_drag.key_sel.target = Some(t);
+            h.app.multi_drag.key_sel.idx = vec![0, 1];
+            h.frames(2);
+            assert_eq!(h.app.multi_drag.key_sel.idx.len(), 2, "picked");
+            let before = sess(&h).tracks[1].clone();
+            hide(&mut h);
+            press_keys(&mut h, egui::Key::Delete, Default::default());
+            h.frames(2);
+            assert_eq!(sess(&h).tracks[1].vol_env, before.vol_env, "{what}: the lane stays");
+            assert_eq!(sess(&h).tracks[1].clips, before.clips, "{what}: the clip stays");
+        }
+    }
+}
+
+/// Several files dropped on a track, or inserted at once, go to the tracks on screen from there
+/// down, then to new ones; never to a folded or hidden one (ISSUES #948).
+#[test]
+fn issue948_several_files_skip_the_tracks_off_screen() {
+    let d = temp("drop948");
+    let (mut h, _) = grouped(5, &[1, 2], |s| {
+        s.tracks[3].hidden = true;
+        let g = s.track_groups[0].id;
+        s.set_group_folded(g, true);
+    });
+    let (rate, bits) = (sess(&h).rate, sess(&h).bits);
+    let paths: Vec<std::path::PathBuf> = (0..4)
+        .map(|i| {
+            let p = d.join(format!("{i}.wav"));
+            crate::audio::save_wav(&p, &crate::audio::AudioData { rate, ch: vec![vec![0.1; 4800]; 2] }, bits, bits == 32).unwrap();
+            p
+        })
+        .collect();
+    h.app.files_drop_rects.clear();
+    let p = pos2(geo(&h).1.left() + 300.0, track_row(&h, 0).center().y);
+    h.frames_with_drop(p, paths);
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+    assert_eq!(clip_counts(&h), [1, 0, 0, 0, 1, 1, 1], "{}", h.app.status);
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -159,7 +159,9 @@ they warn you:
   the session but is no undo step). The group's Mute and Solo act on all its tracks, which keep
   their own buttons (dimmed while the group decides). Drag tracks into or out of a group by their
   colour strip (the drop line is set in and in the group's colour when it lands inside), and drag
-  the header's strip to move the whole group. Ungroup keeps the tracks; Delete Group asks whether
+  the header's strip to move the whole group. Nothing is changed out of sight: a folded or hidden
+  track is skipped by drags, drops and Insert, and Paste or a track command on it says why it does
+  nothing. Ungroup keeps the tracks; Delete Group asks whether
   they go too. A group never changes the sound by itself; a .sesx save writes the tracks
   ungrouped with the group's mute and solo on them.
 - **Bus tracks:** Multitrack > Track > Add Stereo Bus Track. A track's send (Sends header

@@ -10,6 +10,58 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.2 (2026-12-30)
+
+Fixes for what the review of 1.7.1 found: no dropouts when a reverb's room changes, an Allow window
+that hides nothing, and nothing changed any more on tracks you can't see.
+
+### Sounds different
+- A Hard Limiter ceiling that jumps below -24 dB no longer bursts louder for a moment (#912, #931).
+- A DeHummer lane coming back to 50 or 60 Hz no longer rings out old hum (#935).
+
+### Fixed: effects
+- Changing the Convolution Reverb's room or an FFT Filter's curve in a rack, a dialog or the plug-in
+  dock no longer risks a dropout, and neither does adding or loading such an effect: what takes long
+  is worked out before the audio is touched. The rack's own Convolution Reverb and FFT Filter
+  plug-ins work the same way (#911, #927, #930).
+- The newest room or curve is the one you hear: when a lane goes back to its old value, when the
+  sound gets more channels, and when you change it while stopped and press Play (#932, #933, #934).
+- Rate Divide on an older session's Bit Crusher is kept and leaves its automation lanes on their own
+  settings (#925, #929).
+- The DeEsser's graph follows Max Reduction (#928), and the small Track EQ graph in the track header
+  draws every equalizer (#949).
+
+### Fixed: tracks and groups
+- Nothing is changed out of sight. Tracks folded in a group or hidden with the eye are skipped when
+  you drag clips up or down, drop files, insert files or fit the tracks to the window. Paste, the
+  track commands and the volume automation commands on such a track do nothing and say why
+  (#942, #943, #945, #948).
+- What you picked is let go when its track is folded or hidden, keyframes included, and a group's
+  header picks only the tracks you see, so Delete never removes anything else (#944, #946).
+- A file dropped on a group's header goes to the group's first track, not to a new track at the
+  bottom. A folded group takes no files and says so (#941).
+- Clear All Solos and Mute / Unmute All Tracks include the groups' own buttons (#940).
+
+### Fixed: scripts and the assistant
+- An assistant can no longer hide a script run in a batch of steps: such a batch is refused, so the
+  Allow window always shows the code that will run (#886, #936).
+- Names, lists and every other value in the Allow window show invisible characters (#897, #937, #938).
+- Ctrl+Enter and Ctrl+Shift+Enter no longer run a script you can't see: with the Script window
+  closed they open it, and the next press runs it (#947).
+
+### Code removed
+- Copies merged into one: opening files onto tracks (drop and Insert Files), the check for a track
+  on screen, letting go what is out of sight, an equalizer's curve (three versions), bringing an
+  effect chain up to date, which track a keyframe is on, the start of a handle drag, the input
+  streams of the main and the extra devices, the gate-and-limiter, reverb and delay graphs, and the
+  Stereo and Mono input menus.
+- The sound of every effect was compared before and after: the same to the bit, except where a fix
+  above changes it.
+
+### Tests
+- The reverb test times only its own work, so a busy PC can't fail it (#939), and three
+  track-group tests that could not fail now can (#950).
+
 ## 1.7.1 (2026-12-30)
 
 Fixes for what the review of 1.0.6 to 1.7.0 found: silent bounces with track groups, level cuts that

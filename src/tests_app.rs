@@ -238,6 +238,9 @@ impl Harness {
 
     /// Drop OS files at `p`, then draw one frame so the app handles the drop.
     pub fn frames_with_drop(&mut self, p: Pos2, paths: Vec<PathBuf>) {
+        if let Some(c) = self.clock.as_mut() {
+            *c += 1.0 / 60.0;
+        }
         let dropped: Vec<egui::DroppedFileHandle> = paths
             .into_iter()
             .map(|path| std::sync::Arc::new(TestDroppedFile(path)) as egui::DroppedFileHandle)
@@ -246,6 +249,7 @@ impl Harness {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             events: vec![egui::Event::PointerMoved(p)],
             dropped_files: dropped,
+            time: self.clock,
             ..Default::default()
         };
         let (app, frame) = (&mut self.app, &mut self.frame);

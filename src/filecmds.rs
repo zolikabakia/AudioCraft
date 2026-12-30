@@ -1407,7 +1407,7 @@ impl App {
             "edit.select_track_clips" => {
                 let s = self.session.as_mut().ok_or("No session is open.")?;
                 // never clips folded out of sight (Delete would remove them unseen)
-                s.refuse_folded(s.selected_track)?;
+                s.refuse_off_screen(s.selected_track)?;
                 let t = s
                     .tracks
                     .get(s.selected_track)
@@ -1510,7 +1510,7 @@ impl App {
                 let (mut track, at) = self
                     .session
                     .as_ref()
-                    .map(|s| (s.selected_track, s.cursor))
+                    .map(|s| (s.on_screen_from(s.selected_track), s.cursor))
                     .unwrap_or((0, 0.0));
                 // a session picked here is not audio to insert: it replaced the open session
                 let (sessions, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
@@ -1520,30 +1520,7 @@ impl App {
                     self.status = format!("{} session file(s) left out: Insert Files inserts audio (open a session with File > Open)", sessions.len());
                 }
                 for p in paths {
-                    let known = self.file_at(&p);
-                    let fid = match known {
-                        Some(f) => Some(f),
-                        None => {
-                            let before = self.files.len();
-                            self.open_path(&p);
-                            if self.files.len() > before {
-                                self.files.last().map(|f| f.id)
-                            } else {
-                                None
-                            }
-                        }
-                    };
-                    self.mode = Mode::Multitrack;
-                    if let Some(fid) = fid {
-                        // still decoding: its clip is placed when the import ends, at its real
-                        // length (a clip now would be zero frames long; REVIEW item 228)
-                        if self.imports.is_pending(fid) {
-                            self.pending_placements.push((fid, track, at));
-                        } else {
-                            self.place_file(fid, track, at);
-                        }
-                        track += 1;
-                    }
+                    track = self.insert_path(&p, track, at);
                 }
             }
             "multitrack.bounce_track" | "multitrack.bounce_selection" => {

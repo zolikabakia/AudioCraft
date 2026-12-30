@@ -3520,6 +3520,10 @@ impl App {
                 s.add_track(true);
             }
             let t = s.selected_track.min(s.tracks.len() - 1);
+            if let Err(e) = s.refuse_off_screen(t) {
+                self.status = format!("Not pasted: {e}");
+                return;
+            }
             c.id = s.id();
             c.start = s.cursor.max(0.0);
             let end = c.end();
@@ -4407,7 +4411,10 @@ The take is still open; save it with File > Save As."
                         let cid = s.id();
                         if let Some(tr) = s.tracks.get_mut(ti) {
                             tr.clips.push(crate::session::Clip::new(cid, fid, name.trim_end_matches(".wav").into(), at, len));
-                            s.selected_clip = Some(cid);
+                            // a take on a track off screen is not selected (Delete would remove it unseen)
+                            if s.on_screen(ti) {
+                                s.selected_clip = Some(cid);
+                            }
                         }
                     }
                 }
@@ -5954,7 +5961,7 @@ The take is still open; save it with File > Save As."
         // A file that is still decoding has no duration yet. Queue the drop and let the import
         // worker's completion place it, instead of adding a zero-length clip that never plays.
         if importing {
-            let track = self.session.as_ref().map(|s| s.selected_track).unwrap_or(0);
+            let track = self.session.as_ref().map(|s| s.on_screen_from(s.selected_track)).unwrap_or(0);
             self.pending_placements.push((file_id, track, 0.0));
             self.stop();
             self.mode = Mode::Multitrack;
@@ -5965,22 +5972,12 @@ The take is still open; save it with File > Save As."
             return;
         };
         let at = s.cursor;
-        let mut ti = None;
-        for i in 0..s.tracks.len() {
-            let idx = (s.selected_track + i) % s.tracks.len().max(1);
-            if !s.tracks[idx]
-                .clips
-                .iter()
-                .any(|c| c.start < at + len && c.end() > at)
-            {
-                ti = Some(idx);
-                break;
-            }
-        }
-        let ti = match ti {
-            Some(t) => t,
-            None => s.add_track(stereo),
-        };
+        // the first track on screen with room there, from the current one round
+        let n = s.tracks.len();
+        let free = (0..n).map(|i| (s.selected_track + i) % n).find(|&i| {
+            s.on_screen(i) && !s.tracks[i].clips.iter().any(|c| c.start < at + len && c.end() > at)
+        });
+        let ti = free.unwrap_or_else(|| s.add_track(stereo));
         let id = s.id();
         s.tracks[ti].clips.push(crate::session::Clip::new(id, file_id, name, at, len));
         s.selected_clip = Some(id);
@@ -6031,7 +6028,7 @@ The take is still open; save it with File > Save As."
         let (track, at) = self
             .session
             .as_ref()
-            .map(|s| (s.selected_track, s.cursor))
+            .map(|s| (s.on_screen_from(s.selected_track), s.cursor))
             .unwrap_or((0, 0.0));
         self.add_clip_at(fid, track, at);
         self.switch_mode(Mode::Multitrack);
@@ -6060,6 +6057,27 @@ The take is still open; save it with File > Save As."
             self.add_file(n, None, d, bits, float, "Extract Channel");
         }
         self.status = "Channels extracted to mono files".into();
+    }
+
+    /// Open the audio file `p` (or take the one already open) and put it into the session at
+    /// (track, time). The track for the next file: the next one on screen, or a new one.
+    pub fn insert_path(&mut self, p: &std::path::Path, track: usize, at: f64) -> usize {
+        let id = self.file_at(p).or_else(|| {
+            let before = self.files.len();
+            self.open_path(p);
+            self.files.get(before..).and_then(|new| new.last()).map(|f| f.id)
+        });
+        // opening must not leave Multitrack
+        self.mode = Mode::Multitrack;
+        let Some(id) = id else { return track };
+        if self.imports.is_pending(id) {
+            // still decoding: its clip is placed when the import ends, at its real length (a clip
+            // now would be zero frames long; REVIEW item 228)
+            self.pending_placements.push((id, track, at));
+        } else {
+            self.place_file(id, track, at);
+        }
+        self.session.as_ref().map_or(track, |s| s.on_screen_from(track.saturating_add(1)))
     }
 
     /// Put a file into the session at (track, time). A file with another sample rate first asks

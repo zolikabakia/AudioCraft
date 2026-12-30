@@ -1733,6 +1733,7 @@ impl App {
                 }
             });
         if touched {
+            s.let_go_off_screen();
             s.touch();
         }
         if let Some(id) = run {

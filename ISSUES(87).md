@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 87 open issues** (7 High, 49 Medium, 31 Low; 18 open, 12 fixed in part, 57 fixed and not verified yet).
+**On 2026-12-30: 87 open issues** (7 High, 49 Medium, 31 Low; 8 open, 12 fixed in part, 67 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -71,15 +71,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 905 | Interface | Medium | A Script window screenshot overwrites the person's script draft | Fixed | 2026-12-30 | 2026-12-30 |
 | 906 | Interface | Medium | After a script runs, Delete can remove keyframes the person never picked | Fixed | 2026-12-30 | 2026-12-30 |
 | 910 | Interface | Low | sanitize lets some invisible characters through | Fixed | 2026-12-30 | 2026-12-30 |
-| 940 | Interface | Medium | Clear All Solos and Mute / Unmute All Tracks ignore track groups | Open | 2026-12-30 |  |
-| 941 | Interface | Medium | Dropping a file on a group's header makes a new track at the bottom | Open | 2026-12-30 |  |
-| 942 | Interface | Medium | Dragging picked clips up or down can put some on folded tracks | Open | 2026-12-30 |  |
-| 943 | Interface | Medium | Paste and other commands act on a folded group's hidden first track | Open | 2026-12-30 |  |
-| 944 | Interface | Medium | Clicking an open group's header also picks its hidden tracks, so Delete removes them | Open | 2026-12-30 |  |
-| 945 | Interface | Medium | Fit all tracks can blow up the heights of folded tracks | Open | 2026-12-30 |  |
-| 946 | Interface | Medium | Delete can remove automation keyframes that were folded out of sight | Open | 2026-12-30 |  |
-| 947 | Interface | Medium | Ctrl+Enter runs the Script window's script even when the window is closed | Open | 2026-12-30 |  |
-| 948 | Interface | Medium | Dropping several files can put the later ones on folded tracks | Open | 2026-12-30 |  |
+| 940 | Interface | Medium | Clear All Solos and Mute / Unmute All Tracks ignore track groups | Fixed | 2026-12-30 | 2026-12-30 |
+| 941 | Interface | Medium | Dropping a file on a group's header makes a new track at the bottom | Fixed | 2026-12-30 | 2026-12-30 |
+| 942 | Interface | Medium | Dragging picked clips up or down can put some on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
+| 943 | Interface | Medium | Paste and other commands act on a folded group's hidden first track | Fixed | 2026-12-30 | 2026-12-30 |
+| 944 | Interface | Medium | Clicking an open group's header also picks its hidden tracks, so Delete removes them | Fixed | 2026-12-30 | 2026-12-30 |
+| 945 | Interface | Medium | Fit all tracks can blow up the heights of folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
+| 946 | Interface | Medium | Delete can remove automation keyframes that were folded out of sight | Fixed | 2026-12-30 | 2026-12-30 |
+| 947 | Interface | Medium | Ctrl+Enter runs the Script window's script even when the window is closed | Fixed | 2026-12-30 | 2026-12-30 |
+| 948 | Interface | Medium | Dropping several files can put the later ones on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 949 | Interface | Low | The Track EQ graph in the track header is blank for some equalizer settings | Fixed | 2026-12-30 | 2026-12-30 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
@@ -88,7 +88,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 763 | Tests and startup | Low | `issue430_a_deleted_row_leaves_the_frames_layout` failed once in a full run, then not in four (unconfirmed) | Fixed in part | 2026-12-21 | 2026-12-24 |
 | 868 | Tests and startup | Low | The rare failures #747, #748 and #763 are still unexplained after 1.0.2 | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 939 | Tests and startup | Low | The #911 test times blocks and can fail on a busy machine | Fixed | 2026-12-30 | 2026-12-30 |
-| 950 | Tests and startup | Low | Some track group checks cannot fail | Open | 2026-12-30 |  |
+| 950 | Tests and startup | Low | Some track group checks cannot fail | Fixed | 2026-12-30 | 2026-12-30 |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -984,9 +984,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Add these ranges to `hidden`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 940. Clear All Solos and Mute / Unmute All Tracks ignore track groups (Medium)
+### - [x] 940. Clear All Solos and Mute / Unmute All Tracks ignore track groups (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: Clear All Solos and Unmute All Tracks clear the groups' own solo and mute too, and which of Mute / Unmute it is follows what the mix plays. Test: `tests_groups::issue940_all_solos_and_mutes_count_the_groups`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -996,9 +998,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear `solo` on every `track_groups` entry in `track.solo_clear`; clear group mutes when unmuting all, and base `any_on` on `track_mute_solo()`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 941. Dropping a file on a group's header makes a new track at the bottom (Medium)
+### - [x] 941. Dropping a file on a group's header makes a new track at the bottom (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: every drop (from outside, from the Files panel, a dragged clip) asks `tgroups::drop_place`: over an open group's header the group's first track on screen, over a folded one nothing (and it says so), a new track only below the last row. Test: `tests_groups::issue941_a_file_dropped_on_a_group_header_stays_with_the_group`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1008,9 +1012,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Treat a miss as 'new track' only when the pointer is below the last row; over a group header, use the group's first shown member, or refuse the drop. **Test:** the failure above, failing without the fix.
 
-### - [ ] 942. Dragging picked clips up or down can put some on folded tracks (Medium)
+### - [x] 942. Dragging picked clips up or down can put some on folded tracks (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). The drag counts those tracks only; a clip of the unit on a track off screen keeps its track. Test: `tests_groups::issue942_a_dragged_unit_skips_the_tracks_off_screen`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1020,9 +1026,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Work out the shift over visible rows only (tracks with height in `tgroups::rows`), or refuse a row for which `track_folded` is true. **Test:** the failure above, failing without the fix.
 
-### - [ ] 943. Paste and other commands act on a folded group's hidden first track (Medium)
+### - [x] 943. Paste and other commands act on a folded group's hidden first track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Paste, Duplicate, Add Below, Group, Move and Delete Track, Match Clip Loudness and the volume automation commands are refused with the reason (`refuse_off_screen`); the Insert commands take the next track on screen. Hidden tracks are treated the same, and a take recorded on a folded track is not selected. Test: `tests_groups::issue943_nothing_lands_on_a_track_off_screen`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1032,9 +1040,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Call `refuse_folded` in these paths, or open the group first. **Test:** the failure above, failing without the fix.
 
-### - [ ] 944. Clicking an open group's header also picks its hidden tracks, so Delete removes them (Medium)
+### - [x] 944. Clicking an open group's header also picks its hidden tracks, so Delete removes them (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). The header picks those tracks only, and tracks hidden after they were picked are let go (`let_go_off_screen`). Test: `tests_groups::issue944_a_group_header_never_picks_hidden_tracks`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1044,9 +1054,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Filter the members with `!t.hidden`, and use the same filter for the header's `picked` highlight at line 3245. **Test:** the failure above, failing without the fix.
 
-### - [ ] 945. Fit all tracks can blow up the heights of folded tracks (Medium)
+### - [x] 945. Fit all tracks can blow up the heights of folded tracks (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Only the open tracks on screen are scaled. Test: `tests_groups::issue945_fit_leaves_the_tracks_off_screen_alone`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1056,9 +1068,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Scale only the tracks that were counted (row height above 0 and not minimized), and do nothing when none is. **Test:** the failure above, failing without the fix.
 
-### - [ ] 946. Delete can remove automation keyframes that were folded out of sight (Medium)
+### - [x] 946. Delete can remove automation keyframes that were folded out of sight (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: picked keyframes on a track off screen are let go before any edit and on every frame (`forget_unseen_keys`), whatever folded or hid the track. Test: `tests_groups::issue946_delete_leaves_keyframes_off_screen_alone`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1068,9 +1082,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** After any fold (arrow, Alt+click, both fold commands), clear `key_sel` when its target is a folded track or one of its clips. **Test:** the failure above, failing without the fix.
 
-### - [ ] 947. Ctrl+Enter runs the Script window's script even when the window is closed (Medium)
+### - [x] 947. Ctrl+Enter runs the Script window's script even when the window is closed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: with the Script window closed or behind another tab, Ctrl+Enter and Ctrl+Shift+Enter show it first; the next press runs it. Test: `tests_script_window::issue947_the_shortcuts_run_only_the_script_in_sight`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1080,9 +1096,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Act on `script.run` and `script.trial` from the keyboard only while the Script panel is shown, or open the panel and ask first. **Test:** the failure above, failing without the fix.
 
-### - [ ] 948. Dropping several files can put the later ones on folded tracks (Medium)
+### - [x] 948. Dropping several files can put the later ones on folded tracks (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Dropped files and Insert Files share one helper (`insert_path`) that goes on to the next of them, or a new track. Test: `tests_groups::issue948_several_files_skip_the_tracks_off_screen`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -1223,9 +1241,11 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** Count impulse builds or allocations during `process` instead of timing it. **Test:** the failure above, failing without the fix.
 
-### - [ ] 950. Some track group checks cannot fail (Low)
+### - [x] 950. Some track group checks cannot fail (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.2: the test clicks along the header's lower edge, reads the file back through a copy of 1.1.0's track fields and compares every one, and records a take onto the folded track. Test: `tests_groups::folded_rows_take_no_clicks_hits_or_picks`, `tests_groups::session_files_keep_groups_and_older_ones_open`, `tests_groups::existing_track_features_keep_working_with_groups`
+- **Note:** 2026-12-30: the fixer's own check, not a validation: each of the three now fails when what it guards is taken out
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
