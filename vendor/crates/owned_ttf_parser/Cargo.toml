@@ -12,7 +12,7 @@
 [package]
 edition = "2021"
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 authors = ["Alex Butler <alexheretic@gmail.com>"]
 build = false
 include = [
