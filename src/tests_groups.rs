@@ -1074,7 +1074,7 @@ fn issue946_delete_leaves_keyframes_off_screen_alone() {
     }
 }
 
-/// Several files dropped on a track, or inserted at once, go to the tracks on screen from there
+/// Several files dropped on a track (inserted at once: `issue959_…`) go to the tracks on screen from there
 /// down, then to new ones; never to a folded or hidden one (ISSUES #948).
 #[test]
 fn issue948_several_files_skip_the_tracks_off_screen() {
@@ -1084,18 +1084,122 @@ fn issue948_several_files_skip_the_tracks_off_screen() {
         let g = s.track_groups[0].id;
         s.set_group_folded(g, true);
     });
-    let (rate, bits) = (sess(&h).rate, sess(&h).bits);
-    let paths: Vec<std::path::PathBuf> = (0..4)
-        .map(|i| {
-            let p = d.join(format!("{i}.wav"));
-            crate::audio::save_wav(&p, &crate::audio::AudioData { rate, ch: vec![vec![0.1; 4800]; 2] }, bits, bits == 32).unwrap();
-            p
-        })
-        .collect();
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 4, &|_| rate);
     h.app.files_drop_rects.clear();
     let p = pos2(geo(&h).1.left() + 300.0, track_row(&h, 0).center().y);
     h.frames_with_drop(p, paths);
     crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
     assert_eq!(clip_counts(&h), [1, 0, 0, 0, 1, 1, 1], "{}", h.app.status);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `n` WAV files of half a second in `d` at the session's settings (`rate`: another one for file k).
+fn wav_files(h: &Harness, d: &std::path::Path, n: usize, rate: &dyn Fn(usize) -> u32) -> Vec<std::path::PathBuf> {
+    let bits = sess(h).bits;
+    let make = |i: usize| {
+        let p = d.join(format!("{i}.wav"));
+        crate::audio::save_wav(&p, &crate::audio::AudioData { rate: rate(i), ch: vec![vec![0.1; 24_000]; 2] }, bits, bits == 32).unwrap();
+        p
+    };
+    (0..n).map(make).collect()
+}
+
+/// Multitrack > Insert Files with `paths` picked in its dialog.
+fn insert_files(h: &mut Harness, paths: Vec<std::path::PathBuf>) {
+    crate::sysui::PICKED.set(Some(paths));
+    let ctx = h.ctx.clone();
+    h.app.exec("multitrack.insert_files", &ctx).expect("ran");
+}
+
+/// The names of the clips on each track.
+fn clip_names(h: &Harness) -> Vec<Vec<String>> {
+    sess(h).tracks.iter().map(|t| t.clips.iter().map(|c| c.name.clone()).collect()).collect()
+}
+
+/// ISSUES #957: files put on new tracks (Insert Files, or dropped below the last track) are on them
+/// in the order given, whichever is read first: one still being read, one already open and one that
+/// waits for the Sample Rate Mismatch question hold back the ones after them.
+#[test]
+fn issue957_new_tracks_are_in_the_order_of_the_files() {
+    use crate::app::Dialog;
+    for dropped in [false, true] {
+        let d = temp(if dropped { "order957d" } else { "order957" });
+        let (mut h, _) = grouped(2, &[0], |s| s.track_groups[0].folded = false);
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 5, &|i| if i == 3 { rate / 2 } else { rate });
+        let open = |h: &mut Harness, p: &std::path::PathBuf| {
+            h.app.open_path(p);
+            crate::tests_app::frames_until(h, 0, |h| h.app.imports.is_empty());
+            h.app.file_at(p).expect("open")
+        };
+        // the first one takes long to read, the third is open already
+        let first = open(&mut h, &paths[0]);
+        open(&mut h, &paths[2]);
+        let (go, gate) = std::sync::mpsc::channel();
+        h.app.imports.start_after(first, paths[0].clone(), gate);
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.frames(2);
+        let before = clip_names(&h);
+        if dropped {
+            h.app.files_drop_rects.clear();
+            let below = pos2(geo(&h).1.left() + 300.0, track_row(&h, 1).bottom() + 30.0);
+            h.frames_with_drop(below, paths.clone());
+        } else {
+            let s = h.app.session.as_mut().unwrap();
+            s.selected_track = 1;
+            s.tracks[1].hidden = true;
+            insert_files(&mut h, paths.clone());
+        }
+        let second = h.app.file_at(&paths[4]).expect("being read");
+        crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(second));
+        h.frames(3);
+        assert_eq!(clip_names(&h), before, "dropped {dropped}: they wait for the first");
+        go.send(()).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })));
+        h.frames(3);
+        assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"]], "dropped {dropped}: the one after the question waits for it");
+        let keep = crate::tests_app::find_all_named(&mut h, "Keep it as it is (plays faster / slower)").into_iter().next().expect("the button");
+        h.click(keep.center());
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+        assert_eq!(clip_names(&h)[..2], before[..], "dropped {dropped}");
+        assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"], ["3"], ["4"]], "dropped {dropped}: in the order given");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// ISSUES #957: a file that can't be read leaves no empty track, and the ones after it go on.
+#[test]
+fn issue957_an_unreadable_file_holds_nothing_back() {
+    let d = temp("broken957");
+    let (mut h, _) = grouped(1, &[0], |s| s.tracks[0].hidden = true);
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 3, &|_| rate);
+    std::fs::write(&paths[0], b"not a wave file at all").unwrap();
+    insert_files(&mut h, paths);
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+    assert_eq!(clip_names(&h)[1..], [["1"], ["2"]], "{}", h.app.status);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #959: Insert Files with a folded or hidden current track puts its files on the tracks on
+/// screen from there down, then on new ones.
+#[test]
+fn issue959_insert_files_skips_the_tracks_off_screen() {
+    for (current, want) in [(1, vec![0, 0, 0, 0, 1, 1, 1]), (3, vec![0, 0, 0, 0, 1, 1, 1]), (0, vec![1, 0, 0, 0, 1, 1])] {
+        let d = temp(&format!("insert959-{current}"));
+        let (mut h, _) = grouped(5, &[1, 2], |s| {
+            s.tracks[3].hidden = true;
+            let g = s.track_groups[0].id;
+            s.set_group_folded(g, true);
+            s.selected_track = current;
+        });
+        assert_eq!(sess(&h).selected_track, current, "(the current track)");
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 3, &|_| rate);
+        insert_files(&mut h, paths);
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+        assert_eq!(clip_counts(&h), want, "from track {current}: {}", h.app.status);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

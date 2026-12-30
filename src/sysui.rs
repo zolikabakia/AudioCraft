@@ -4,7 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// The native file dialogs, answered with "cancel" in tests.
+#[cfg(test)]
+thread_local! {
+    /// For tests: what the next dialog that opens several files answers on this thread.
+    pub static PICKED: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The native file dialogs, answered with "cancel" in tests (`PICKED`).
 pub trait Ask {
     fn ask_file(self) -> Option<PathBuf>;
     fn ask_files(self) -> Option<Vec<PathBuf>>;
@@ -17,7 +23,10 @@ impl Ask for rfd::FileDialog {
         if cfg!(test) { None } else { self.pick_file() }
     }
     fn ask_files(self) -> Option<Vec<PathBuf>> {
-        if cfg!(test) { None } else { self.pick_files() }
+        #[cfg(test)]
+        return PICKED.take();
+        #[cfg(not(test))]
+        self.pick_files()
     }
     fn ask_save(self) -> Option<PathBuf> {
         if cfg!(test) { None } else { self.save_file() }

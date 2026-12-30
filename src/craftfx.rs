@@ -195,11 +195,24 @@ struct CraftPlugin {
     crush_to_hz: Option<f32>,
 }
 
-/// The Bit Crusher's rate divide for a target of `hz` at `rate`. A hair
-/// off a whole divide is that divide: craft holds the next whole number of samples.
-fn rate_divide(rate: f32, hz: f32) -> f32 {
+/// The Bit Crusher's setting that says how many samples each one is held, and the SoundCraft Bit
+/// Crusher's it took the place of: a rate in Hz.
+const RATE_DIVIDE: &str = "rate_divide";
+const OLD_CRUSH_RATE: &str = "sample_rate";
+
+/// The rate in Hz that setting `param` of the Bit Crusher gives with `value`: the old setting, or
+/// what a lane made for it writes into the Rate Divide in its place (a lane names a setting by its
+/// place in the list), past every divide. None: something else.
+fn crush_hz(param: &str, value: f32, divide: &craft_audio_dsp::ParamSpec) -> Option<f32> {
+    let hz = param == OLD_CRUSH_RATE || param == RATE_DIVIDE && value > divide.max;
+    (hz && value.is_finite()).then_some(value)
+}
+
+/// The Bit Crusher's rate divide for a target of `hz` at `rate`. A hair off a whole divide is that
+/// divide: craft holds the next whole number of samples.
+fn rate_divide(rate: f32, hz: f32, divide: &craft_audio_dsp::ParamSpec) -> f32 {
     let d = rate / hz.max(1.0);
-    if (d - d.round()).abs() < 1e-3 { d.round() } else { d }
+    divide.sanitize(if (d - d.round()).abs() < 1e-3 { d.round() } else { d })
 }
 
 /// The value the saved settings `params` of plug-in `id` play its parameter `param` with, for its
@@ -207,27 +220,26 @@ fn rate_divide(rate: f32, hz: f32) -> f32 {
 /// (ISSUES #925). None: its default.
 pub fn saved_value(id: &str, params: &[(String, f32)], param: &str, rate: f32) -> Option<f32> {
     let of = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| *v);
-    of(param).or_else(|| {
-        let hz = of(OLD_CRUSH_RATE).filter(|hz| hz.is_finite())?;
-        let spec = find(migrate(id).unwrap_or(id))?.0.params.iter().find(|p| p.id == param && p.id == "rate_divide")?;
-        Some(spec.sanitize(rate_divide(rate, hz)))
-    })
+    if param != RATE_DIVIDE {
+        return of(param);
+    }
+    let spec = find(migrate(id).unwrap_or(id))?.0.params.iter().find(|p| p.id == param)?;
+    let of = |k: &str| of(k).filter(|v| v.is_finite());
+    let (name, v) = of(param).map(|v| (param, v)).or_else(|| of(OLD_CRUSH_RATE).map(|v| (OLD_CRUSH_RATE, v)))?;
+    Some(crush_hz(name, v, spec).map_or(v, |hz| rate_divide(rate, hz, spec)))
 }
 
-/// Write `value` for `param` into the saved settings `params` (playing at `rate`). A Rate Divide
-/// goes into an old Bit Crusher's rate in Hz when that is all it has: a lane names its setting by
-/// its place in the list, so none may leave it (ISSUES #929).
-pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32, rate: f32) {
+/// Write `value` for `param` into the saved settings `params`. A Rate Divide takes the place of an
+/// old Bit Crusher's rate in Hz: a lane names its setting by its place in the list, so none may
+/// leave it (ISSUES #929), and the divide itself is kept, as in Hz it was another one on a device at
+/// another rate (ISSUES #955).
+pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32) {
     let has = |k: &str| params.iter().position(|(n, _)| n == k);
-    let old = || has(OLD_CRUSH_RATE).filter(|_| param == "rate_divide").map(|i| (i, rate / value.max(1.0)));
-    match has(param).map(|i| (i, value)).or_else(old) {
-        Some((i, v)) => params[i].1 = v,
+    match has(param).or_else(|| has(OLD_CRUSH_RATE).filter(|_| param == RATE_DIVIDE)) {
+        Some(i) => params[i] = (param.to_string(), value),
         None => params.push((param.to_string(), value)),
     }
 }
-
-/// The SoundCraft Bit Crusher's setting `rate_divide` took the place of.
-const OLD_CRUSH_RATE: &str = "sample_rate";
 
 impl Plugin for CraftPlugin {
     fn info(&self) -> &'static PluginInfo {
@@ -263,17 +275,18 @@ impl Plugin for CraftPlugin {
     }
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
+        // a rate in Hz, heard at once: a lane may move it (ISSUES #926)
+        if let Some(divide) = self.entry.params.iter().find(|p| p.id == RATE_DIVIDE)
+            && let Some(hz) = crush_hz(id, value, divide)
+        {
+            self.set_param(RATE_DIVIDE, rate_divide(self.rate, hz, divide));
+            self.crush_to_hz = Some(hz);
+            return true;
+        }
         let Some(spec) = self.entry.params.iter().find(|p| p.id == id) else {
-            // the SoundCraft Bit Crusher's sample rate (its Noise has no counterpart), heard at
-            // once: a lane may move it (ISSUES #926)
-            if self.entry.id == "bitcrusher" && id == OLD_CRUSH_RATE && value.is_finite() {
-                self.set_param("rate_divide", rate_divide(self.rate, value));
-                self.crush_to_hz = Some(value);
-                return true;
-            }
             return false;
         };
-        if spec.id == "rate_divide" {
+        if spec.id == RATE_DIVIDE {
             self.crush_to_hz = None;
         }
         let v = spec.sanitize(value);

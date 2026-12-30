@@ -335,11 +335,11 @@ impl Shared {
         self.scope.clear();
     }
 
-    /// Every live chain's empty rebuild reserves refilled, and what late workers kept off done
-    /// (interface thread, each playing frame; ISSUES #781, #832).
+    /// Every live chain's missing copies made (`Chain::top_up_copies`), and what late workers kept
+    /// off done (interface thread, each playing frame; ISSUES #781, #832).
     pub fn top_up(&mut self, ready: &mut Ready) {
-        self.rack.top_up_reserves();
-        self.cache.top_up_reserves();
+        self.rack.top_up_copies();
+        self.cache.top_up_copies();
         self.catch_up_owed(ready);
     }
 
@@ -356,15 +356,15 @@ impl Shared {
         self.catch_up_flush();
     }
 
-    /// The processors `catch_up_owed` will need: none while nothing is owed or the workers are
-    /// still busy.
-    fn owed_wants(&mut self) -> Vec<Want> {
+    /// The processors `catch_up_owed` will need: none while nothing is owed, None while the
+    /// workers are still busy.
+    fn owed_wants(&mut self) -> Option<Vec<Want>> {
         match &self.source {
             Source::Mix(m) if self.mix_sync_owed => {
                 let m = m.clone();
                 self.cache.wants(&m, self.out_rate as f32)
             }
-            _ => vec![],
+            _ => Some(vec![]),
         }
     }
 
@@ -398,9 +398,14 @@ impl Shared {
     }
 
     /// Bring the per-track chains in line with the multitrack snapshot, with the processors
-    /// `Engine::ready_mix` built. UI thread only.
+    /// `Engine::ready_mix` built. Owed to a later frame when it could not tell which, as the
+    /// workers were busy: they may have finished since, and what is missing would be built here,
+    /// under the lock (ISSUES #956). UI thread only.
     pub fn sync_mix_chains_with(&mut self, ready: &mut Ready) {
-        self.mix_sync_owed = false;
+        self.mix_sync_owed = ready.unknown;
+        if ready.unknown {
+            return;
+        }
         ready.stopped = !self.playing;
         if let Source::Mix(m) = &self.source {
             let m = m.clone();
@@ -2171,11 +2176,11 @@ impl Engine {
         }
     }
 
-    /// Every live chain's empty rebuild reserves refilled, and what late track workers kept off
-    /// done (see `Shared::top_up`), here on the interface thread (ISSUES #781, #832; see
-    /// `Chain::top_up_reserves`). The copies are of the settings a slot holds with
-    /// lists (an EQ's bands, a curve's points): small, made under the lock.
-    pub fn top_up_reserves(&self) {
+    /// Every live chain's missing copies made, and what late track workers kept off done (see
+    /// `Shared::top_up`), here on the interface thread (ISSUES #781, #832). The copies are of the
+    /// settings a slot holds with lists (an EQ's bands, a curve's points): small, made under the
+    /// lock.
+    pub fn top_up_copies(&self) {
         let mut ready = self.ready_owed();
         self.lock().top_up(&mut ready);
     }
@@ -2200,7 +2205,7 @@ impl Engine {
             let s = self.lock();
             s.rack.wants(slots, s.out_rate as f32, channels)
         };
-        Ready::make(wants)
+        Ready::make(Some(wants))
     }
 
     /// The same for `Shared::sync_mix_chains_with` and the mix it is to play.
@@ -2223,7 +2228,7 @@ impl Engine {
             let chain = s.preview_chain.as_ref().map_or(&none, |c| &c.1);
             effect.as_ref().map(|e| chain.wants(e, s.out_rate as f32, channels)).unwrap_or_default()
         };
-        let mut ready = Ready::make(wants);
+        let mut ready = Ready::make(Some(wants));
         self.lock().set_preview_with(effect, &mut ready);
     }
 

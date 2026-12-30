@@ -421,8 +421,8 @@ fn issue925_926_an_old_bit_crushers_rate() {
     let shown = |p: &[(String, f32)]| crate::craftfx::saved_value(id, p, "rate_divide", 48_000.0);
     assert_eq!(shown(&old), Some(6.0));
     let mut set = old.clone();
-    crate::craftfx::save_value(&mut set, "rate_divide", 2.0, 48_000.0);
-    assert_eq!(set, [("bits".to_string(), 6.0), ("sample_rate".to_string(), 24_000.0)], "one setting, in its place");
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0);
+    assert_eq!(set, [("bits".to_string(), 6.0), ("rate_divide".to_string(), 2.0)], "one setting, in its place");
     assert_eq!((shown(&set), divide(&set, 48_000.0)), (Some(2.0), 2.0));
     // saved by 1.5.0 to 1.7.0, both in the list: the divide the person set
     let both = [old, vec![("rate_divide".to_string(), 2.0)]].concat();
@@ -581,34 +581,56 @@ fn issue927_a_plugins_room_is_built_elsewhere() {
     assert!(lat > 0 && out[5][lat] == 0.5 && out[2].iter().filter(|v| **v != 0.0).count() == 1, "in step, {lat} frames late");
 }
 
-/// ISSUES #929: a Rate Divide turned on an old session's Bit Crusher leaves every setting in its
-/// place, so the slot's lanes (which name them by place) go on moving their own; every whole divide
-/// is that divide again at any rate.
+/// ISSUES #929, #955: a Rate Divide turned on an old session's Bit Crusher is that divide at every
+/// device rate, whatever rate the dialog had, and leaves every setting in its place, so the slot's
+/// lanes (which name them by place) go on moving their own: the old rate's lane in Hz, in the live
+/// path too, and those on the settings after it.
 #[test]
-fn issue929_a_rate_divide_leaves_the_lanes_alone() {
-    let old = [("bits", 6.0f32), ("sample_rate", 8000.0), ("noise", 30.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
-    let mut set = old.clone();
-    crate::craftfx::save_value(&mut set, "rate_divide", 2.0, RATE);
-    assert!(set.iter().map(|p| &p.0).eq(old.iter().map(|p| &p.0)), "{set:?}");
+fn issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone() {
     let slot = |params: &[(String, f32)]| Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: params.to_vec(), state: None };
-    let plays = |e: &Effect| {
-        let p = e.make(RATE);
-        p.as_any().downcast_ref::<crate::plugins::PluginProc>().unwrap().param("rate_divide").unwrap()
+    let old = [("bits", 6.0f32), ("sample_rate", 8000.0), ("noise", 30.0), ("mix", 100.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    let plays = |e: &Effect, rate: f32| {
+        let p = e.make(rate);
+        let p = p.as_any().downcast_ref::<crate::plugins::PluginProc>().unwrap();
+        (p.param("rate_divide").unwrap(), p.param("mix").unwrap())
     };
-    let mut e = slot(&set);
-    assert_eq!(plays(&e), 2.0);
-    // the lane on noise, then the one on the old rate
-    assert!(e.set_auto_param("p.2", 77.0));
-    assert_eq!(plays(&e), 2.0, "the noise lane doesn't touch the divide");
-    assert!(e.set_auto_param("p.1", 16_000.0));
-    assert_eq!(plays(&e), 3.0, "the rate's lane still sets a rate in Hz");
-    for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
-        for d in 1..=50 {
-            let mut p = old.clone();
-            crate::craftfx::save_value(&mut p, "rate_divide", d as f32, rate);
-            assert_eq!(crate::craftfx::saved_value("lofi", &p, "rate_divide", rate), Some(d as f32), "at {rate}");
+    for d in 1..=50 {
+        let mut p = old.clone();
+        crate::craftfx::save_value(&mut p, "rate_divide", d as f32);
+        for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            assert_eq!(crate::craftfx::saved_value("lofi", &p, "rate_divide", rate), Some(d as f32), "shown at {rate}");
+            assert_eq!(plays(&slot(&p), rate).0, d as f32, "played at {rate}");
         }
     }
+    let mut set = old.clone();
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0);
+    let places = |p: &[(String, f32)]| p.iter().map(|p| p.0.clone()).collect::<Vec<_>>();
+    assert_eq!(places(&set), ["bits", "rate_divide", "noise", "mix"]);
+    let mut e = slot(&set);
+    assert!(e.set_auto_param("p.3", 40.0));
+    assert_eq!(plays(&e, 44_100.0), (2.0, 40.0), "the lane after it moves its own setting");
+    assert!(e.set_auto_param("p.1", 16_000.0));
+    assert_eq!((plays(&e, 48_000.0).0, plays(&e, 96_000.0).0), (3.0, 6.0), "the rate's lane still sets a rate in Hz");
+    assert!(e.set_auto_param("p.1", 7.0));
+    assert_eq!(plays(&e, 48_000.0).0, 7.0, "one made since, a divide");
+    // both lanes while it plays, at a device rate that is not the session's
+    let (mut s, data) = lane_session(&slot(&set), "p.1", &[(0.0, 8000.0), (0.5, 8000.0), (0.501, 24_000.0)]);
+    let i = s.tracks[0].auto.param_mut("fx.0.p.3", "mix", "Bit Crusher", 0.0, 100.0);
+    s.tracks[0].auto.params[i].env = vec![(0.0, 25.0)];
+    let mut l = LiveLane::new(&s, &data);
+    let now = |l: &mut LiveLane| {
+        let c = &mut l.cache.chains[0].1;
+        let p = c.processors().next().unwrap().as_any().downcast_ref::<crate::plugins::PluginProc>().unwrap();
+        (p.param("rate_divide").unwrap(), p.param("mix").unwrap())
+    };
+    for _ in 0..20 {
+        assert!(l.block().1 == 0 || l.at < 10);
+    }
+    assert_eq!(now(&mut l), (6.0, 25.0));
+    for _ in 0..60 {
+        assert_eq!(l.block().1, 0, "nothing allocated");
+    }
+    assert_eq!(now(&mut l), (2.0, 25.0));
 }
 
 /// ISSUES #931: a ceiling or limit moving below craft's lowest, up or down, never makes quiet sound
@@ -810,5 +832,223 @@ fn issue949_the_small_equalizer_draws_every_curve() {
         let drawn = lines(|ui| crate::ui_multi::mini_eq(ui.painter(), r, &bands, 0.0, true, RATE));
         let curve = drawn.iter().find(|l| l.len() > 100).unwrap_or_else(|| panic!("no curve for {} shelves", bands.len()));
         assert!(curve[0].y < curve[curve.len() - 1].y - 5.0, "raised in the lows");
+    }
+}
+
+/// The settings craft's rack plug-in `id` starts with, `set` changed.
+pub(crate) fn rack_plugin(id: &str, set: &[(&str, f32)]) -> Effect {
+    let info = crate::craftfx::info(id).expect("one of craft's");
+    let of = |p: &soundcraft_dsp::ParamInfo| set.iter().find(|s| s.0 == p.id).map_or(p.default, |s| s.1);
+    Effect::Plugin { id: id.into(), name: info.name.into(), params: info.params.iter().map(|p| (p.id.to_string(), of(p))).collect(), state: None }
+}
+
+/// The automation path of `e`'s setting `name`.
+fn path_of(e: &Effect, name: &str) -> String {
+    e.auto_params().into_iter().find(|p| p.0 == name || p.1 == name).unwrap_or_else(|| panic!("{name}")).0
+}
+
+/// One track playing 4 s of a 1 kHz sine at -6 dB through `e`, a lane on its setting `path`: the
+/// session, and the audio of its clip.
+fn lane_session(e: &Effect, path: &str, lane: &[(f64, f32)]) -> (crate::session::Session, std::sync::Arc<crate::audio::AudioData>) {
+    let data = std::sync::Arc::new(crate::dsp::gen_tone(48_000, 2, 4.0, 1000.0, crate::dsp::Wave::Sine, -6.0));
+    let mut s = crate::session::Session::new("lane", 48_000, 1);
+    s.tracks[0].clips.push(crate::session::Clip::test(1, 1, 0.0, 4.0));
+    s.tracks[0].rack = vec![EffectSlot::new(e.clone())];
+    let (lo, hi) = lane.iter().fold((f32::MAX, f32::MIN), |m, k| (m.0.min(k.1), m.1.max(k.1)));
+    let i = s.tracks[0].auto.param_mut(&format!("fx.0.{path}"), path, e.name(), lo, hi);
+    s.tracks[0].auto.params[i].env = lane.to_vec();
+    (s, data)
+}
+
+/// The live path's blocks, as the audio callback plays them.
+struct LiveLane {
+    mix: crate::session::Mix,
+    cache: crate::session::ChainCache,
+    at: usize,
+    out: Vec<Vec<f32>>,
+    tmp: Vec<Vec<f32>>,
+    peaks: Vec<[f32; 2]>,
+}
+
+impl LiveLane {
+    const BLOCK: usize = 512;
+
+    fn new(s: &crate::session::Session, data: &std::sync::Arc<crate::audio::AudioData>) -> Self {
+        crate::dsp::start_effect_builder();
+        crate::dsp::use_own_builder();
+        let mix = s.snapshot(&|_| Some(data.clone()));
+        let cache = crate::session::ChainCache::live_synced(&mix, RATE);
+        LiveLane { mix, cache, at: 0, out: vec![], tmp: vec![], peaks: vec![] }
+    }
+
+    /// The next block: its level (a full sine's peak in dB) and the allocations made in it.
+    fn block(&mut self) -> (f32, usize) {
+        let t = (self.at * Self::BLOCK) as f64 / f64::from(RATE);
+        self.at += 1;
+        let ((), n) = crate::alloc_count::count(|| crate::session::render_mix(&self.mix, &mut self.cache, RATE, t, Self::BLOCK, &mut self.out, &mut self.tmp, &mut self.peaks));
+        (rms_db(&self.out[0]) + 3.01, n)
+    }
+
+    /// The value the chain plays setting `path` with now.
+    fn plays(&self, path: &str) -> f32 {
+        let e = self.cache.chains[0].1.playing_effects().next().expect("the slot").clone();
+        *e.clone().num_mut(path).expect("a number")
+    }
+}
+
+/// The settings built off the audio thread, whoever holds them: the FFT Filter's curve at 1 kHz
+/// and the Convolution Reverb's room, as Effects menu effects and as rack plug-ins (the name of the
+/// setting, and the values a lane takes it between).
+fn slow_settings() -> Vec<(Effect, &'static str, f32, f32)> {
+    vec![
+        (Effect::FftFilter { points: vec![(20.0, 0.0), (1000.0, 0.0), (20_000.0, 0.0)] }, "points.1.1", 0.0, -30.0),
+        (rack_plugin("craft:fft_filter", &[("p4_freq", 1000.0)]), "p4_gain", 0.0, -30.0),
+        (rack_plugin("craft:convolution_reverb", &[("mix", 100.0)]), "room_size", 100.0, 20.0),
+    ]
+}
+
+/// ISSUES #951: a lane on a slow setting of craft's rack plug-ins, in the live path (`render_mix`):
+/// nothing is allocated on the audio thread, one build is out at a time, and the setting follows
+/// the lane while it moves.
+#[test]
+fn issue951_a_moving_lane_on_a_plugins_slow_setting() {
+    for (e, name, from, to) in slow_settings() {
+        let path = path_of(&e, name);
+        let (s, data) = lane_session(&e, &path, &[(0.0, from), (2.0, to)]);
+        let mut l = LiveLane::new(&s, &data);
+        let (mut seen, mut levels, mut asked) = (vec![], vec![], crate::dsp::builder_counts().0);
+        for k in 0..187 {
+            let (level, n) = l.block();
+            assert!(k < 20 || n == 0, "{} {name}: block {k}: {n} allocations on the audio thread", e.name());
+            levels.push(level);
+            let v = l.plays(&path);
+            if seen.last() != Some(&v) {
+                seen.push(v);
+            }
+            let sent = crate::dsp::builder_counts().0;
+            assert!(sent <= asked + 1, "one build asked for in a block");
+            asked = sent;
+            // (the builder works while the device plays)
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        assert!(seen.len() > 5, "{} {name}: the setting follows the lane: {seen:?}", e.name());
+        let half = (seen[seen.len() / 2] - from) / (to - from);
+        assert!((0.1..0.9).contains(&half), "{} {name}: on its way, not only at the end: {seen:?}", e.name());
+        if name != "room_size" {
+            let mid = levels[90..100].iter().sum::<f32>() / 10.0 + 6.0;
+            assert!(mid < -6.0 && mid > -24.0, "{} {name}: heard on its way: {mid:.1} dB", e.name());
+        }
+    }
+}
+
+/// ISSUES #953: a lane swinging to and fro faster than the builder answers: nothing is allocated
+/// on the audio thread, no builds pile up, no value the lane has left is played, and the one it
+/// ends on is.
+#[test]
+fn issue953_fast_swings_while_a_build_is_out() {
+    for (e, name, from, to) in slow_settings() {
+        let path = path_of(&e, name);
+        let at = |k: usize| k as f64 * LiveLane::BLOCK as f64 / f64::from(RATE);
+        // out for two blocks and back for two, five times over, then on to a value of its own
+        let end = from + (to - from) * 0.6;
+        let mut lane = vec![(0.0, from)];
+        for swing in 0..5 {
+            let k = 30 + swing * 4;
+            lane.extend([(at(k) - 1e-6, from), (at(k), to), (at(k + 2) - 1e-6, to), (at(k + 2), from)]);
+        }
+        lane.extend([(at(60) - 1e-6, from), (at(60), end)]);
+        let (s, data) = lane_session(&e, &path, &lane);
+        let mut l = LiveLane::new(&s, &data);
+        // (held from the start: a lane runs ahead of the sound by the effect's latency)
+        crate::dsp::LOST_AFTER_TEST.with(|c| c.set(Some(std::time::Duration::from_secs(60))));
+        crate::dsp::hold_builder(true);
+        let before = crate::dsp::builder_counts().0;
+        for k in 0..80 {
+            let (_, n) = l.block();
+            assert!(k < 10 || n == 0, "{} {name}: block {k}: {n} allocations on the audio thread", e.name());
+        }
+        assert_eq!(crate::dsp::builder_counts().0 - before, 1, "{} {name}: one build out, not one a swing", e.name());
+        assert_eq!(l.plays(&path), from, "(none has come)");
+        crate::dsp::hold_builder(false);
+        let mut last = 0.0;
+        for _ in 80..230 {
+            last = l.block().0;
+            let v = l.plays(&path);
+            assert!(v == from || (v - end).abs() < 0.01, "{} {name}: {v}, a value the lane had left, is played", e.name());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        crate::dsp::LOST_AFTER_TEST.with(|c| c.set(None));
+        assert!((l.plays(&path) - end).abs() < 0.01, "{} {name}: the lane's last value", e.name());
+        if name != "room_size" {
+            assert!((last + 6.0 - end).abs() < 1.0, "{} {name}: and it is heard: {:.1} dB for {end}", e.name(), last + 6.0);
+        }
+    }
+}
+
+/// ISSUES #952: an export takes each value of a lane on a slow setting at its own block: worked out
+/// there, never built anew and faded in (late, with the values in between left out).
+#[test]
+fn issue952_an_export_follows_a_plugins_lane() {
+    for (e, name, from, to) in slow_settings() {
+        let path = path_of(&e, name);
+        let (s, data) = lane_session(&e, &path, &[(0.5, from), (2.5, to)]);
+        let mix = s.snapshot(&|_| Some(data.clone()));
+        crate::dsp::MAKES.with(|c| c.set(0));
+        let out = crate::session::mixdown(&mix, 48_000, 0.0, 4.0);
+        assert_eq!(crate::dsp::MAKES.with(|c| c.get()), 1, "{} {name}: made once, for the render", e.name());
+        if name == "room_size" {
+            continue;
+        }
+        for t in [0.3f64, 1.0, 1.5, 2.0, 3.0] {
+            let i = (t * 48_000.0) as usize;
+            let got = rms_db(&out.ch[0][i - 480..i + 480]) + 9.01;
+            let want = from + (to - from) * ((t - 0.5) / 2.0).clamp(0.0, 1.0) as f32;
+            assert!((got - want).abs() < 1.5, "{} {name} at {t} s: {got:.1} dB, the lane is at {want:.1}", e.name());
+        }
+    }
+}
+
+/// ISSUES #954: a fader moved while a lane has moved a slow setting asks for no processor and
+/// leaves the setting where the lane has it, also while the value is still on its way.
+#[test]
+fn issue954_a_fader_builds_nothing_while_a_lane_moves() {
+    use crate::tests_app::Harness;
+    for (e, name, from, to) in slow_settings() {
+        let path = path_of(&e, name);
+        let (lane, data) = lane_session(&e, &path, &[(0.0, from), (1.0, to)]);
+        crate::dsp::start_effect_builder();
+        crate::dsp::use_own_builder();
+        let mut h = Harness::new(true, true);
+        let (file, clip) = {
+            let c = &h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| &t.clips).next().expect("(a clip)").clone();
+            (c.file_id, c.id)
+        };
+        h.app.file_mut(file).unwrap().data = data;
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks = lane.tracks;
+        s.tracks[0].clips = vec![crate::session::Clip::new(clip, file, "tone".into(), 0.0, 4.0)];
+        s.touch();
+        h.app.play();
+        let seen = watch_lock(&h.app.engine);
+        for held in [false, true] {
+            crate::dsp::hold_builder(held);
+            for _ in 0..30 {
+                h.app.engine.lock().render(512);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let plays = |h: &Harness| h.app.engine.with_cache(|c| c.chains[0].1.playing_effects().next().unwrap().clone().num_mut(&path).copied());
+            let was = plays(&h);
+            assert!(was != Some(from), "{} {name}: (the lane has moved it)", e.name());
+            seen.borrow_mut().clear();
+            let s = h.app.session.as_mut().unwrap();
+            s.tracks[0].volume_db -= 1.0;
+            s.touch();
+            h.app.refresh_mix(false);
+            assert!(seen.borrow().is_empty(), "{} {name}: built for a fader (held {held}): {:?}", e.name(), seen.borrow());
+            assert_eq!(plays(&h), was, "{} {name}: the lane's value stays", e.name());
+        }
+        crate::dsp::hold_builder(false);
+        h.app.stop();
+        crate::dsp::ON_MAKE.with(|m| *m.borrow_mut() = None);
     }
 }

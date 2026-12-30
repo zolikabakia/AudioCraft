@@ -393,7 +393,8 @@ range or no counterpart:
   end, and the dialog says that too. The Classic versions keep the old ranges.
 - **A new FFT Filter curve or Convolution Reverb room** is worked out off the audio thread and faded
   in; nothing drops out while it plays. Since 1.7.2 it is also worked out before the lock the audio
-  shares is taken (`dsp::Ready`), in the rack's plug-ins too.
+  shares is taken (`dsp::Ready`), in the rack's plug-ins too. A lane on one is followed as fast as
+  they can be worked out, one at a time (`dsp::Rebuild`, 1.7.3); an export takes every value.
 
 The level change is that of the golden test signal (two tones, clicks, a noise burst; 0.75 s and
 0.5 s of tail) at the effect's default settings, 1.5.0 against 1.0.6; `tests/golden/menu-effects.json`

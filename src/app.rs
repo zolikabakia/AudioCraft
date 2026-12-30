@@ -1325,7 +1325,8 @@ pub struct App {
     pub closing: bool,
     /// Audio decoding and peak building for ordinary files, off the interface thread.
     pub imports: crate::imports::ImportQueue,
-    /// Multitrack drops waiting for their background import before a clip can be placed.
+    /// Files waiting to be put into the session (file, track or `NEW_TRACK`, time), in the order
+    /// they were given (`place_waiting`).
     pub pending_placements: Vec<(u64, usize, f64)>,
     /// The imported video's frames and import state (empty until a video is opened).
     pub video: crate::video::VideoState,
@@ -2342,14 +2343,13 @@ impl App {
                 // already in the session, or met earlier in this same open
                 continue;
             }
-            // a new track after the last, chosen when the clip lands: a file that fails to
-            // decode leaves no empty track, and the tracks follow the files that arrive
-            if self.imports.is_pending(id) {
+            // a new track after the last, made when the clip lands: a file that fails to decode
+            // leaves no empty track
+            if self.imports.is_pending(id) || self.file(id).is_some_and(|f| f.data.frames() > 0) {
                 self.pending_placements.push((id, NEW_TRACK, 0.0));
-            } else if self.file(id).is_some_and(|f| f.data.frames() > 0) {
-                self.place_file(id, NEW_TRACK, 0.0);
             }
         }
+        self.place_waiting();
     }
 
     /// Folders become the media inside them (sub-folders too, sorted by path); files stay as
@@ -2615,16 +2615,6 @@ impl App {
                         self.mix_key.0 = u64::MAX;
                         self.refresh_mix(true);
                     }
-                    let placements: Vec<(usize, f64)> = self
-                        .pending_placements
-                        .iter()
-                        .filter(|(id, _, _)| *id == event.id)
-                        .map(|(_, track, at)| (*track, *at))
-                        .collect();
-                    self.pending_placements.retain(|(id, _, _)| *id != event.id);
-                    for (track, at) in placements {
-                        self.place_file(event.id, track, at);
-                    }
                 }
                 // a session's media that can't be read: an offline placeholder keeps its clips
                 Err(e) if self.extra.session_media.remove(&event.id) => {
@@ -2662,6 +2652,7 @@ impl App {
                 }
             }
         }
+        self.place_waiting();
         // an edit tried on a file still loading was not made: say so (once per try; after the
         // imports, so an "Opened" in the same frame does not hide it)
         let mut refused = None;
@@ -4966,12 +4957,12 @@ The take is still open; save it with File > Save As."
     }
 
     /// What late track workers kept off (a sync or flush), done once they finish, also after
-    /// Stop (ISSUES #838); while playing also the empty rebuild reserves refilled: a lost answer's
-    /// refill copy is made here, never on the audio thread (ISSUES #781). Each frame, and while
-    /// the window is hidden, when only `logic` runs (ISSUES #860).
+    /// Stop (ISSUES #838); while playing also the copies lost rebuild answers took are made again,
+    /// here and never on the audio thread (ISSUES #781). Each frame, and while the window is hidden,
+    /// when only `logic` runs (ISSUES #860).
     pub(crate) fn engine_catch_up(&mut self, playing: bool) {
         if playing {
-            self.engine.top_up_reserves();
+            self.engine.top_up_copies();
         } else {
             self.engine.catch_up_owed();
         }
@@ -6070,14 +6061,30 @@ The take is still open; save it with File > Save As."
         // opening must not leave Multitrack
         self.mode = Mode::Multitrack;
         let Some(id) = id else { return track };
-        if self.imports.is_pending(id) {
-            // still decoding: its clip is placed when the import ends, at its real length (a clip
-            // now would be zero frames long; REVIEW item 228)
-            self.pending_placements.push((id, track, at));
-        } else {
+        self.pending_placements.push((id, track, at));
+        self.place_waiting();
+        self.session.as_ref().map_or(track, |s| s.on_screen_from(track.saturating_add(1)))
+    }
+
+    /// Put the waiting files that are ready into the session. A file still being read waits, as its
+    /// clip would be zero frames long (REVIEW item 228); one for a new track also waits for those
+    /// given before it and for their Sample Rate Mismatch question, so the new tracks are in the
+    /// order of the files and not in the order they were read (ISSUES #957). Each frame.
+    fn place_waiting(&mut self) {
+        let mut k = 0;
+        while let Some(&(id, track, at)) = self.pending_placements.get(k) {
+            let reading = |id: u64| self.imports.is_pending(id) || self.offline.contains_key(&id);
+            let turn = track != NEW_TRACK
+                || !(self.pending_placements[..k].iter().any(|p| p.1 == NEW_TRACK && self.imports.is_pending(p.0))
+                    || self.extra.mismatch_queue.iter().any(|q| q.1 == NEW_TRACK)
+                    || matches!(self.dialog, Some(Dialog::RateMismatch { track: NEW_TRACK, .. })));
+            if reading(id) || !turn {
+                k += 1;
+                continue;
+            }
+            self.pending_placements.remove(k);
             self.place_file(id, track, at);
         }
-        self.session.as_ref().map_or(track, |s| s.on_screen_from(track.saturating_add(1)))
     }
 
     /// Put a file into the session at (track, time). A file with another sample rate first asks

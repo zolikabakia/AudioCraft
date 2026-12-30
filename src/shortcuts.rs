@@ -400,8 +400,9 @@ pub fn chord_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {
 }
 
 /// Takes this frame's key presses that the keymap binds, in the order pressed, and returns their
-/// actions; the presses are removed from egui's input so nothing else acts on them too.
-pub fn take_pressed(ctx: &egui::Context) -> Vec<String> {
+/// actions, each with whether it is the keyboard's repeat of a key still held; the presses are
+/// removed from egui's input so nothing else acts on them too.
+pub fn take_pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
     let platform = craft_keymap::egui::platform(ctx);
     let layout = Layout::new();
     // the window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard events instead of key presses,
@@ -422,13 +423,13 @@ pub fn take_pressed(ctx: &egui::Context) -> Vec<String> {
             if let Some(action) = from_clipboard {
                 return match action {
                     Some(a) => {
-                        out.push(a.clone());
+                        out.push((a.clone(), false));
                         false
                     }
                     None => true,
                 };
             }
-            let egui::Event::Key { pressed: true, .. } = ev else {
+            let egui::Event::Key { pressed: true, repeat, .. } = ev else {
                 return true;
             };
             let Some(input) = craft_keymap::KeyInput::from_egui(ev, platform) else {
@@ -438,7 +439,7 @@ pub fn take_pressed(ctx: &egui::Context) -> Vec<String> {
             let found = first.or_else(|| layout.candidates(&input).iter().find_map(action_for));
             match found {
                 Some(a) => {
-                    out.push(a);
+                    out.push((a, *repeat));
                     false
                 }
                 None => true,

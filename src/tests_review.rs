@@ -2453,7 +2453,7 @@ fn item310_stale_builds_are_not_taken() {
     let mut chain = Chain::new(std::slice::from_ref(&slot), 48000.0);
     // never asked for, and at another rate
     let p = slot.effect.make(44100.0);
-    assert!(chain.take_built(BuildTag { uid, rate: 44100.0, seq: 7, refill: false }, slot.effect.clone(), p).is_err());
+    assert!(chain.take_built(BuildTag { uid, rate: 44100.0, seq: 7 }, slot.effect.clone(), p).is_err());
     // asked for, then the rack changed on the interface: the answer is old
     crate::dsp::start_effect_builder();
     // a builder of this test's own: no other test takes its answers (ISSUES #777)
@@ -5793,7 +5793,7 @@ fn robbed_chain() -> (crate::dsp::Chain, crate::dsp::Effect, u64, AnswerThief) {
 /// ISSUES #593: a list effect's rebuild whose answer never reaches the chain (taken from the
 /// queue by another cache, as a scrub's temporary one can) is asked again after a while, so its
 /// automation moves the sound again; before that it waits, copying nothing. "A while" is time
-/// (ISSUES #749), and the request made again carries the reserve copy: no copy on this thread.
+/// (ISSUES #749), and the request made again carries the second copy: none is made on this thread.
 #[test]
 fn issue593_a_lost_rebuild_answer_is_asked_again() {
     let (mut chain, mut e, uid, _thief) = robbed_chain();
@@ -5839,28 +5839,14 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
         let (mut taken, mut refused) = (0, 0);
         let start = Instant::now();
         while taken + refused < want && start.elapsed() < Duration::from_secs(10) {
-            crate::dsp::take_built_for(uid, |tag, eff, p| {
-                // (a reserve copy the request asked back, ISSUES #765, is not an answer: the
-                // chain files it, and it is not counted)
-                if tag.uid != uid || tag.refill {
-                    if tag.uid == uid {
-                        let _ = chain.take_built(tag, eff, p).map(crate::dsp::drop_later).map_err(|(eff, p)| {
-                            crate::dsp::drop_answer_later(eff, p);
-                        });
-                    } else {
-                        crate::dsp::drop_answer_later(eff, p);
-                    }
-                    return;
+            crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
+                Ok(old) => {
+                    taken += 1;
+                    crate::dsp::drop_later(old);
                 }
-                match chain.take_built(tag, eff, p) {
-                    Ok(old) => {
-                        taken += 1;
-                        crate::dsp::drop_later(old);
-                    }
-                    Err((eff, p)) => {
-                        refused += 1;
-                        crate::dsp::drop_answer_later(eff, p);
-                    }
+                Err((eff, p)) => {
+                    refused += 1;
+                    crate::dsp::drop_answer_later(eff, p);
                 }
             });
             std::thread::sleep(Duration::from_millis(2));
@@ -5884,7 +5870,7 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
     }
     assert_eq!(take_all(&mut chain, 1), (1, 0), "the late answer is taken");
     crate::dsp::LOST_AFTER_TEST.with(|c| c.set(None));
-    // past the limit: asked again with the reserve copy, and both answers are taken
+    // past the limit: asked again with the second copy, and both answers are taken
     assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
     std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
     e.set_auto_param("gains.2", 5.0);
@@ -5894,65 +5880,40 @@ fn issue749_a_late_rebuild_answer_is_taken_and_nothing_is_copied() {
     assert_eq!(take_all(&mut chain, 2), (2, 0), "the replaced request's answer and the new one's are both taken");
 }
 
-/// ISSUES #765: a list effect's reserve copy, taken by the request made again after a lost
-/// answer, is refilled by the builder (a copy made on its thread), so a second loss is asked
-/// again too: the lane never freezes, and nothing is copied on the audio thread.
+/// ISSUES #765, #781: answers lost one after another (each takes its copy of the settings with it):
+/// the lane is asked again past the limit each time, with no copy made on the audio thread, as the
+/// interface's next frame makes the missing copy; the first answer that comes moves the lane on.
 #[test]
-fn issue765_a_second_lost_rebuild_answer_is_asked_again_too() {
-    use crate::dsp::{Chain, Effect};
+fn issue765_781_a_rebuild_lost_again_and_again_is_asked_again() {
     let (mut chain, mut e, uid, _thief) = robbed_chain();
-    // an answer (and anything with it) taken off the queue by another cache and dropped
-    let lose = |want: usize| {
-        let mut seen = 0;
-        let start = Instant::now();
-        while seen < want && start.elapsed() < Duration::from_secs(10) {
-            crate::dsp::take_built_for(uid, |tag, eff, p| {
-                seen += usize::from(!tag.refill);
+    let lose = || {
+        let (start, mut seen) = (Instant::now(), 0);
+        while seen == 0 && start.elapsed() < Duration::from_secs(10) {
+            crate::dsp::take_built_for(uid, |_, eff, p| {
+                seen += 1;
                 crate::dsp::drop_answer_later(eff, p);
             });
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(seen, want, "(the answer came, and was lost)");
+        assert_eq!(seen, 1, "(the answer came, and was lost)");
     };
-    // the chain takes what comes: (answers taken, reserve copies filed)
-    let take = |chain: &mut Chain, answers: usize, copies: usize| {
-        let (mut taken, mut filed) = (0, 0);
-        let start = Instant::now();
-        while (taken < answers || filed < copies) && start.elapsed() < Duration::from_secs(10) {
-            crate::dsp::take_built_for(uid, |tag, eff, p| match chain.take_built(tag, eff, p) {
-                Ok(old) => {
-                    taken += 1;
-                    crate::dsp::drop_later(old);
-                }
-                Err((eff, p)) => {
-                    filed += usize::from(tag.refill && !eff.holds_lists());
-                    crate::dsp::drop_answer_later(eff, p);
-                }
-            });
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        (taken, filed)
-    };
-    // asked again past the time limit, with no copy made here
-    let ask_again = |chain: &mut Chain, e: &mut Effect, v: f32, what: &str| {
+    assert_eq!(chain.copies(uid), 2, "(at rest)");
+    for round in 0..4 {
+        e.set_auto_param("gains.2", 2.0 + round as f32);
+        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
+        assert!(sent, "round {round}: asked (again)");
+        assert_eq!(n, 0, "round {round}: no copy made here ({n} allocations)");
+        lose();
         std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
-        e.set_auto_param("gains.2", v);
-        let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, e, 48000.0));
-        assert!(sent, "{what}: asked again after the limit");
-        assert_eq!(n, 0, "{what}: the request made again copies nothing here ({n} allocations)");
-    };
-    // the first loss: asked again with the reserve, whose copy the builder sends back
-    e.set_auto_param("gains.2", 2.0);
-    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
-    lose(1);
-    ask_again(&mut chain, &mut e, 3.0, "the first loss");
-    assert_eq!(take(&mut chain, 1, 1), (1, 1), "the answer is taken and the reserve refilled");
-    // the second loss: still asked again (the reserve was refilled), and its answer taken
-    e.set_auto_param("gains.2", 4.0);
-    assert!(chain.request_rebuild(uid, &e, 48000.0), "(a new request: the answer brought the spare back)");
-    lose(1);
-    ask_again(&mut chain, &mut e, 5.0, "the second loss");
-    assert_eq!(take(&mut chain, 1, 1).0, 1, "the second loss's request is answered and taken");
+        // (the first loss finds the second copy; from then on a frame makes each)
+        if round > 0 {
+            assert_eq!(chain.copies(uid), 0, "round {round}: (no copy left)");
+            assert!(chain.top_up_copies(), "round {round}: made on the interface thread");
+        }
+    }
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "asked again after every loss");
+    assert_eq!(take_answers(&mut chain, uid, Duration::from_secs(10)), 1, "and its answer is taken: the lane moves on");
+    assert!(chain.request_rebuild(uid, &e, 48000.0), "and is asked for the next value at once");
 }
 
 /// A window importing the test video, copied to a fresh folder `tag` as "clip.mp4": the
@@ -6094,7 +6055,7 @@ fn issue799_live_tracks_render_on_the_pool_and_sound_the_same() {
     assert!(alone.iter().zip(&pooled).all(|(a, b)| a.to_bits() == b.to_bits()), "the same sound, sample for sample");
 }
 
-/// ISSUES #800: every built-in effect, alone on a track with lanes moving on its settings,
+/// ISSUES #800: every built-in effect and rack plug-in of craft's, alone on a track with lanes moving on its settings,
 /// plays through the live path with no allocation on the audio thread after the first blocks
 /// (the FFT Filter's rebuilt curve freed its old one there; Automatic Phase Correction's
 /// history grew there when nothing had prepared it).
@@ -6105,7 +6066,8 @@ fn issue800_live_effects_with_moving_lanes_allocate_nothing() {
     crate::dsp::start_effect_builder();
     crate::dsp::use_own_builder();
     let mut offenders = Vec::new();
-    for e in Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })) {
+    let plugins = crate::craftfx::list().map(|i| crate::tests_fxcraft::rack_plugin(i.id, &[]));
+    for e in Effect::all_defaults().into_iter().filter(|e| !matches!(e, Effect::Plugin { .. } | Effect::Imported { .. })).chain(plugins) {
         let mut s = crate::session::Session::new("alloc", rate, 1);
         let data = std::sync::Arc::new(crate::dsp::gen_tone(rate, 2, 3.0, 220.0, crate::dsp::Wave::Sawtooth, -12.0));
         let tr = &mut s.tracks[0];
@@ -6773,7 +6735,7 @@ fn issue352_waiting_rebuild_requests_copy_nothing() {
         assert_eq!(n, 0, "a waiting request allocated {n} times");
     }
     // an outdated answer: its effect becomes the spare
-    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX, refill: false };
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
     let fresh = ge.make(48000.0);
     match chain.take_built(stale, ge.clone(), fresh) {
         Err((left, p)) => {
@@ -6782,11 +6744,11 @@ fn issue352_waiting_rebuild_requests_copy_nothing() {
         }
         Ok(_) => panic!("an outdated answer was used"),
     }
-    // so the next request goes out again without copying
+    // the request's own answer is taken, and the next one goes out without copying
+    assert!(!chain.request_rebuild(uid, &e, 48000.0), "(one build out at a time)");
+    assert!(take_answers(&mut chain, uid, crate::tests_app::WAIT_DEADLINE) > 0, "the request was answered");
     let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
     assert!(sent && n == 0, "after the answer: sent {sent}, {n} allocations");
-    // the builder's answers are taken (and freed off this thread)
-    assert!(take_answers(&mut chain, uid, crate::tests_app::WAIT_DEADLINE) > 0, "the latest request was answered");
 }
 
 /// ISSUES.md #481: an automated plug-in setting is set on the running instance by its key
@@ -7044,7 +7006,7 @@ fn issue592_an_outdated_answer_of_another_shape_is_not_kept() {
     crate::dsp::use_own_builder();
     assert!(chain.request_rebuild(uid, &wider, 48000.0), "sent");
     // an outdated answer of the old shape comes back
-    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX, refill: false };
+    let stale = BuildTag { uid, rate: 48000.0, seq: u64::MAX };
     match chain.take_built(stale, eq.clone(), eq.make(48000.0)) {
         Err((left, p)) => {
             assert!(matches!(left, Effect::ParametricEq { .. }), "not kept as the spare: handed back to be freed");
@@ -10198,54 +10160,10 @@ fn issue799_frees_never_wait_behind_a_full_build_queue() {
     assert_eq!(a, 0, "freed off the audio thread");
 }
 
-/// ISSUES #781: a lost rebuild answer and the reserve copy the builder sends back with it, both
-/// taken by another thread: the slot has neither spare nor reserve. The interface's top-up makes
-/// a new reserve, so the lane is asked again past the limit (with no copy on the audio thread)
-/// and its answer taken: the automation does not freeze.
-#[test]
-fn issue781_an_answer_lost_with_its_reserve_copy_is_still_asked_again() {
-    let (mut chain, mut e, uid, _thief) = robbed_chain();
-    // everything for this instance (answers and refill copies) taken off the queue and dropped
-    let lose = |answers: usize, copies: usize| {
-        let (mut a, mut c) = (0, 0);
-        let start = Instant::now();
-        while (a < answers || c < copies) && start.elapsed() < Duration::from_secs(10) {
-            crate::dsp::take_built_for(uid, |tag, eff, p| {
-                if tag.refill || (tag.seq == 0) {
-                    c += 1;
-                } else {
-                    a += 1;
-                }
-                crate::dsp::drop_answer_later(eff, p);
-            });
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        assert_eq!((a, c), (answers, copies), "(the answer and the refill copy came, and were lost)");
-    };
-    // the first request's answer lost; asked again with the reserve (which asks for a refill)
-    e.set_auto_param("gains.2", 2.0);
-    assert!(chain.request_rebuild(uid, &e, 48000.0), "(the first request goes out)");
-    lose(1, 0);
-    std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
-    e.set_auto_param("gains.2", 3.0);
-    assert!(chain.request_rebuild(uid, &e, 48000.0), "(asked again with the reserve)");
-    // that answer and the refill copy sent with it both lost
-    lose(1, 1);
-    assert!(!chain.has_reserve(uid), "(no reserve left)");
-    // the interface's next frame tops the reserve up
-    assert!(chain.top_up_reserves(), "a reserve is made on the interface thread");
-    std::thread::sleep(crate::dsp::LOST_AFTER + Duration::from_millis(50));
-    e.set_auto_param("gains.2", 4.0);
-    let (sent, n) = crate::alloc_count::count(|| chain.request_rebuild(uid, &e, 48000.0));
-    assert!(sent, "asked again after both were lost");
-    assert_eq!(n, 0, "the request made again copies nothing here ({n} allocations)");
-    assert_eq!(take_answers(&mut chain, uid, Duration::from_secs(10)), 1, "and its answer is taken: the lane moves on");
-}
-
-/// ISSUES #781: while a file plays, the interface tops up its live rack chain's empty reserve
+/// ISSUES #781: while a file plays, the interface makes its live rack chain's missing copies
 /// every frame (the copy the audio thread may not make).
 #[test]
-fn issue781_the_interface_refills_a_playing_chains_reserve() {
+fn issue781_the_interface_refills_a_playing_chains_copies() {
     use crate::dsp::EffectSlot;
     let mut h = crate::tests_app::Harness::new(false, false);
     let id = b4_file_with_rack(&mut h);
@@ -10255,10 +10173,10 @@ fn issue781_the_interface_refills_a_playing_chains_reserve() {
     h.app.file_mut(id).unwrap().rack = vec![slot];
     h.app.play();
     h.frames(3);
-    assert!(h.app.engine.with_rack_chain(|c| c.has_reserve(uid)), "(the playing chain has its reserve)");
-    h.app.engine.with_rack_chain(|c| c.lose_reserve(uid));
+    assert!(h.app.engine.with_rack_chain(|c| c.copies(uid) > 0), "(the playing chain has its copies)");
+    h.app.engine.with_rack_chain(|c| c.lose_copies(uid));
     h.frames(1);
-    assert!(h.app.engine.with_rack_chain(|c| c.has_reserve(uid)), "the next frame refills it");
+    assert!(h.app.engine.with_rack_chain(|c| c.copies(uid) > 0), "the next frame refills it");
     h.app.stop();
 }
 
@@ -10643,7 +10561,7 @@ fn issue813_the_lane_picker_keeps_its_lane_checks() {
 }
 
 /// ISSUES #814 (#781's top-up for the multitrack chains), #825: while a session plays, a
-/// track's, the Master's and a clip's live chains whose rebuild reserve was lost get it back on
+/// track's, the Master's and a clip's live chains whose copies were lost get them back on
 /// the next frame.
 #[test]
 fn issue814_the_interface_refills_the_sessions_chains_reserves() {
@@ -10666,17 +10584,17 @@ fn issue814_the_interface_refills_the_sessions_chains_reserves() {
     h.frames(3);
     let has = |h: &crate::tests_app::Harness| {
         h.app.engine.with_cache(|c| {
-            (c.chains.first().is_some_and(|x| x.1.has_reserve(tu)), c.master.1.has_reserve(mu), c.clips.get(&clip).is_some_and(|x| x.1.has_reserve(cu)))
+            (c.chains.first().is_some_and(|x| x.1.copies(tu) > 0), c.master.1.copies(mu) > 0, c.clips.get(&clip).is_some_and(|x| x.1.copies(cu) > 0))
         })
     };
-    assert_eq!(has(&h), (true, true, true), "(the playing chains have their reserves)");
+    assert_eq!(has(&h), (true, true, true), "(the playing chains have their copies)");
     h.app.engine.with_cache(|c| {
         if let Some(x) = c.chains.first_mut() {
-            x.1.lose_reserve(tu);
+            x.1.lose_copies(tu);
         }
-        c.master.1.lose_reserve(mu);
+        c.master.1.lose_copies(mu);
         if let Some(x) = c.clips.get_mut(&clip) {
-            x.1.lose_reserve(cu);
+            x.1.lose_copies(cu);
         }
     });
     assert_eq!(has(&h), (false, false, false), "(lost)");
@@ -11248,7 +11166,7 @@ fn issue831_every_interface_path_waits_for_late_workers() {
     assert_eq!(touched_while_busy() - touched, 0, "sync leaves them alone");
     let mut cache = late_cache(&mix, rate, HOLD_MS);
     let touched = touched_while_busy();
-    let (_, took) = timed(|| cache.top_up_reserves());
+    let (_, took) = timed(|| cache.top_up_copies());
     assert_eq!(touched_while_busy() - touched, 0, "the frame's top-up leaves them alone");
     assert!(took < hold_share(), "without waiting for them ({took:?})");
     release(&mut cache);
@@ -11290,8 +11208,8 @@ fn issue831_the_engine_waits_for_late_workers_before_handing_out_chains() {
     assert!(!e.lock().flush_owed(), "and made once they finish");
 }
 
-/// ISSUES #832: the frame's reserve top-up never waits for late workers under the engine's
-/// lock: it does nothing while they render, and fills the reserves on the first frame after.
+/// ISSUES #832: the frame's top-up of the copies never waits for late workers under the engine's
+/// lock: it does nothing while they render, and makes the missing ones on the first frame after.
 #[test]
 fn issue832_the_frames_top_up_never_waits_for_late_workers() {
     use crate::dsp::EffectSlot;
@@ -11312,8 +11230,8 @@ fn issue832_the_frames_top_up_never_waits_for_late_workers() {
     }
     hold(&cache, 0);
     workers_finish(&cache);
-    // late again, with the track's reserve lost: the frame does nothing and returns at once
-    cache.chains[0].1.lose_reserve(uid);
+    // late again, with the track's copies lost: the frame does nothing and returns at once
+    cache.chains[0].1.lose_copies(uid);
     hold(&cache, HOLD_MS);
     pool_block(&mix, rate, &mut cache, k);
     while !cache.workers_late() {
@@ -11321,14 +11239,14 @@ fn issue832_the_frames_top_up_never_waits_for_late_workers() {
         pool_block(&mix, rate, &mut cache, k);
         assert!(k < 80, "(no block went late)");
     }
-    let (_, took) = timed(|| cache.top_up_reserves());
-    let filled = cache.chains[0].1.has_reserve(uid);
+    let (_, took) = timed(|| cache.top_up_copies());
+    let filled = cache.chains[0].1.copies(uid) > 0;
     assert!(took < hold_share(), "the frame returned in {took:?}");
     assert!(!filled, "(nothing done while they render)");
     hold(&cache, 0);
     workers_finish(&cache);
-    cache.top_up_reserves();
-    assert!(cache.chains[0].1.has_reserve(uid), "the first frame after fills it");
+    cache.top_up_copies();
+    assert!(cache.chains[0].1.copies(uid) > 0, "the first frame after fills it");
 }
 
 /// ISSUES #832, #838: a worker that doesn't come back freezes nothing: a change of the mix is
@@ -12184,7 +12102,7 @@ fn issue858_an_idle_worker_parks_through_rest_park() {
 }
 
 /// ISSUES #853, #857: the interface keeps room for 32 mixes in `retired` while the drop queue
-/// stays full (which filled it): `top_up_reserves` makes it again, and the live cache starts
+/// stays full (which filled it): `top_up_copies` makes it again, and the live cache starts
 /// with it.
 #[test]
 fn issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take() {
@@ -12195,7 +12113,7 @@ fn issue857_the_interface_keeps_room_for_mixes_the_dropper_cant_take() {
     // 10 left free: room for 32 needs a real reserve (a full Vec doubled to 32 anyway; #858)
     cache.fill_retired(&mix, 10);
     let full = DropsFull::on();
-    cache.top_up_reserves();
+    cache.top_up_copies();
     let room = cache.retired_room();
     drop(full);
     assert!(room >= 32, "room for 32 again with the queue still full: {room}");
@@ -12218,7 +12136,7 @@ fn issue857_a_growth_of_retired_is_counted() {
     assert_eq!(cache.retired_grew(), 1, "the growth is counted");
     // the interface's next look says so once, and counts again from 0 (ISSUES #858)
     let before = crate::console::added();
-    cache.top_up_reserves();
+    cache.top_up_copies();
     let new = (crate::console::added() - before) as usize;
     let said = crate::console::lines().iter().rev().take(new).any(|l| l.text.contains("made room 1 time(s)"));
     assert!(said, "the console says it");
@@ -12779,4 +12697,47 @@ fn issue667_show_rms_is_a_saved_view_command() {
     assert!(h.app.prefs.show_rms && saved() == Some(true), "on, and saved");
     h.app.exec("view.show_rms", &ctx).expect("toggled");
     assert!(!h.app.prefs.show_rms && saved() == Some(false), "off again, and saved");
+}
+
+/// ISSUES #956: the workers busy when the interface asks which processors a change needs, and free
+/// when it brings the chains in line: nothing is built under the engine's lock; the sync is owed to
+/// the next frame, which asks again and builds outside it.
+#[test]
+fn issue956_a_sync_that_could_not_ask_waits() {
+    use crate::dsp::{Effect, EffectSlot, ON_MAKE};
+    let session = |curve: bool| {
+        tone_session(16, crate::dsp::Wave::Sawtooth, |t, tr| {
+            tr.clips[0].pan_env = vec![(0.0, -0.5), (2.0, 0.5)];
+            if curve && t == 3 {
+                tr.rack = vec![EffectSlot::new(Effect::FftFilter { points: vec![(20.0, 0.0), (1000.0, -20.0), (20_000.0, 0.0)] })];
+            }
+        })
+    };
+    let (mix, rate) = session(false);
+    let e = crate::engine::Engine::new();
+    play_mix(&mut e.lock(), mix, rate, 10.0);
+    std::thread::sleep(Duration::from_millis(30));
+    late_engine_block(&mut e.lock(), HOLD_MS);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let (note, shared) = (seen.clone(), e.shared_for_test());
+    ON_MAKE.with(|m| *m.borrow_mut() = Some(Box::new(move |_: &Effect| note.borrow_mut().push(shared.try_lock().is_err()))));
+    // the session changes: asked while they are busy, brought in line once they are done
+    let new = session(true).0;
+    let mut ready = e.ready_mix(&new);
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    {
+        let mut s = e.lock();
+        s.source = crate::engine::Source::Mix(std::sync::Arc::new(new));
+        s.sync_mix_chains_with(&mut ready);
+        assert!(s.mix_sync_owed(), "owed, not made with processors built here");
+        // (a frame that finds them busy again when it asks)
+        s.catch_up_owed(&mut crate::dsp::Ready::make(None));
+        assert!(s.mix_sync_owed(), "still owed");
+    }
+    assert!(seen.borrow().is_empty(), "nothing built yet: {:?}", seen.borrow());
+    e.catch_up_owed();
+    ON_MAKE.with(|m| *m.borrow_mut() = None);
+    assert_eq!(*seen.borrow(), [false], "the next frame builds it, outside the lock");
+    assert!(!e.lock().mix_sync_owed() && e.with_cache(|c| !c.chains[3].1.is_empty()), "and brings it in");
 }

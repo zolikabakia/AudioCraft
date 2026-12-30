@@ -621,12 +621,17 @@ impl App {
             || self.close_queue.is_some()
             || self.extra.key_recording.is_some()
             || crate::cw::popup_or_modal_open(ctx);
+        let claimed = &mut self.extra.claimed_keys;
+        if raw.events.contains(&egui::Event::WindowFocused(false)) {
+            // (a key let go over another window is never heard of)
+            claimed.clear();
+        }
         if typing || busy {
+            claimed.retain(|k| !raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: false, .. } if key == k)));
             return;
         }
         let mut taken = Vec::new();
         let mut took_space = false;
-        let claimed = &mut self.extra.claimed_keys;
         raw.events.retain(|e| {
             let egui::Event::Key { key, pressed, .. } = e else { return true };
             if !matches!(key, egui::Key::Space | egui::Key::Enter) {
@@ -637,8 +642,14 @@ impl App {
                     return true;
                 }
                 took_space |= *key == egui::Key::Space;
-                taken.push(e.clone());
-                if !claimed.contains(key) {
+                // egui tells a held key's repeats from its press, but not of one taken here
+                let held = claimed.contains(key);
+                let mut e = e.clone();
+                if let egui::Event::Key { repeat, .. } = &mut e {
+                    *repeat = held;
+                }
+                taken.push(e);
+                if !held {
                     claimed.push(*key);
                 }
                 return false;
@@ -668,7 +679,7 @@ impl App {
         // Space / Enter taken from a focused button (claim_button_keys) run their shortcut
         for e in std::mem::take(&mut self.extra.held_keys) {
             if let Some(a) = crate::shortcuts::action_of_press(&e, ctx) {
-                self.run_key(&a, ctx);
+                self.run_key(&a, matches!(e, egui::Event::Key { repeat: true, .. }), ctx);
             }
         }
         // the Preferences window takes the keys while it is open (Escape cancels it); a text
@@ -707,9 +718,8 @@ impl App {
             }
         }
         // the keymap (craft-keymap) says what each press runs: `shortcuts::BINDINGS`
-        let cmd = crate::shortcuts::take_pressed(ctx);
-        for c in cmd {
-            self.run_key(&c, ctx);
+        for (c, held) in crate::shortcuts::take_pressed(ctx) {
+            self.run_key(&c, held, ctx);
         }
     }
 
@@ -729,14 +739,21 @@ impl App {
         }
     }
 
-    /// A key press's action: Copy, Cut, Paste and Delete act where the mouse is.
-    pub fn run_key(&mut self, c: &str, ctx: &egui::Context) {
+    /// A key press's action (`held`: the keyboard's repeat of a key still held): Copy, Cut, Paste
+    /// and Delete act where the mouse is.
+    pub fn run_key(&mut self, c: &str, held: bool, ctx: &egui::Context) {
         // the Script window's shortcuts work anywhere, but never run a text that is not in
-        // sight (a draft kept from last time): they show it first
-        if matches!(c, "cmd:script.run" | "cmd:script.trial") && !self.question_up() && !self.ws.layout.shows(crate::workspace::PanelId::Script) {
-            self.show_panel(crate::workspace::PanelId::Script);
-            self.status = "This is the script the shortcut runs: press it again to run it".into();
-            return;
+        // sight (a draft kept from last time): they show it first. A press runs a script once, and
+        // one held a moment too long is no second press (ISSUES #958)
+        if matches!(c, "cmd:script.run" | "cmd:script.trial") && !self.question_up() {
+            if held {
+                return;
+            }
+            if !self.ws.layout.shows(crate::workspace::PanelId::Script) {
+                self.show_panel(crate::workspace::PanelId::Script);
+                self.status = "This is the script the shortcut runs: press it again to run it".into();
+                return;
+            }
         }
         let on_rack = self.pointer_on_rack(ctx);
         self.run_at(c, ctx, on_rack);

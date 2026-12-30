@@ -657,3 +657,44 @@ fn issue947_the_shortcuts_run_only_the_script_in_sight() {
         }
     }
 }
+
+/// ISSUES #958: a key held a moment too long is one press: the keyboard's repeats of Ctrl+Enter
+/// neither run the script its press only showed (also when the editor got the keys meanwhile) nor
+/// run it a second time; the next real press does.
+#[test]
+fn issue958_a_held_key_is_one_press() {
+    use crate::workspace::PanelId::Script;
+    let idle = |h: &Harness| h.app.extra.script.is_none() && h.app.extra.script_last.is_none();
+    for m in [ctrl(), ctrl() | Modifiers::SHIFT] {
+        // (winit says of no press that it is a repeat: egui finds it out from the keys held)
+        let down = |h: &mut Harness| h.frames_with(1, vec![egui::Event::ModifiersChanged(m), logical_key(Key::Enter, m, true)]);
+        let up = |h: &mut Harness| h.frames_with(1, vec![logical_key(Key::Enter, m, false), egui::Event::ModifiersChanged(Default::default())]);
+        for in_editor in [false, true] {
+            let mut h = harness();
+            h.app.extra.script_doc.text = "print('ran')".into();
+            h.app.ws.layout.remove(Script);
+            h.frames(2);
+            down(&mut h);
+            assert!(h.app.ws.layout.shows(Script), "the press shows it");
+            h.frames(1);
+            if in_editor {
+                h.ctx.memory_mut(|x| x.request_focus(editor_id()));
+                h.frames(1);
+                assert!(focused(&h));
+            }
+            for k in 0..5 {
+                down(&mut h);
+                assert!(idle(&h), "repeat {k} (editor {in_editor}) ran a script just shown");
+            }
+            up(&mut h);
+            down(&mut h);
+            until_done(&mut h);
+            assert!(h.app.extra.script_last.take().is_some(), "the next press runs it (editor {in_editor}): {}", h.app.status);
+            for k in 0..5 {
+                down(&mut h);
+                assert!(idle(&h), "repeat {k} (editor {in_editor}) ran it again");
+            }
+            up(&mut h);
+        }
+    }
+}

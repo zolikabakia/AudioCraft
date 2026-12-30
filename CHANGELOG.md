@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.3 (2026-12-30)
+
+Fixes for what the review of 1.7.2 found: automation of a reverb's room or a filter's curve is heard
+while it moves, without dropouts, and several files at once land on their tracks in order.
+
+### Fixed: effects
+- A lane on the room of the rack's Convolution Reverb plug-in, or on a curve of its FFT Filter
+  plug-in, is heard while it moves. It stayed on the old value until the lane stopped, and it could
+  make playback drop out (#927, #951).
+- An export follows such a lane exactly, where it lagged behind and left values out (#952).
+- A lane that swings to and fro quickly no longer risks a dropout, and it always ends on its last
+  value (#932, #953).
+- Moving a fader while such a lane plays no longer makes the window stutter (#954), and a change made
+  while a track is late no longer risks a dropout (#930, #956).
+- Rate Divide on an older session's Bit Crusher is the same on every sound device: 2 stays 2. Its old
+  automation in Hz still works (#929, #955).
+
+### Fixed: files and scripts
+- Several files put on new tracks (Insert Files, or dropped below the last track) are on them in the
+  order you gave, whichever is read first. A file that can't be read leaves no empty track (#957).
+- Holding Ctrl+Enter or Ctrl+Shift+Enter a moment too long counts as one press: it only shows a script
+  that was out of sight, and runs one in sight once (#947, #958).
+
+### Code removed
+- One record per effect says what is being worked out for it, in place of five lists kept in step, a
+  second copy sent back with an answer, and the rules for when a lane's value counts as set.
+- Copies merged into one: which effects a chain should hold (asked before and after the lock), bringing
+  a track's, a clip's and the Master's chain up to date, walking through every chain, handing things
+  over to be freed, a waiting file's way onto its track, a reverb's Dry and Wet knobs, and the names
+  beside an effect's settings.
+- The sound of every effect was compared before and after: the same to the bit.
+
+### Tests
+- The new tests play the lanes through the real playback path, with a late builder and fast swings, and
+  Insert Files is tested through its command (#959).
+
 ## 1.7.2 (2026-12-30)
 
 Fixes for what the review of 1.7.1 found: no dropouts when a reverb's room changes, an Allow window

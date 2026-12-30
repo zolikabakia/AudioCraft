@@ -562,6 +562,38 @@ impl PluginProc {
             others: vec![],
         }
     }
+
+    /// Live changes: a new saved state is loaded into the running instance and the settings are
+    /// handed over, without rebuilding it (which would cut the sound and make a turned knob unheard
+    /// until playback stops). `here`: a slow setting of craft's is worked out in this call, for an
+    /// offline render (`Processor::update_here`, ISSUES #952); otherwise false says it needs a
+    /// rebuild.
+    fn set(&mut self, e: &Effect, here: bool) -> bool {
+        let Effect::Plugin {
+            id, params, state, ..
+        } = e
+        else {
+            return false;
+        };
+        if *id != self.id {
+            return false;
+        }
+        if let Some(c) = self.craft.as_mut() {
+            return if here { c.update_here(e) } else { c.update(e) };
+        }
+        if let Some(p) = self.plugin.as_mut() {
+            if state.is_some() && *state != self.state {
+                if let Some(s) = state {
+                    p.load_state(s);
+                }
+                self.state = state.clone();
+            }
+            for (k, v) in params {
+                p.set_param(k, *v);
+            }
+        }
+        true
+    }
 }
 
 impl Processor for PluginProc {
@@ -646,34 +678,12 @@ impl Processor for PluginProc {
         matches!(e, Effect::Plugin { id, .. } if *id == self.id) && self.craft.as_ref().is_none_or(|c| c.takes(e))
     }
 
-    /// Live changes (UI thread): a new saved state is loaded into the running instance and the
-    /// settings are handed over, without rebuilding it (which would cut the sound and make a
-    /// turned knob unheard until playback stops).
     fn update(&mut self, e: &Effect) -> bool {
-        let Effect::Plugin {
-            id, params, state, ..
-        } = e
-        else {
-            return false;
-        };
-        if *id != self.id {
-            return false;
-        }
-        if let Some(c) = self.craft.as_mut() {
-            return c.update(e);
-        }
-        if let Some(p) = self.plugin.as_mut() {
-            if state.is_some() && *state != self.state {
-                if let Some(s) = state {
-                    p.load_state(s);
-                }
-                self.state = state.clone();
-            }
-            for (k, v) in params {
-                p.set_param(k, *v);
-            }
-        }
-        true
+        self.set(e, false)
+    }
+
+    fn update_here(&mut self, e: &Effect) -> bool {
+        self.set(e, true)
     }
 
     /// A new curve or room, built off the audio thread: faded in (`CraftFx`).
@@ -748,7 +758,7 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>, r
                 // control's normalized form and came back a hair off, marking the session
                 // changed (ISSUES #531)
                 if r.changed() && (v - cur).abs() > f32::EPSILON {
-                    crate::craftfx::save_value(params, pi.id, v, rate);
+                    crate::craftfx::save_value(params, pi.id, v);
                     changed = true;
                 }
             }

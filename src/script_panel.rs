@@ -1087,10 +1087,13 @@ impl App {
         let mut run = None;
         let mut enter = false;
         if focused {
-            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter)) {
-                run = Some(true);
-            } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)) {
-                run = Some(false);
+            // (a key still held from its press, here or before the editor had the keys, runs nothing)
+            let held = self.extra.claimed_keys.contains(&Key::Enter)
+                || ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, repeat: true, .. })));
+            for (m, trial) in [(Modifiers::COMMAND | Modifiers::SHIFT, true), (Modifiers::COMMAND, false)] {
+                if ui.input_mut(|i| i.consume_key(m, Key::Enter)) && !held {
+                    run = Some(trial);
+                }
             }
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
                 let d = &mut self.extra.script_doc;

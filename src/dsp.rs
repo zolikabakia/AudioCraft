@@ -499,6 +499,21 @@ fn dynamics_graph(ui: &mut egui::Ui, (floor, step): (f32, f32), gate: f32, comp:
 /// A mark on an effect's graph: where, its name, its colour.
 type Mark = (f32, String, egui::Color32);
 
+/// A setting's name in an effect's grid, against its control.
+fn grid_label(ui: &mut egui::Ui, t: &str) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| crate::cw::text_as(ui, t, crate::cw::Look::new().muted()));
+}
+
+/// A reverb's Dry and Wet knobs (`wet_default`: where a double-click puts Wet). True when moved.
+fn dry_wet_bank(ui: &mut egui::Ui, dry: &mut f32, wet: &mut f32, wet_default: f32) -> bool {
+    crate::fx_ui::bank(ui, "Output Level", |ui| {
+        ui.horizontal(|ui| {
+            let b = crate::fx_ui::knob(ui, "Dry", dry, 0.0, 1.0, "", false, 0.8);
+            b | crate::fx_ui::knob(ui, "Wet", wet, 0.0, 1.0, "", false, wet_default)
+        })
+    })
+}
+
 /// How a reverb's sound dies away over a second, `decay` and `damping` 0..1: the reverbs' editors.
 fn decay_graph(ui: &mut egui::Ui, decay: f32, damping: f32, marks: &[Mark]) {
     crate::fx_ui::graph(
@@ -1017,20 +1032,9 @@ impl Effect {
         if let Effect::Extra(inner) = self {
             return inner.set_auto_param(path, v);
         }
-        if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
-            let Some(i) = path
-                .strip_prefix("p.")
-                .and_then(|s| s.parse::<usize>().ok())
-            else {
-                return false;
-            };
-            return match params.get_mut(i) {
-                Some(p) => {
-                    p.1 = v;
-                    true
-                }
-                None => false,
-            };
+        // (a plug-in's own scale: no range is known here)
+        if let Effect::Plugin { .. } | Effect::Imported { .. } = self {
+            return self.num_mut(path).map(|x| *x = v).is_some();
         }
         // straight to the number, nothing copied or allocated: automation runs this on the
         // audio thread every block a lane moves (it went through a JSON copy of the whole
@@ -1126,8 +1130,10 @@ impl Effect {
         }
     }
 
-    /// The same effect with lists of the same lengths (`copy_numbers_from` can copy into it).
+    /// The same effect with lists of the same lengths, a plug-in's with the same names and saved
+    /// state (`copy_numbers_from` can copy into it). Nothing allocated.
     pub fn same_shape(&self, o: &Effect) -> bool {
+        let same_names = |a: &[(String, f32)], b: &[(String, f32)]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0);
         match (self, o) {
             (Effect::Extra(a), Effect::Extra(b)) => a.same_shape(b),
             (Effect::ParametricEq { bands: a, .. }, Effect::ParametricEq { bands: b, .. }) => a.len() == b.len(),
@@ -1135,6 +1141,8 @@ impl Effect {
             (Effect::NotchFilter { freqs: a, .. }, Effect::NotchFilter { freqs: b, .. }) => a.len() == b.len(),
             (Effect::FftFilter { points: a }, Effect::FftFilter { points: b }) => a.len() == b.len(),
             (Effect::PhaseShifter { points: a, .. }, Effect::PhaseShifter { points: b, .. }) => a.len() == b.len(),
+            (Effect::Plugin { params: a, state: s, .. }, Effect::Plugin { params: b, state: t, .. }) => self.same_kind(o) && same_names(a, b) && s == t,
+            (Effect::Imported { name: n, params: a }, Effect::Imported { name: m, params: b }) => n == m && same_names(a, b),
             (a, b) => !a.holds_lists() && std::mem::discriminant(a) == std::mem::discriminant(b),
         }
     }
@@ -1168,6 +1176,9 @@ impl Effect {
             ) => {
                 points.copy_from_slice(p);
                 (*left_deg, *right_deg, *freq, *log, *range360, *channel, *fft) = (*a, *b, *f, *l, *r, *c, *n);
+            }
+            (Effect::Plugin { params, .. }, Effect::Plugin { params: p, .. }) | (Effect::Imported { params, .. }, Effect::Imported { params: p, .. }) => {
+                params.iter_mut().zip(p).for_each(|(to, from)| to.1 = from.1);
             }
             // no lists: a copy allocates nothing
             (me, src) => *me = src.clone(),
@@ -1230,7 +1241,7 @@ impl Effect {
             Effect::Distortion { drive_db, mix } => pick!(drive_db, mix),
             Effect::DeHum { freq, q, .. } => pick!(freq, q),
             Effect::StereoExpander { width } => pick!(width),
-            Effect::Plugin { .. } | Effect::Imported { .. } => None,
+            Effect::Plugin { params, .. } | Effect::Imported { params, .. } => params.get_mut(list(path, "p")?).map(|p| &mut p.1),
             Effect::Phaser { rate, depth, feedback, mix, .. } => pick!(rate, depth, feedback, mix),
             Effect::ChorusFlanger { rate, depth_ms, feedback, mix, .. } => pick!(rate, depth_ms, feedback, mix),
             Effect::AnalogDelay { time_ms, feedback, drive, spread_ms, tone_hz, mix } => {
@@ -3003,14 +3014,7 @@ impl Effect {
                         b
                     })
                 });
-                ch |= crate::fx_ui::bank(ui, "Output Level", |ui| {
-                    ui.horizontal(|ui| {
-                        let mut b =
-                            crate::fx_ui::knob(ui, "Dry", &mut *dry, 0.0, 1.0, "", false, 0.8);
-                        b |= crate::fx_ui::knob(ui, "Wet", &mut *wet, 0.0, 1.0, "", false, 0.35);
-                        b
-                    })
-                });
+                ch |= dry_wet_bank(ui, dry, wet, 0.35);
             }
             Effect::AutoPitch {
                 scale,
@@ -3030,21 +3034,13 @@ impl Effect {
                             .num_columns(2)
                             .spacing([10.0, 8.0])
                             .show(ui, |ui| {
-                                let lab = |ui: &mut egui::Ui, t: &str| {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            crate::cw::text_as(ui, t, crate::cw::Look::new().muted())
-                                        },
-                                    );
-                                };
-                                lab(ui, "Scale:");
+                                grid_label(ui, "Scale:");
                                 ch |= crate::fx_ui::pick_index(ui, "ap_scale", scale, &["Major", "Minor", "Chromatic"]);
                                 ui.end_row();
-                                lab(ui, "Key:");
+                                grid_label(ui, "Key:");
                                 ch |= crate::fx_ui::pick_index(ui, "ap_key", key, &KEYS);
                                 ui.end_row();
-                                lab(ui, "Attack:");
+                                grid_label(ui, "Attack:");
                                 ch |= scale_slider(
                                     ui,
                                     attack,
@@ -3061,7 +3057,7 @@ impl Effect {
                                     0,
                                 );
                                 ui.end_row();
-                                lab(ui, "Sensitivity:");
+                                grid_label(ui, "Sensitivity:");
                                 ch |= scale_slider(
                                     ui,
                                     sensitivity,
@@ -3071,13 +3067,13 @@ impl Effect {
                                     0,
                                 );
                                 ui.end_row();
-                                lab(ui, "Reference Channel:");
+                                grid_label(ui, "Reference Channel:");
                                 ch |= crate::fx_ui::pick_index(ui, "ap_ref", ref_channel, &["Left", "Right", "Both"]);
                                 ui.end_row();
-                                lab(ui, "FFT Size:");
+                                grid_label(ui, "FFT Size:");
                                 ch |= crate::fx_ui::pick(ui, "ap_fft", fft, fft_size_entries());
                                 ui.end_row();
-                                lab(ui, "Calibration A4:");
+                                grid_label(ui, "Calibration A4:");
                                 ch |= crate::fx_ui::number(ui, "Calibration A4", a4, 410.0, 470.0, 0.1, "Hz");
                                 ui.end_row();
                             });
@@ -3184,14 +3180,7 @@ impl Effect {
                         b
                     })
                 });
-                ch |= crate::fx_ui::bank(ui, "Output Level", |ui| {
-                    ui.horizontal(|ui| {
-                        let mut b =
-                            crate::fx_ui::knob(ui, "Dry", &mut *dry, 0.0, 1.0, "", false, 0.8);
-                        b |= crate::fx_ui::knob(ui, "Wet", &mut *wet, 0.0, 1.0, "", false, 0.3);
-                        b
-                    })
-                });
+                ch |= dry_wet_bank(ui, dry, wet, 0.3);
             }
             Effect::ConvolutionReverb { kind, mix } => {
                 ch |= crate::fx_ui::bank(ui, "Impulse", |ui| {
@@ -3451,29 +3440,21 @@ impl Effect {
                     .num_columns(2)
                     .spacing([10.0, 8.0])
                     .show(ui, |ui| {
-                        let lab = |ui: &mut egui::Ui, t: &str| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    crate::cw::text_as(ui, t, crate::cw::Look::new().muted())
-                                },
-                            );
-                        };
-                        lab(ui, "Frequency Scale (Horizontal Axis):");
+                        grid_label(ui, "Frequency Scale (Horizontal Axis):");
                         ui.horizontal(|ui| {
                             ch |= crate::cw::radio_value(ui, log, false, "Linear").changed();
                             ch |= crate::cw::radio_value(ui, log, true, "Logarithmic").changed();
                         });
                         ui.end_row();
-                        lab(ui, "Range (Vertical Axis):");
+                        grid_label(ui, "Range (Vertical Axis):");
                         ui.horizontal(|ui| {
                             ch |= crate::fx_ui::choice(ui, "Range", range360, &[(false, "180\u{b0}"), (true, "360\u{b0}")]);
                         });
                         ui.end_row();
-                        lab(ui, "Channel:");
+                        grid_label(ui, "Channel:");
                         ch |= crate::fx_ui::pick_index(ui, "phase_ch", channel, &["Both", "Left", "Right"]);
                         ui.end_row();
-                        lab(ui, "FFT Size:");
+                        grid_label(ui, "FFT Size:");
                         ch |= crate::fx_ui::pick(ui, "phase_fft", fft, fft_size_entries());
                         ui.end_row();
                     });
@@ -3959,8 +3940,7 @@ pub(crate) fn panicking_chain(slot: EffectSlot, at: usize, rate: f32) -> Chain {
         procs: vec![(Box::new(PanicAt { at, seen: 0 }), 1.0)],
         slots: vec![slot],
         rate,
-        spares: vec![None],
-        asked: vec![0],
+        rebuilds: vec![Rebuild::default()],
         ..Chain::default()
     }
 }
@@ -3970,21 +3950,10 @@ pub(crate) fn panicking_chain(slot: EffectSlot, at: usize, rate: f32) -> Chain {
 pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
     Chain {
         procs: vec![(Box::new(DelayAll { lat, lines: vec![] }), 1.0)],
-        dry: vec![],
-        dry_delay: vec![],
         slots: vec![slot],
         rate,
-        channels: 0,
-        auto_last: vec![],
-        auto_key: 0,
-        rack_dry: vec![],
-        rack_dry_lat: 0,
-        rack_dry_stale: false,
-        spares: vec![None],
-        asked: vec![0],
-        asked_at: vec![None],
-        replaced: vec![0],
-        reserves: vec![None],
+        rebuilds: vec![Rebuild::default()],
+        ..Chain::default()
     }
 }
 
@@ -3997,7 +3966,7 @@ pub type LiveEditor = (Box<dyn soundcraft_dsp::PluginEditor>, Option<Box<dyn sou
 /// buffers), the audio thread takes its settings over (`retune`) and hands the leftovers back to
 /// be dropped here. The audio thread never builds or frees a processor.
 pub struct EffectBuilder {
-    jobs: std::sync::mpsc::SyncSender<BuildJob>,
+    jobs: std::sync::mpsc::SyncSender<(BuildTag, Effect)>,
     done: std::sync::Mutex<std::sync::mpsc::Receiver<Built>>,
     /// Since when (ms on `clock_ms`, 0 for none) every rebuild asked of it was refused (its
     /// queue full): an automated effect is held meanwhile (ISSUES #802).
@@ -4019,28 +3988,18 @@ pub struct EffectBuilder {
 type Built = (BuildTag, Effect, Box<dyn Processor>);
 
 /// Which request a built processor answers: the slot instance, the rate it was built for and
-/// the request's number. A chain takes only the answer to its latest request at its own rate
-/// (REVIEW item 310).
+/// the request's number. What a chain does with it: `Rebuild`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BuildTag {
     pub uid: u64,
     pub rate: f32,
     pub seq: u64,
-    /// On a request: also send back a copy of the settings for the slot's empty reserve, made
-    /// on the builder's thread. On an answer: this is that copy (its processor a stand-in), for
-    /// the reserve only. Without it the reserve, once a lost answer's request took it, stayed
-    /// empty and the next loss froze the lane (ISSUES #765).
-    pub refill: bool,
 }
 
-/// A fresh request number (never 0: 0 is "nothing asked").
+/// A fresh request number.
 fn next_build_seq() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-enum BuildJob {
-    Build(BuildTag, Effect),
 }
 
 /// What the audio thread hands over to be freed (`drop_later`, `drop_effect_later`).
@@ -4064,7 +4023,7 @@ pub fn start_effect_builder() {
 
 /// An effect builder: its thread, and the queues to it and back.
 fn spawn_builder() -> Option<EffectBuilder> {
-    let (jobs, rx) = std::sync::mpsc::sync_channel::<BuildJob>(256);
+    let (jobs, rx) = std::sync::mpsc::sync_channel::<(BuildTag, Effect)>(256);
     // bounded: its slots are made here, so taking a built processor on the audio thread
     // never frees a block of the channel (REVIEW item 295); the builder waits when full
     let (done_tx, done) = std::sync::mpsc::sync_channel(256);
@@ -4084,25 +4043,14 @@ fn spawn_builder() -> Option<EffectBuilder> {
     std::thread::Builder::new()
         .name("audiocraft-effect-builder".into())
         .spawn(move || {
-            for job in rx {
+            for (tag, e) in rx {
                 #[cfg(test)]
                 while held.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                match job {
-                    BuildJob::Build(tag, e) => {
-                        // the reserve's copy, made here: never on the audio thread (#765)
-                        let copy = tag.refill.then(|| e.clone());
-                        let p = e.make(tag.rate);
-                        if done_tx.send((BuildTag { refill: false, ..tag }, e, p)).is_err() {
-                            return;
-                        }
-                        if let Some(c) = copy
-                            && done_tx.send((BuildTag { seq: 0, ..tag }, c, Box::new(Gain { g: 1.0 }))).is_err()
-                        {
-                            return;
-                        }
-                    }
+                let p = e.make(tag.rate);
+                if done_tx.send((tag, e, p)).is_err() {
+                    return;
                 }
             }
         })
@@ -4210,7 +4158,7 @@ fn effect_builder() -> Option<&'static EffectBuilder> {
 fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
     use Ordering::Relaxed;
     let Some(b) = effect_builder() else { return Err(e) };
-    let job = BuildJob::Build(tag, e);
+    let job = (tag, e);
     #[cfg(test)]
     let sent = if BUILD_REFUSED_TEST.with(|c| c.get()) { Err(std::sync::mpsc::TrySendError::Full(job)) } else { b.jobs.try_send(job) };
     #[cfg(not(test))]
@@ -4225,10 +4173,9 @@ fn send_build(tag: BuildTag, e: Effect) -> Result<(), Effect> {
             b.refused_since.store(0, Relaxed);
             Ok(())
         }
-        Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) => {
+        Err(std::sync::mpsc::TrySendError::Full((_, e)) | std::sync::mpsc::TrySendError::Disconnected((_, e))) => {
             // the first refusal of a run is noted (the interface says so after a second)
             let _ = b.refused_since.compare_exchange(0, clock_ms().max(1), Relaxed, Relaxed);
-            let BuildJob::Build(_, e) = j;
             Err(e)
         }
     }
@@ -4255,24 +4202,22 @@ pub fn builds_refused_for() -> Option<Duration> {
     (since != 0).then(|| Duration::from_millis(clock_ms().saturating_sub(since)))
 }
 
-/// Hand an effect's settings over to be freed off the audio thread, by the dropper (freed here
-/// if the builder is not running or the dropper's queue is full).
-pub fn drop_effect_later(e: Effect) {
-    if let Some(b) = effect_builder()
-        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Effect(e))
-    {
-        drop(j);
+/// Hand `d` over to be freed off the audio thread, by the dropper (freed here if the builder is not
+/// running or the dropper's queue is full).
+fn hand_to_dropper(d: Dropped) {
+    if let Some(b) = effect_builder() {
+        let _ = b.drops.try_send(d);
     }
 }
 
-/// Hand a processor over to be dropped off the audio thread, by the dropper (dropped here if the
-/// builder is not running or the dropper's queue is full).
+/// An effect's settings, freed off the audio thread.
+pub fn drop_effect_later(e: Effect) {
+    hand_to_dropper(Dropped::Effect(e));
+}
+
+/// A processor, freed off the audio thread.
 pub fn drop_later(p: Box<dyn Processor>) {
-    if let Some(b) = effect_builder()
-        && let Err(std::sync::mpsc::TrySendError::Full(j) | std::sync::mpsc::TrySendError::Disconnected(j)) = b.drops.try_send(Dropped::Proc(p))
-    {
-        drop(j);
-    }
+    hand_to_dropper(Dropped::Proc(p));
 }
 
 /// For tests: the dropper's queue counts as full (`drop_mix_later` gives every mix back).
@@ -4322,7 +4267,7 @@ pub fn builder_counts() -> (usize, usize) {
 #[cfg(test)]
 pub fn fill_build_queue() -> bool {
     for _ in 0..10_000 {
-        let tag = BuildTag { uid: u64::MAX, rate: 48000.0, seq: next_build_seq(), refill: false };
+        let tag = BuildTag { uid: u64::MAX, rate: 48000.0, seq: next_build_seq() };
         if send_build(tag, Effect::Amplify { gain_db: 0.0 }).is_err() {
             return true;
         }
@@ -4412,6 +4357,9 @@ pub struct Ready {
     /// Nothing plays: a new processor takes its place whole, as there is no sound to fade from
     /// (it waited for the next Play, which began with the old settings; ISSUES #934).
     pub stopped: bool,
+    /// What the chains need is not known: late workers were rendering them (`ChainCache::wants`). A
+    /// sync then waits for a later frame, or it would build under the lock (ISSUES #956).
+    pub unknown: bool,
     /// An offline render: waits for what a setting takes to work out (`Processor::update_here`).
     offline: bool,
 }
@@ -4425,8 +4373,8 @@ pub struct Want {
 }
 
 impl Ready {
-    /// Every processor `wants` names (never under the engine's lock).
-    pub fn make(wants: Vec<Want>) -> Ready {
+    /// Every processor `wants` names (never under the engine's lock); None: see `unknown`.
+    pub fn make(wants: Option<Vec<Want>>) -> Ready {
         let build = |w: Want| {
             let mut p = w.effect.make(w.rate);
             if w.channels > 2 {
@@ -4434,7 +4382,7 @@ impl Ready {
             }
             (w, p)
         };
-        Ready { made: wants.into_iter().map(build).collect(), ..Ready::default() }
+        Ready { unknown: wants.is_none(), made: wants.into_iter().flatten().map(build).collect(), ..Ready::default() }
     }
 
     /// `chain` is over: freed with this, after the lock.
@@ -4442,14 +4390,13 @@ impl Ready {
         self.spent.extend(chain.procs.into_iter().map(|p| p.0));
     }
 
-    /// The processor made for slot `s` at `rate`, and whether its settings are the slot's now: a
-    /// lane may have moved one since it was asked for.
-    fn take(&mut self, s: &EffectSlot, rate: f32) -> Option<(Box<dyn Processor>, bool)> {
+    /// The processor made for slot `s` at `rate`: with its settings as they are now, or else as
+    /// they were when it was asked for (a lane has moved one since, and sets it again).
+    fn take(&mut self, s: &EffectSlot, rate: f32) -> Option<Box<dyn Processor>> {
         let of = |w: &Want| w.uid == s.uid && (w.rate - rate).abs() <= 0.5 && w.effect.same_kind(&s.effect);
         let exact = self.made.iter().position(|(w, _)| of(w) && w.effect == s.effect);
         let at = exact.or_else(|| self.made.iter().position(|(w, _)| of(w)))?;
-        let (w, p) = self.made.swap_remove(at);
-        Some((p, w.effect == s.effect))
+        Some(self.made.swap_remove(at).1)
     }
 }
 
@@ -4479,30 +4426,77 @@ pub struct Chain {
     /// The rack's dry line was not fed (Mix at 100 %): what it holds is old sound, silenced
     /// before it is used again (REVIEW item 304).
     rack_dry_stale: bool,
-    /// Per slot: a spare copy of an effect that holds lists (EQ bands, curve points), made on
-    /// the interface thread. When automation needs that effect's processor built again, the
-    /// spare takes the new numbers and goes to the effect builder, and the copy it replaces
-    /// becomes the next spare: no effect is copied or freed on the audio thread (REVIEW 295).
-    spares: Vec<Option<Effect>>,
-    /// Per slot: the number of the build last asked for (0: none). An answer to another
-    /// request (older, or from before a change made on the interface) is not taken.
-    asked: Vec<u64>,
-    /// Per slot: when the request in `asked` went out. An answer lost from the queue (a scrub's
-    /// temporary cache can take it) held the lane still until the next edit; past `LOST_AFTER`
-    /// the request is made again (ISSUES #593). Time, not calls: two lanes on a slot, or small
-    /// buffers, counted out a busy builder's queue in a few milliseconds (ISSUES #749).
-    asked_at: Vec<Option<Instant>>,
-    /// Per slot: the request a newer one replaced while it was out. Its answer is still taken
-    /// (unless the newer one's came first): thrown away as outdated, every later answer was
-    /// outdated too and a moving lane froze the effect (ISSUES #749).
-    replaced: Vec<u64>,
-    /// Per slot with lists: a second copy made on the interface thread, which a request made
-    /// again after a lost answer carries (no copy made on the audio thread; ISSUES #749). Once
-    /// taken, the builder sends a copy back to refill it (`BuildTag::refill`, ISSUES #765).
-    reserves: Vec<Option<Effect>>,
+    /// Per slot: its settings on their way through the effect builder.
+    rebuilds: Vec<Rebuild>,
 }
 
-/// How long a list effect's rebuild waits for its answer before it is asked again (shorter in the
+/// A slot's settings that its processor can't take in place, on their way through the effect
+/// builder. One build is out at a time: a lane moving on every block would ask for one a block,
+/// and a slow one (a reverb) then fills the builder's queue (ISSUES #800, #953). Refused, the lane
+/// asks again on the next block, so the newest settings follow each answer.
+#[derive(Default)]
+struct Rebuild {
+    /// Copies of settings that hold lists (EQ bands, curve points, a plug-in's parameters), made on
+    /// the interface thread: a request carries one with the new numbers in it, and its answer
+    /// brings one back, so the audio thread copies and frees none (REVIEW item 295). Two, one of
+    /// them for a request whose answer is lost.
+    copies: Vec<Effect>,
+    /// The request out: its number, and when it went. An answer can be lost (a scrub's temporary
+    /// cache takes it off the queue): past `LOST_AFTER` the lane asks again (ISSUES #593). Time,
+    /// not calls: two lanes on a slot, or small buffers, counted out a busy builder's queue in a
+    /// few milliseconds (ISSUES #749).
+    out: Option<(u64, Instant)>,
+    /// The request `out` took the place of, late but maybe not lost: its answer is taken too,
+    /// unless the newer one's came first (always thrown away, a slow builder froze the lane;
+    /// ISSUES #749).
+    late: Option<u64>,
+    /// What `out` was asked for is not wanted any more (the interface set something else, or the
+    /// lane is back at a value taken in place): its answer only brings the copy back (REVIEW item
+    /// 310, ISSUES #932, #953).
+    dropped: bool,
+}
+
+impl Rebuild {
+    /// The copies a slot has at rest.
+    const COPIES: usize = 2;
+
+    /// Nothing asked for up to now is wanted any more.
+    fn drop_asked(&mut self) {
+        self.dropped = self.out.is_some();
+        self.late = None;
+    }
+
+    /// The copies missing for a slot with settings `e`, made here (the interface thread); one is
+    /// still to come back while a request is out. True when one was made.
+    fn fill(&mut self, e: &Effect) -> bool {
+        if !e.holds_lists() {
+            return false;
+        }
+        let missing = (Self::COPIES - usize::from(self.out.is_some())).saturating_sub(self.copies.len());
+        self.copies.reserve_exact(Self::COPIES.saturating_sub(self.copies.len()));
+        self.copies.extend((0..missing).map(|_| e.clone()));
+        missing > 0
+    }
+
+    /// `fill` for settings that may be of another shape than before: a copy of the old one can't
+    /// carry them (ISSUES #592).
+    fn fit(&mut self, e: &Effect) {
+        self.copies.retain(|c| e.holds_lists() && c.same_shape(e));
+        self.fill(e);
+    }
+
+    /// Settings done with, kept as a copy while there is room for one; given back when there is
+    /// none. Nothing allocated or freed.
+    fn keep(&mut self, e: Effect) -> Option<Effect> {
+        if !e.holds_lists() || self.copies.len() >= self.copies.capacity().min(Self::COPIES) {
+            return Some(e);
+        }
+        self.copies.push(e);
+        None
+    }
+}
+
+/// How long a rebuild waits for its answer before it is asked again (shorter in the
 /// tests, which wait it out; ISSUES #849).
 pub(crate) const LOST_AFTER: Duration = Duration::from_millis(if cfg!(test) { 150 } else { 500 });
 
@@ -4529,11 +4523,7 @@ impl Default for Chain {
             rack_dry: vec![],
             rack_dry_lat: 0,
             rack_dry_stale: false,
-            spares: vec![],
-            asked: vec![],
-            asked_at: vec![],
-            replaced: vec![],
-            reserves: vec![],
+            rebuilds: vec![],
         }
     }
 }
@@ -4603,13 +4593,7 @@ impl Chain {
     pub fn automate(&mut self, uid: u64, e: &Effect, path: &str, v: f32) -> Option<bool> {
         let i = self.slots.iter().position(|s| s.uid == uid)?;
         if self.procs[i].0.set_auto(e, path, v) || self.procs[i].0.update(e) {
-            // a build still out is of a value the lane has left again: its answer, taken, stayed
-            // while the lane held still (ISSUES #932)
-            for out in [&mut self.asked, &mut self.replaced] {
-                if let Some(a) = out.get_mut(i) {
-                    *a = 0;
-                }
-            }
+            self.rebuilds[i].drop_asked();
             if !self.slots[i].effect.set_auto_param(path, v) {
                 self.slots[i].effect.clone_from(e);
             }
@@ -4626,53 +4610,24 @@ impl Chain {
         let Some(i) = self.slots.iter().position(|s| s.uid == tag.uid) else {
             return Err((e, fresh));
         };
-        // a copy for the reserve (asked for when it was empty; ISSUES #765): kept when it still
-        // fits and the reserve is still empty, never taken as an answer
-        if tag.refill {
-            let fits = e.holds_lists() && e.same_shape(&self.slots[i].effect);
-            if let Some(r) = self.reserves.get_mut(i)
-                && fits
-                && r.is_none()
-            {
-                *r = Some(e);
-                return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
-            }
-            return Err((e, fresh));
-        }
-        // only the answer to the latest request, at this chain's rate (REVIEW item 310); an
-        // older answer's effect becomes the spare, so the next request needs no copy (#352)
-        // the answer to the latest request, or to the one it replaced (still out when the latest
-        // went: taken, unless the latest's came first; ISSUES #749)
-        let latest = self.asked.get(i) == Some(&tag.seq);
-        let earlier = !latest && tag.seq != 0 && self.replaced.get(i) == Some(&tag.seq);
-        if (tag.rate - self.rate).abs() > 0.5 || !(latest || earlier) {
-            // only one of the slot's shape: one from before a band was added fails the next
-            // request's copy and was cloned on every block (ISSUES.md #592); a second one goes
-            // to the reserve a lost answer's request takes (ISSUES #749)
-            let fits = e.holds_lists() && e.same_shape(&self.slots[i].effect);
-            for x in [self.spares.get_mut(i), self.reserves.get_mut(i)].into_iter().flatten() {
-                if fits && x.is_none() {
-                    *x = Some(e);
-                    return Err((Effect::Amplify { gain_db: 0.0 }, fresh));
-                }
-            }
-            return Err((e, fresh));
-        }
+        let r = &mut self.rebuilds[i];
+        let latest = r.out.is_some_and(|o| o.0 == tag.seq);
+        let due = latest || r.late == Some(tag.seq);
+        let wanted = due && !r.dropped && (tag.rate - self.rate).abs() <= 0.5;
         if latest {
-            self.asked[i] = 0;
+            (r.out, r.dropped) = (None, false);
         }
-        // either way the replaced request's answer can't come after this one (it would bring
-        // older settings back)
-        if let Some(r) = self.replaced.get_mut(i) {
-            *r = 0;
+        if due {
+            // an older answer coming after this one would bring older settings back
+            r.late = None;
         }
-        let old = std::mem::replace(&mut self.slots[i].effect, e);
-        // the copy replaced is the next spare, or the reserve (never freed here, REVIEW item 295)
-        if old.holds_lists() && self.spares.get(i).is_some_and(|x| x.is_none()) {
-            self.spares[i] = Some(old);
-        } else if old.holds_lists() && self.reserves.get(i).is_some_and(|x| x.is_none()) {
-            self.reserves[i] = Some(old);
-        } else {
+        if !wanted {
+            // its settings are a copy for the next request (ISSUES #352), while they are of the
+            // slot's shape: one from before a band was added could carry none (ISSUES #592)
+            let left = if e.same_shape(&self.slots[i].effect) { r.keep(e) } else { Some(e) };
+            return Err((left.unwrap_or(Effect::Amplify { gain_db: 0.0 }), fresh));
+        }
+        if let Some(old) = r.keep(std::mem::replace(&mut self.slots[i].effect, e)) {
             drop_effect_later(old);
         }
         let mut fresh = fresh;
@@ -4745,13 +4700,10 @@ impl Chain {
         self.update_with(slots, rate, &mut Ready { offline: true, ..Ready::default() });
     }
 
-    /// `update` with the processors of `ready`. False when one of them has settings a lane has
-    /// moved on from since: the lanes are to be applied again.
-    pub fn update_with(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) -> bool {
-        let exact = self.update_keeping(slots, rate, ready);
-        self.fill_spares();
+    /// `update` with the processors of `ready`. The lanes apply their values again after it.
+    pub fn update_with(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) {
+        self.update_keeping(slots, rate, ready);
         self.prepare_dry();
-        exact
     }
 
     /// The dry lines sized here, on the interface thread, with room for one more frame than
@@ -4809,16 +4761,9 @@ impl Chain {
         self.procs.iter_mut().map(|(p, _)| p)
     }
 
-    /// A processor for slot `s`: the one in `ready` (`exact`: false when its settings are not the
-    /// slot's any more), or one made here.
-    fn fresh(&self, s: &EffectSlot, ready: &mut Ready, exact: &mut bool) -> Box<dyn Processor> {
-        match ready.take(s, self.rate) {
-            Some((p, same)) => {
-                *exact &= same;
-                self.fitted(p)
-            }
-            None => self.make(&s.effect),
-        }
+    /// A processor for slot `s`: the one in `ready`, or one made here.
+    fn fresh(&self, s: &EffectSlot, ready: &mut Ready) -> Box<dyn Processor> {
+        ready.take(s, self.rate).map_or_else(|| self.make(&s.effect), |p| self.fitted(p))
     }
 
     /// A processor for `e`, ready for the chain's rate and channels.
@@ -4839,133 +4784,66 @@ impl Chain {
         self.rack_dry_stale = true;
     }
 
-    /// A spare copy for each slot whose effect holds lists (see `spares`; interface thread).
-    fn fill_spares(&mut self) {
-        // a change made here outdates every build asked for before it (REVIEW item 310)
-        self.asked.clear();
-        self.asked.resize(self.slots.len(), 0);
-        self.asked_at.clear();
-        self.asked_at.resize(self.slots.len(), None);
-        self.replaced.clear();
-        self.replaced.resize(self.slots.len(), 0);
-        self.spares.resize_with(self.slots.len(), || None);
-        self.reserves.resize_with(self.slots.len(), || None);
-        for (sp, s) in self.spares.iter_mut().chain(self.reserves.iter_mut()).zip(self.slots.iter().chain(self.slots.iter())) {
-            let fits = sp.as_ref().is_some_and(|x| x.same_shape(&s.effect));
-            if s.effect.holds_lists() && !fits {
-                *sp = Some(s.effect.clone());
-            } else if !s.effect.holds_lists() {
-                *sp = None;
-            }
-        }
+    /// Every slot's missing copies made (interface thread, each playing frame): lost answers take
+    /// theirs with them, and with none left the lane froze (ISSUES #765, #781). True when one was
+    /// made.
+    pub fn top_up_copies(&mut self) -> bool {
+        self.rebuilds.iter_mut().zip(&self.slots).fold(false, |made, (r, s)| r.fill(&s.effect) | made)
     }
 
-    /// Refill every empty reserve of a slot with lists from the slot's own settings (interface
-    /// thread only: it copies). A lost answer's request takes the reserve and the builder sends a
-    /// copy back with its answer, but whatever takes that answer off the queue (a scrub's
-    /// temporary cache) takes the copy too, and the lane froze with neither spare nor reserve
-    /// (ISSUES #781). True when one was made.
-    pub fn top_up_reserves(&mut self) -> bool {
-        let mut made = false;
-        for (r, s) in self.reserves.iter_mut().zip(&self.slots) {
-            if r.is_none() && s.effect.holds_lists() {
-                *r = Some(s.effect.clone());
-                made = true;
-            }
-        }
-        made
-    }
-
-    /// For tests: the slot's reserve emptied, as a lost answer and its lost refill copy leave it.
+    /// For tests: the slot's copies gone, as lost answers leave it.
     #[cfg(test)]
-    pub fn lose_reserve(&mut self, uid: u64) {
+    pub fn lose_copies(&mut self, uid: u64) {
         if let Some(i) = self.slots.iter().position(|s| s.uid == uid) {
-            self.reserves[i] = None;
+            self.rebuilds[i].copies.clear();
         }
     }
 
-    /// For tests: whether the slot holds a reserve copy.
+    /// For tests: how many copies the slot has.
     #[cfg(test)]
-    pub fn has_reserve(&self, uid: u64) -> bool {
-        self.slots.iter().position(|s| s.uid == uid).is_some_and(|i| self.reserves.get(i).is_some_and(|r| r.is_some()))
+    pub fn copies(&self, uid: u64) -> usize {
+        self.slots.iter().position(|s| s.uid == uid).map_or(0, |i| self.rebuilds[i].copies.len())
     }
 
-    /// Ask the effect builder for a processor of slot `uid` with settings `e` (its processor
-    /// can't take them in place). The slot's spare carries the settings when it can, so
-    /// nothing is copied on the audio thread. False when the builder is not running or full.
+    /// Ask the effect builder for a processor of slot `uid` with settings `e` (its processor can't
+    /// take them in place); nothing is allocated here. False when it can't be asked now: a build is
+    /// out (`Rebuild`), no copy is left, `e` has another shape than the slot (a change of the rack
+    /// the interface has not brought here yet), or the builder is off or full.
     pub fn request_rebuild(&mut self, uid: u64, e: &Effect, rate: f32) -> bool {
         let Some(i) = self.slots.iter().position(|s| s.uid == uid) else {
             return false;
         };
-        // one build out at a time for any effect, not one a block: a lane moving each block asked
-        // for a processor a block, the builder fell behind (a reverb takes a while to make), its
-        // queue filled, and what it could not take was freed here, on the audio thread (ISSUES
-        // #800). Refused, the lane asks again next block, so the newest settings follow the answer
-        if !e.holds_lists()
-            && self.asked.get(i).is_some_and(|a| *a != 0)
-            && !self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= lost_after())
-        {
+        let r = &mut self.rebuilds[i];
+        if r.out.is_some_and(|(_, at)| at.elapsed() < lost_after()) {
             return false;
         }
-        let mut spare = self.spares.get_mut(i).and_then(|x| x.take());
-        // no spare while a build is out: wait for its answer (it brings the copy back) rather
-        // than copying the effect here on every block (ISSUES.md #352); asked again next block.
-        // Waited past `LOST_AFTER`, the answer is taken as lost: asked again with the reserve
-        // copy (never a copy made here), when there is one (ISSUES #593, #749)
-        if spare.is_none() && e.holds_lists() && self.asked.get(i).is_some_and(|a| *a != 0) {
-            let lost = self.asked_at.get(i).copied().flatten().is_some_and(|t| t.elapsed() >= lost_after());
-            if !lost {
+        let msg = if e.holds_lists() {
+            let Some(mut copy) = r.copies.pop() else { return false };
+            if !copy.copy_numbers_from(e) {
+                r.copies.push(copy);
                 return false;
             }
-            match self.reserves.get_mut(i).and_then(|r| r.take()) {
-                Some(r) => spare = Some(r),
-                None => return false,
-            }
-        }
-        let msg = match spare {
-            Some(mut sp) => {
-                if sp.copy_numbers_from(e) {
-                    sp
-                } else {
-                    self.spares[i] = Some(sp);
-                    e.clone()
-                }
-            }
-            None => e.clone(),
+            copy
+        } else {
+            e.clone()
         };
-        let Some(asked) = self.asked.get_mut(i) else {
-            drop_effect_later(msg);
-            return false;
-        };
-        // an empty reserve (a lost answer's request took it, or its copy was lost) is refilled
-        // by the builder, which sends a copy back with the answer (ISSUES #765)
-        let refill = self.reserves.get(i).is_some_and(|r| r.is_none()) && e.holds_lists();
-        let tag = BuildTag { uid, rate, seq: next_build_seq(), refill };
+        let tag = BuildTag { uid, rate, seq: next_build_seq() };
         match send_build(tag, msg) {
             Ok(()) => {
-                // the request still out is replaced, not forgotten: its answer is still taken
-                if let Some(r) = self.replaced.get_mut(i) {
-                    *r = if *asked != 0 { *asked } else { 0 };
-                }
-                *asked = tag.seq;
-                if let Some(t) = self.asked_at.get_mut(i) {
-                    *t = Some(Instant::now());
-                }
+                r.late = r.out.filter(|_| !r.dropped).map(|o| o.0);
+                r.out = Some((tag.seq, Instant::now()));
+                r.dropped = false;
                 true
             }
             Err(back) => {
-                if let Some(x) = self.spares.get_mut(i)
-                    && x.is_none()
-                    && back.holds_lists()
-                {
-                    *x = Some(back);
-                }
+                // (its place among the copies is free: it was taken from there)
+                r.keep(back);
                 false
             }
         }
     }
 
-    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) -> bool {
+    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) {
         // the lanes apply their values again on top of what the interface set
         self.auto_last.clear();
         if self.other_rate(rate) {
@@ -4978,7 +4856,7 @@ impl Chain {
         // every update (REVIEW item 23)
         let before: Vec<(u64, usize)> = self.slots.iter().zip(&self.procs).map(|(s, p)| (s.uid, p.0.latency())).collect();
         let held = std::mem::take(&mut self.dry_delay);
-        let exact = self.update_slots(slots, ready);
+        self.update_slots(slots, ready);
         self.dry_delay = held
             .into_iter()
             .enumerate()
@@ -4987,27 +4865,30 @@ impl Chain {
                 _ => Vec::new(),
             })
             .collect();
-        exact
     }
 
     /// Whatever was added, removed, bypassed, moved or set: the running processors go on, each
     /// with its own slot (a plug-in keeps its instance, sound and settings), and only what has
     /// none is new.
-    fn update_slots(&mut self, slots: &[EffectSlot], ready: &mut Ready) -> bool {
+    fn update_slots(&mut self, slots: &[EffectSlot], ready: &mut Ready) {
         let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
         let pairs = self.pair(&en);
         let mut old: Vec<Option<Box<dyn Processor>>> = std::mem::take(&mut self.procs).into_iter().map(|p| Some(p.0)).collect();
         let old_slots = std::mem::take(&mut self.slots);
-        let mut exact = true;
+        let mut old_rebuilds = std::mem::take(&mut self.rebuilds);
         for (s, j) in en.into_iter().zip(pairs) {
+            let mut rebuild = j.filter(|j| old_slots[*j].uid == s.uid).and_then(|j| old_rebuilds.get_mut(j)).map(std::mem::take).unwrap_or_default();
+            rebuild.drop_asked();
+            rebuild.fit(&s.effect);
+            self.rebuilds.push(rebuild);
             let proc = match j.and_then(|j| old[j].take().map(|p| (&old_slots[j], p))) {
-                None => self.fresh(s, ready, &mut exact),
+                None => self.fresh(s, ready),
                 Some((was, p)) if was == s => p,
                 Some((was, mut p)) => {
                     // in place, or with the settings of a fresh one, or that fresh one itself
                     let same = was.effect.same_kind(&s.effect);
                     if !(same && if ready.offline { p.update_here(&s.effect) } else { p.update(&s.effect) }) {
-                        let mut fresh = self.fresh(s, ready, &mut exact);
+                        let mut fresh = self.fresh(s, ready);
                         if ready.stopped || !same || !p.retune_mut(fresh.as_mut()) {
                             std::mem::swap(&mut p, &mut fresh);
                         }
@@ -5020,8 +4901,8 @@ impl Chain {
             self.slots.push(s.clone());
         }
         ready.spent.extend(old.into_iter().flatten());
-        exact
     }
+
     /// Forget what the effects still hold (reverb and delay tails, filter memory), so audio
     /// from before a stop or a jump of the playhead can never be heard again. Built-in effects
     /// start over fresh; plug-ins (whose inner state is their own) are run on silence until
@@ -5067,6 +4948,7 @@ impl Chain {
         let same = self.same_plugin(nth, slot);
         if same {
             self.slots[nth] = slot.clone();
+            self.rebuilds[nth].fit(&slot.effect);
         }
         same
     }
