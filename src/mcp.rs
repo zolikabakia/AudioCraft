@@ -2420,7 +2420,7 @@ fn index_arg(args: &Value, key: &str, why: &str) -> Result<usize, String> {
 
 /// A name without control characters, at most 64 characters, not blank.
 fn clean_name(v: Option<&Value>) -> Option<String> {
-    let n: String = v?.as_str()?.chars().filter(|c| !c.is_control()).take(64).collect();
+    let n = crate::tgroups::short_name(v?.as_str()?);
     (!n.trim().is_empty()).then_some(n)
 }
 
@@ -2849,7 +2849,7 @@ pub(crate) fn op_set_track(s: &mut crate::session::Session, args: &Value) -> Res
         changed.push("solo");
     }
     let group_req = args.get("group").and_then(|v| v.as_str()).map(|g| {
-        g.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+        crate::tgroups::short_name(g).trim().to_string()
     });
     if group_req.is_some() {
         changed.push("group");
@@ -3062,7 +3062,7 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
         let curved = hs.iter().filter(|h| h.on || h.hold).count();
         *e.env = env;
         *e.hs = hs;
-        (n, curved, e.what.clone(), e.key.clone())
+        (n, curved, e.what, e.key)
     };
     show_lane(s, args, &param, key.as_deref(), n);
     // (no touch here: `session_push` marks the session changed when something did;
@@ -3085,7 +3085,7 @@ pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> 
                 crate::curves::insert_key(e.env, e.hs, k.t, v);
             }
         }
-        (e.env.len(), e.key.clone())
+        (e.env.len(), e.key)
     };
     show_lane(s, args, param, key.as_deref(), n);
     Ok(json!(n))

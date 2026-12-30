@@ -243,7 +243,7 @@ fn issue918_a_classic_in_front_keeps_the_next_ones_tail() {
     let verb = slot("Reverb Classic", &[("room", 0.9), ("mix", 1.0)]);
     let delay = slot("Delay Classic", &[("mix", 0.0)]);
     let ring = |edits: &[&[EffectSlot]]| {
-        let mut c = Chain::new(&[verb.clone()], RATE);
+        let mut c = Chain::new(std::slice::from_ref(&verb), RATE);
         c.process(&mut sine(400.0, -6.0, 24_000));
         for slots in edits {
             c.update(slots, RATE);
@@ -256,7 +256,7 @@ fn issue918_a_classic_in_front_keeps_the_next_ones_tail() {
     assert!(peak(&alone) > 0.01, "(it rings)");
     let both = [delay.clone(), verb.clone()];
     assert_eq!(ring(&[&both]), alone, "with a Delay Classic in front");
-    assert_eq!(ring(&[&both, &[verb.clone()]]), alone, "and with it gone again");
+    assert_eq!(ring(&[&both, std::slice::from_ref(&verb)]), alone, "and with it gone again");
 }
 
 /// ISSUES #920, #923, #924: what craft's effect has no place for plays on AudioCraft's original

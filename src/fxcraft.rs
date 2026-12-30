@@ -515,7 +515,7 @@ fn chorus_flanger(set: &mut dyn FnMut(&'static str, f32), flanger: bool, rate: f
     set("mode", if flanger { 1.0 } else { 0.0 });
     set("speed", rate);
     if flanger {
-        set("width", depth_ms / 4.7 * 100.0);
+        set("width", depth_ms / top::FLANGER_MS * 100.0);
         set("intensity", feedback / 0.95 * 100.0);
     } else {
         // the chorus fed back half its feedback
@@ -696,6 +696,27 @@ impl Glide {
     }
 }
 
+/// Fade `buf` from its frame `at` on to `other`'s first `n` frames: `share` gives how much of
+/// `other` is heard at each.
+fn fade_to(buf: &mut [Vec<f32>], at: usize, other: &[Vec<f32>], n: usize, mut share: impl FnMut(usize) -> f32) {
+    for i in 0..n {
+        let w = share(i);
+        for (s, c) in other.iter().zip(buf.iter_mut()) {
+            let x = &mut c[at + i];
+            *x += (s[i] - *x) * w;
+        }
+    }
+}
+
+/// The effects a `CraftFx` holds, the one playing first: a setting goes to each.
+fn each<'a>(
+    fx: &'a mut Box<dyn AudioEffect>,
+    next: &'a mut Option<(Box<dyn AudioEffect>, usize)>,
+    waiting: &'a mut Option<Box<dyn AudioEffect>>,
+) -> impl Iterator<Item = &'a mut Box<dyn AudioEffect>> {
+    std::iter::once(fx).chain(next.as_mut().map(|n| &mut n.0)).chain(waiting)
+}
+
 /// Stands in for an effect handed on (a type without data: nothing is allocated for it).
 struct Gone;
 
@@ -816,7 +837,7 @@ impl CraftFx {
             if !known && !here && heavy(id, k) {
                 refused = true;
             } else if !known {
-                for f in std::iter::once(&mut *fx).chain(next.as_mut().map(|n| &mut n.0)).chain(waiting.as_mut()) {
+                for f in each(fx, next, waiting) {
                     f.set_param(k, v);
                 }
                 match sent.get_mut(i) {
@@ -871,7 +892,7 @@ impl CraftFx {
 
     /// The light settings of `other` (the same craft effect), so this one keeps its sound.
     fn copy_from(&mut self, other: &CraftFx) {
-        for f in std::iter::once(&mut self.fx).chain(self.next.as_mut().map(|n| &mut n.0)).chain(self.waiting.as_mut()) {
+        for f in each(&mut self.fx, &mut self.next, &mut self.waiting) {
             for (k, v) in other.sent.iter().filter(|s| !heavy(other.id, s.0)) {
                 f.set_param(k, *v);
             }
@@ -895,14 +916,8 @@ impl CraftFx {
         let k = buf.len().min(self.scratch.len());
         run(next.as_mut(), &mut self.scratch[..k], 0..n);
         let whole = next.latency();
-        for i in 0..n {
-            let w = ((*heard + i) as f32 - whole as f32) / FADE as f32;
-            let w = w.clamp(0.0, 1.0);
-            for (s, c) in self.scratch.iter().zip(buf.iter_mut()) {
-                let x = &mut c[frames.start + i];
-                *x += (s[i] - *x) * w;
-            }
-        }
+        let from = *heard as f32 - whole as f32;
+        fade_to(buf, frames.start, &self.scratch, n, |i| ((from + i as f32) / FADE as f32).clamp(0.0, 1.0));
         *heard += n;
         if *heard >= whole + FADE
             && let Some((next, _)) = self.next.take()
@@ -1062,12 +1077,7 @@ impl Processor for HumFilter {
             }
             self.own.process(own);
             run(self.craft.fx.as_mut(), buf, at..at + n);
-            for i in 0..n {
-                let w = self.share.next();
-                for (s, c) in own.iter().zip(buf.iter_mut()) {
-                    c[at + i] += (s[i] - c[at + i]) * w;
-                }
-            }
+            fade_to(buf, at, own, n, |_| self.share.next());
         }
     }
     fn update(&mut self, e: &Effect) -> bool {
@@ -1134,7 +1144,7 @@ mod tests {
     fn variants() -> Vec<Effect> {
         let mut v = vec![];
         for e in Effect::all_defaults() {
-            // (the Extras play AudioCraft's 1.4.0 code: `fxextra`'s tests)
+            // (the Classics play AudioCraft's 1.4.0 code: `fxextra`'s tests)
             if matches!(e, Effect::Plugin { .. } | Effect::Imported { .. } | Effect::Extra(_)) {
                 continue;
             }

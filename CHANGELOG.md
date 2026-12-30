@@ -10,6 +10,72 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.1 (2026-12-30)
+
+Fixes for what the review of 1.0.6 to 1.7.0 found: silent bounces with track groups, level cuts that
+played too loud, scripts that could freeze or close AudioCraft, and assistant scripts that could
+run without asking you.
+
+### Sounds different
+- **DeEsser:** it cut treble almost all the time at its default settings. Its Threshold now acts
+  close to how it did up to 1.4.0, so only sharp "s" sounds are cut (#915).
+- **Level cuts below what craft's effects can do** (a make-up or output lane fading to silence, a
+  Hard Limiter ceiling below -24 dB, Mastering turned down) now play as quiet as asked, not up to
+  tens of dB louder (#912). A Dynamics limit holds while the make-up moves (#919).
+- **Settings craft's effects can't play now sound as set again:** extra Parametric Equalizer bands,
+  a DeHummer at another frequency than 50 or 60 Hz, and FFT Filter curves of more than eight points
+  play on AudioCraft's original effect, and the effect's window says so (#920, #923, #924).
+
+### Fixed: effects
+- Changing the Convolution Reverb's room or an FFT Filter's curve while playing no longer risks
+  dropouts; the new one fades in (#911, #916).
+- A setting no longer stays at its old value after a curve or band list gets shorter (#917), and
+  adding an effect in front of another no longer cuts the other one's tail (#918).
+- Effects on files with more than two channels are made ready before they play (#922).
+- An older session's Bit Crusher keeps a Rate Divide you set, and follows its sample rate while it
+  plays (#925, #926).
+- Knobs end where the effect does (Multiband crossovers, DeEsser, flanger Width, Scientific Filter
+  order, Reduce By, Cabinet). A stored value past the end is kept, and the window says how it plays
+  (#921).
+
+### Fixed: tracks and groups
+- Bounce Track no longer writes a silent file when the session has track groups (#914).
+- A pre-rendered track in a muted group is heard again once the group is unmuted (#913).
+- Picked tracks, effects and keyframes stay the ones you picked after an undo, a move, a grouping or
+  a script (#894, #906, #908).
+
+### Fixed: scripts and the assistant
+- Every assistant script goes through the same checks as its other tools: one sent without an id
+  runs nothing, and the Allow window shows the text that will run, with invisible characters made
+  visible, and checks it again when you allow it (#885, #886, #896, #897, #909, #910).
+- A trial run no longer writes over the Script window's text (#887). A script whose request timed out
+  is not applied (#895).
+- A script can no longer close or freeze AudioCraft with a trick table, a very long name, a very long
+  text search, an endless error text or millions of copied clips (#888, #890, #891, #892, #898).
+- A script that only reads leaves the playhead and the undo list alone (#889). Tracks, groups and
+  busses with the same name are told apart (#899), adding one volume or pan point keeps the other
+  points' curves (#904), and the assistant is told a track's new place (#907).
+- The Script window keeps long drafts and the last words typed, follows a renamed or deleted
+  script, and no longer reads the Scripts folder on every frame (#900 to #903). Taking a screenshot no
+  longer replaces your draft (#905).
+
+### Security
+- The Linux desktop library zbus is 5.19.1 (RUSTSEC-2026-0724). The Linux font library
+  owned_ttf_parser is 0.25.3 instead of the withdrawn 0.25.1, with ab_glyph 0.2.33, which goes with it.
+
+### Code removed
+- Copies merged into one: the "did you mean" errors, the reading of the session in scripts, the
+  limits that stop a script, names cut to 64 characters, the check of an assistant's request and
+  its arguments, a script file's name, the note "Assistant wrote ... lines", clearing the picked
+  keyframes, and the fade between two effects.
+- Dead or needless: an unused dialog check, the per-slot copy of the effect update, several copies
+  of whole sessions, scripts and sounds made only to be read, and comments that described other code.
+- The sound of every effect was compared before and after this clean-up: the same to the bit.
+
+### Tests
+- Each fix has a test that fails without it (#890 and #892 could not be shown that way:
+  ISSUES(63).md says why).
+
 ## 1.7.0 (2026-12-29)
 
 **Fixed: Dynamics and Dynamics Processing could play much louder than set.** Their make-up gain

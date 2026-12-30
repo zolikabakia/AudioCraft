@@ -376,6 +376,22 @@ amount, and the SoundCraft Bit Crusher's Noise. (1.6.0: they are kept with the e
 used by its Classic version; see "Both versions" below.) The Parametric Equalizer's high- and low-pass Q has
 no effect (craft's are Butterworth slopes).
 
+**What craft's effects can't play (1.7.1).** Settings stay exact where craft's effect has a smaller
+range or no counterpart:
+
+- **Levels past craft's range** (a make-up or output lane fading to silence, a ceiling below
+  -24 dB, a cut on the Hard Limiter's input) are played by a gain of AudioCraft's own before or
+  after craft's effect, which glides over 20 ms (`fxcraft::output`, `CraftFx`).
+- **AudioCraft's original effect plays instead** (`fxcraft::kept_original`), and the dialog says so:
+  a Parametric Equalizer with a notch or band-pass, a second pass filter or shelf, or more than five
+  peaks; a DeHummer at any frequency but 50 and 60 Hz; an FFT Filter curve of more than eight points.
+- **Knobs end where craft's effect does** (`fxcraft::top`): Multiband crossovers 1000 and 8000 Hz,
+  DeEsser 12 kHz, 24 dB and a threshold of -58 to -18 dB, flanger Width 4.7 ms, Scientific Filter
+  order 12, Reduce By 40 dB, Cabinet 10 kHz. A stored value past the end is kept and played at the
+  end, and the dialog says that too. The Classic versions keep the old ranges.
+- **A new FFT Filter curve or Convolution Reverb room** is worked out off the audio thread and faded
+  in; nothing drops out while it plays.
+
 The level change is that of the golden test signal (two tones, clicks, a noise burst; 0.75 s and
 0.5 s of tail) at the effect's default settings, 1.5.0 against 1.0.6; `tests/golden/menu-effects.json`
 holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback compensates.
@@ -383,10 +399,10 @@ holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback
 | Effect | Old engine | Craft effect | Settings mapped | What sounds different (defaults) |
 |---|---|---|---|---|
 | Amplify | gain | `amplify` | gain in dB (craft: -96 to +24 dB) | the same; a change glides over a few ms |
-| Parametric Equalizer | 9 biquads | `parametric_eq_full` | bands by kind onto its high-pass, low shelf, five peaks, high shelf, low-pass; master | the same when flat; high- and low-pass are 12 dB/oct Butterworth |
+| Parametric Equalizer | 9 biquads | `parametric_eq_full` | bands by kind onto its high-pass, low shelf, five peaks, high shelf, low-pass (other bands: the original); master | the same when flat; high- and low-pass are 12 dB/oct Butterworth |
 | Simple Filter | one biquad | `parametric_eq` (band 1) | type, frequency, Q, gain | the same |
 | Single-band Compressor | own (peak, hard knee) | `compressor` | threshold, ratio, attack, release, make-up; knee 0, peak detector | +0.1 dB |
-| Hard Limiter | own | `limiter` (true peak) | ceiling, input boost, release | -0.1 dB; looks ahead 248 samples |
+| Hard Limiter | own | `limiter` (true peak) | ceiling, input boost, release (below craft's -24 dB ceiling: a gain around it) | -0.1 dB; looks ahead 248 samples |
 | Noise Gate | own | `gate` | threshold, attack, release; floor as range; ratio 100, no hold | the same |
 | Delay | own | `delay` | time, feedback, mix | -3.1 dB: Mix crossfades, so the dry sound falls as it rises (it stayed at full level) |
 | Reverb | Freeverb-style tank | `reverb` | room as size and as the tank's reverb time (0.6 to 10.7 s), damping, mix | -1.3 dB; a different tank |
@@ -394,11 +410,11 @@ holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback
 | Chorus/Flanger | modulated delay | `chorus_flanger` | flanger 0.3 + 4.7 x width ms, feedback as intensity | -3.9 dB |
 | Flanger | modulated delay | `flanger` | 0.5 ms plus the depth, feedback, rate, mix | -0.4 dB; 90 degree stereo phasing |
 | Distortion | normalised tanh | `distortion` (soft clip) | drive; output so a full-scale peak stays there | the same level; DC blocked |
-| DeHummer | notch per harmonic | `dehum` | 50/60 Hz, harmonics (up to 10), Q | the same |
+| DeHummer | notch per harmonic | `dehum` | 50/60 Hz, harmonics (up to 10), Q (other frequencies: the original) | the same |
 | Stereo Expander | mid/side width | `stereo_expander` | width | the same |
 | Phaser | all-pass chain | `phaser` | stages, rate, depth, feedback, mix | -0.6 dB |
 | Analog Delay | own | `analog_delay` | delay time in the middle, the sides spread apart around it; feedback, trash; tone as mode (6.5, 5, 3.2 kHz); dry 1 - mix/2, wet mix | -6.1 dB; the left side half the spread earlier; tone in three steps |
-| DeEsser | own | `deesser` | frequency, threshold, max reduction | +0.2 dB |
+| DeEsser | own | `deesser` | frequency, threshold + 18 dB (craft's is relative to the whole sound; 1.7.1), max reduction | +0.3 dB |
 | Multiband Compressor | 3 bands | `multiband_compressor` | crossovers (the third at the top), thresholds, ratio, output | +3.1 dB |
 | Dynamics Processing | own | `dynamics_rack` | 1:3 expander, compressor (8/150 ms), limiter; make-up before the limit (1.7.0) | -0.2 dB |
 | Dynamics | own | `dynamics_rack` | gate, compressor, limiter; make-up before the limit (1.7.0) | +0.3 dB |
@@ -407,7 +423,7 @@ holds 1.5.0's sound. A delay is a latency craft's effect reports, which playback
 | Graphic Equalizer | peak biquads | `graphic_eq_10/20/30` | each band, master | the same when flat; bands at the standard centres |
 | Notch Filter | peak biquads | `notch_filter` | up to six notches, depth, Q as width (Q 8, 20, 50) | +0.1 dB |
 | Scientific Filter | Butterworth biquads | `scientific_filter` (Butterworth) | kind, order (up to 12), cutoffs, gain | the same |
-| FFT Filter | own FIR | `fft_filter` | the curve on eight points (linear) | the same curve; delays 2048 samples |
+| FFT Filter | own FIR | `fft_filter` | the curve on eight points (linear); more points: the original | the same curve; delays 2048 samples |
 | Studio Reverb, Full Reverb | early taps and the tank | `surround_reverb` | decay as reverb time, pre-delay, damping, early, width, dry, wet | +0.1 and -2.4 dB |
 | Surround Reverb | early taps and the tank | `surround_reverb` | decay, pre-delay, damping, center, dry, wet | -0.1 dB |
 | Convolution Reverb | own convolver, made-up rooms | `convolution_reverb` | room as impulse, mix | +0.4 dB; craft's rooms; delays 256 samples |

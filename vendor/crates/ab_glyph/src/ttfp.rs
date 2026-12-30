@@ -3,7 +3,7 @@ mod outliner;
 #[cfg(feature = "variable-fonts")]
 mod variable;
 
-use crate::{point, v2, Font, GlyphId, GlyphImageFormat, GlyphSvg, InvalidFont, Outline, Rect};
+use crate::{Font, GlyphId, GlyphImageFormat, GlyphSvg, InvalidFont, Outline, Rect, point, v2};
 use alloc::boxed::Box;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -157,7 +157,7 @@ impl FontVec {
     /// ```
     #[inline]
     pub fn as_slice(&self) -> &[u8] {
-        self.0.face.as_slice()
+        self.0.face().as_slice()
     }
 
     /// Unwraps the data passed into e.g. [`FontVec::try_from_vec`].
@@ -174,7 +174,7 @@ impl FontVec {
     /// ```
     #[inline]
     pub fn into_vec(self) -> Vec<u8> {
-        self.0.face.into_vec()
+        self.0.into_face().into_vec()
     }
 }
 

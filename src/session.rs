@@ -4429,7 +4429,6 @@ fn track_signal(
     TrackSignal { any, pre, t0: heard_t0, tap }
 }
 
-/// Offline mixdown of [a,b) seconds.
 /// Match Clip Loudness: give every clip on the selected track the gain that brings its own
 /// audio (the part of its source it plays) to the clips' average RMS level. Silent clips and
 /// clips whose source is missing keep their gain; changes stay within ±24 dB. Returns how many

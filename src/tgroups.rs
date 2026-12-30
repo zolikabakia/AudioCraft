@@ -81,6 +81,11 @@ pub fn hist_groups(v: &[TrackGroup]) -> Vec<TrackGroup> {
         .collect()
 }
 
+/// A track's or group's name: one line of at most 64 characters.
+pub(crate) fn short_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(64).collect()
+}
+
 impl Session {
     /// Keep the track groups whole: unique ids in range (a wild one gets a fresh id, a second
     /// group with an id already used is dropped), members only of groups that exist, every
@@ -114,7 +119,7 @@ impl Session {
                 g.height = GROUP_HEAD_H;
             }
             g.height = g.height.clamp(24.0, 80.0);
-            g.name = g.name.chars().filter(|c| !c.is_control()).take(64).collect();
+            g.name = short_name(&g.name);
             kept.push(g);
         }
         for t in self.tracks.iter_mut() {

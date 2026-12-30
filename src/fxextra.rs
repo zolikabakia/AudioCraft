@@ -658,8 +658,6 @@ impl Processor for ExtraProc {
 // from `fx2` and the `Option` the Extra-only settings are stored in.
 
 
-/// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
-/// window draws).
 /// 1.4.0's DeHummer: a notch at the hum's frequency and at each harmonic. One past the top is a
 /// 0 dB (neutral) filter, so a frequency that moves keeps the filter count (ISSUES #528); never
 /// more than the panel offers, whatever a preset, the clipboard or a .sesx holds (ISSUES #754).
@@ -704,6 +702,8 @@ impl Processor for HumNotches {
     }
 }
 
+/// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
+/// window draws).
 pub(crate) fn band_filters(bands: &[EqBand], rate: f32) -> Vec<Biquad> {
     bands.iter().filter(|b| b.on).map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db)).collect()
 }

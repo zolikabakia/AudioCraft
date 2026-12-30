@@ -507,7 +507,7 @@ pub enum Effect {
         room: f32,
         damping: f32,
         mix: f32,
-        /// Reverb Extra's Width (`fxextra`): kept with craft's Reverb unused, so an older
+        /// Reverb Classic's Width (`fxextra`): kept with craft's Reverb unused, so an older
         /// session's value survives a save (None: never set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<f32>,
@@ -605,7 +605,7 @@ pub enum Effect {
         attack_ms: f32,
         release_ms: f32,
         makeup: f32,
-        /// The Extra's Drive (kept unused by craft's effect, as the Reverb's `width`).
+        /// The Classic's Drive (kept unused by craft's effect, as the Reverb's `width`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         drive: Option<f32>,
     },
@@ -659,7 +659,7 @@ pub enum Effect {
         drive: f32,
         cab_hz: f32,
         mix: f32,
-        /// The Extra's Tone (kept unused by craft's effect, as the Reverb's `width`).
+        /// The Classic's Tone (kept unused by craft's effect, as the Reverb's `width`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tone_hz: Option<f32>,
     },
@@ -702,7 +702,7 @@ pub enum Effect {
         mode: u8,
         amount: f32,
         reduce_db: f32,
-        /// Hiss Reduction Extra's Above frequency (kept unused by craft's effects, as the
+        /// Hiss Reduction Classic's Above frequency (kept unused by craft's effects, as the
         /// Reverb's `width`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cutoff_hz: Option<f32>,
@@ -1877,7 +1877,7 @@ impl Effect {
                             false,
                             0.5,
                         );
-                        // Reverb Extra's Width (craft's Reverb has none)
+                        // Reverb Classic's Width (craft's Reverb has none)
                         if old && let Some(w) = width.as_mut() {
                             b |= crate::fx_ui::knob(ui, "Width", w, 0.0, 1.0, "", false, 1.0);
                         }
@@ -2554,7 +2554,7 @@ impl Effect {
             } => {
                 compressor_graph(ui, *threshold, *ratio);
                 ch |= compressor_knobs(ui, threshold, ratio, attack_ms, release_ms, 3.0, 120.0);
-                // the Extra's bank is 1.4.0's "Tube", with its Drive
+                // the Classic's bank is 1.4.0's "Tube", with its Drive
                 ch |= crate::fx_ui::bank(ui, if old { "Tube" } else { "Output Level" }, |ui| {
                     ui.horizontal(|ui| {
                         let mut b = false;
@@ -2728,7 +2728,7 @@ impl Effect {
                 });
                 // each band named as craft's equalizer names it ("31.5 Hz", "1 kHz")
                 let id = format!("graphic_eq_{}", gains.len());
-                // (an Extra: at 1.4.0's own centres, "31", "1k")
+                // (a Classic: at 1.4.0's own centres, "31", "1k")
                 let names: Vec<String> = if old {
                     crate::fxextra::graphic_freqs(gains.len())
                         .iter()
@@ -3328,7 +3328,7 @@ impl Effect {
                             false,
                             0.6,
                         );
-                        // Guitar Suite Extra's Tone (craft's suite has none)
+                        // Guitar Suite Classic's Tone (craft's suite has none)
                         if old && let Some(t) = tone_hz.as_mut() {
                             b |= crate::fx_ui::knob(ui, "Tone", t, 300.0, 8000.0, " Hz", true, 3500.0);
                         }
@@ -3625,7 +3625,7 @@ impl Effect {
             // a new plug-in instance: open editors look again for the one that plays
             PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
         }
-        // an Extra plays AudioCraft's 1.4.0 version (1.6.0)
+        // a Classic plays AudioCraft's 1.4.0 version
         if let Effect::Extra(inner) = self {
             return crate::fxextra::make(inner, rate);
         }
@@ -5468,10 +5468,9 @@ pub fn change_speed(d: &AudioData, a: usize, b: usize, ratio: f64) -> AudioData 
     // as far as Stretch goes, 1 when not a number: a ratio near 0 asked the resampler for
     // billions of samples and the allocation ended the program (ISSUES #422)
     let ratio = if ratio.is_finite() { ratio.clamp(1.0 / STRETCH_MAX, 1.0 / STRETCH_MIN) } else { 1.0 };
-    let seg = d.slice(a, b);
     // pretend the segment was recorded at rate*ratio, then convert back to the file rate
     let virt_rate = ((d.rate as f64) * ratio).round().max(1.0) as u32;
-    let mut s2 = seg.clone();
+    let mut s2 = d.slice(a, b);
     s2.rate = virt_rate;
     let mut r = crate::audio::resample(&s2, d.rate);
     r.rate = d.rate;

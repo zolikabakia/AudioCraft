@@ -502,7 +502,7 @@ pub fn parametric(
         );
     }
     // response curve: the one the equalizer plays with
-    let eq = crate::dsp::Effect::ParametricEq { bands: bands.to_vec(), master_db: *master_db };
+    let eq = crate::dsp::Effect::ParametricEq { bands: bands.clone(), master_db: *master_db };
     let r: Option<Box<dyn Fn(f32) -> f32>> = if old || crate::fxcraft::kept_original(&eq).is_some() {
         crate::fxextra::response(&eq, rate)
     } else {

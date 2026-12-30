@@ -118,11 +118,10 @@ impl ScriptDoc {
 
     /// Marks whose line changed go (a line edited by the person is theirs now).
     fn prune_marks(&mut self) {
-        let lines: Vec<String> = self.text.split('\n').map(str::to_string).collect();
-        self.assistant_lines.retain(|i, t| lines.get(*i) == Some(t));
-        if let Some((i, t)) = &self.error_mark
-            && lines.get(*i) != Some(t)
-        {
+        let lines: Vec<&str> = self.text.split('\n').collect();
+        let same = |i: usize, t: &str| lines.get(i) == Some(&t);
+        self.assistant_lines.retain(|i, t| same(*i, t));
+        if self.error_mark.as_ref().is_some_and(|(i, t)| !same(*i, t)) {
             self.error_mark = None;
         }
     }
@@ -244,6 +243,7 @@ impl ScriptDoc {
     }
 }
 
+/// "Assistant wrote 12 lines".
 fn wrote_note(lines: usize) -> String {
     format!("Assistant wrote {lines} line{}", if lines == 1 { "" } else { "s" })
 }
@@ -492,6 +492,11 @@ pub fn safe_name(name: &str) -> Option<String> {
     Some(if reserved { format!("{s}_") } else { s })
 }
 
+/// A script file's name as the window shows it (without its extension).
+fn stem_of(p: &Path) -> String {
+    p.file_stem().map_or_else(|| "Script".into(), |s| s.to_string_lossy().to_string())
+}
+
 /// The saved scripts, by name.
 pub fn saved_scripts() -> Vec<(String, PathBuf)> {
     let Some(dir) = scripts_dir() else { return vec![] };
@@ -574,7 +579,7 @@ impl App {
             ScriptAfter::New => (String::new(), "Untitled".to_string(), None),
             ScriptAfter::Open(p) => {
                 let t = read_script_file(&p)?;
-                let n = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Script".into());
+                let n = stem_of(&p);
                 let saved = scripts_dir().is_some_and(|d| inside(&d, &p));
                 (t, n, saved.then_some(p))
             }
@@ -626,7 +631,7 @@ impl App {
         let doc = &mut self.extra.script_doc;
         doc.saved_text = text;
         doc.own_unsaved = false;
-        doc.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        doc.name = stem_of(&path);
         doc.path = Some(path);
         doc.files_changed();
         self.status = format!("Script \"{}\" saved", self.extra.script_doc.name);
@@ -674,7 +679,7 @@ impl App {
     /// Run a saved script on the session (Multitrack > Scripts): one undo step named after it.
     pub fn run_saved_script(&mut self, p: &Path) -> Result<(), String> {
         let code = read_script_file(p)?;
-        let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Script".into());
+        let name = stem_of(p);
         self.script_start(&code, RunOpts { name: name.clone(), trial: false, seed: 0 }, name).map_err(|r| r.error.unwrap_or_default())
     }
 
