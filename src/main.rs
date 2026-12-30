@@ -81,6 +81,8 @@ mod tests_codec;
 #[cfg(test)]
 mod tests_dsp_golden;
 #[cfg(test)]
+mod tests_fxcraft;
+#[cfg(test)]
 mod tests_rules;
 #[cfg(test)]
 mod tests_groups;

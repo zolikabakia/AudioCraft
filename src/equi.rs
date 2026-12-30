@@ -405,7 +405,8 @@ pub fn phase_curve_editor(
 }
 
 /// The parametric EQ editor. Returns true when something changed.
-/// `old`: Parametric Equalizer Extra's editor, whose curve is 1.4.0's response (`fxextra`).
+/// `old`: the Classic version's editor, whose curve is 1.4.0's response (`fxextra`); so is that of
+/// bands craft's equalizer has no place for (`fxcraft::kept_original`).
 pub fn parametric(
     ui: &mut egui::Ui,
     bands: &mut Vec<EqBand>,
@@ -502,7 +503,7 @@ pub fn parametric(
     }
     // response curve: the one the equalizer plays with
     let eq = crate::dsp::Effect::ParametricEq { bands: bands.to_vec(), master_db: *master_db };
-    let r: Option<Box<dyn Fn(f32) -> f32>> = if old {
+    let r: Option<Box<dyn Fn(f32) -> f32>> = if old || crate::fxcraft::kept_original(&eq).is_some() {
         crate::fxextra::response(&eq, rate)
     } else {
         crate::fxcraft::response(&eq, rate).map(|r| Box::new(r) as Box<dyn Fn(f32) -> f32>)

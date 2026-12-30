@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 63 open issues** (6 High, 32 Medium, 25 Low; 22 open, 12 fixed in part, 29 fixed and not verified yet).
+**On 2026-12-30: 63 open issues** (6 High, 32 Medium, 25 Low; 8 open, 12 fixed in part, 43 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -37,20 +37,20 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
 | 884 | Effects and plug-ins | Low | Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes | Fixed | 2026-12-29 | 2026-12-29 |
-| 911 | Effects and plug-ins | High | Convolution Reverb builds its impulse in the audio callback for any room but the default | Open | 2026-12-30 |  |
-| 912 | Effects and plug-ins | High | An automated level cut can play tens of dB louder than asked in several craft effects | Open | 2026-12-30 |  |
-| 915 | Effects and plug-ins | Medium | The DeEsser cuts treble almost all the time at its default settings | Open | 2026-12-30 |  |
-| 916 | Effects and plug-ins | Medium | Automating an FFT Filter point can overrun small audio buffers | Open | 2026-12-30 |  |
-| 917 | Effects and plug-ins | Medium | A setting can stay at its old value after a list in an effect changes length | Open | 2026-12-30 |  |
-| 918 | Effects and plug-ins | Medium | Adding a Classic effect in front of another Classic cuts the other one's tail | Open | 2026-12-30 |  |
-| 919 | Effects and plug-ins | Medium | A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut | Open | 2026-12-30 |  |
-| 920 | Effects and plug-ins | Medium | Parametric EQ bands that do not fit craft's slots are silently dropped | Open | 2026-12-30 |  |
-| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Open | 2026-12-30 |  |
-| 922 | Effects and plug-ins | Medium | Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) | Open | 2026-12-30 |  |
-| 923 | Effects and plug-ins | Medium | A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one | Open | 2026-12-30 |  |
-| 924 | Effects and plug-ins | Medium | An FFT Filter curve with more than eight points loses its detail | Open | 2026-12-30 |  |
-| 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Open | 2026-12-30 |  |
-| 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Open | 2026-12-30 |  |
+| 911 | Effects and plug-ins | High | Convolution Reverb builds its impulse in the audio callback for any room but the default | Fixed | 2026-12-30 | 2026-12-30 |
+| 912 | Effects and plug-ins | High | An automated level cut can play tens of dB louder than asked in several craft effects | Fixed | 2026-12-30 | 2026-12-30 |
+| 915 | Effects and plug-ins | Medium | The DeEsser cuts treble almost all the time at its default settings | Fixed | 2026-12-30 | 2026-12-30 |
+| 916 | Effects and plug-ins | Medium | Automating an FFT Filter point can overrun small audio buffers | Fixed | 2026-12-30 | 2026-12-30 |
+| 917 | Effects and plug-ins | Medium | A setting can stay at its old value after a list in an effect changes length | Fixed | 2026-12-30 | 2026-12-30 |
+| 918 | Effects and plug-ins | Medium | Adding a Classic effect in front of another Classic cuts the other one's tail | Fixed | 2026-12-30 | 2026-12-30 |
+| 919 | Effects and plug-ins | Medium | A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut | Fixed | 2026-12-30 | 2026-12-30 |
+| 920 | Effects and plug-ins | Medium | Parametric EQ bands that do not fit craft's slots are silently dropped | Fixed | 2026-12-30 | 2026-12-30 |
+| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Fixed | 2026-12-30 | 2026-12-30 |
+| 922 | Effects and plug-ins | Medium | Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
+| 923 | Effects and plug-ins | Medium | A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one | Fixed | 2026-12-30 | 2026-12-30 |
+| 924 | Effects and plug-ins | Medium | An FFT Filter curve with more than eight points loses its detail | Fixed | 2026-12-30 | 2026-12-30 |
+| 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Fixed | 2026-12-30 | 2026-12-30 |
+| 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Fixed | 2026-12-30 | 2026-12-30 |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -450,9 +450,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
 
-### - [ ] 911. Convolution Reverb builds its impulse in the audio callback for any room but the default (High)
+### - [x] 911. Convolution Reverb builds its impulse in the audio callback for any room but the default (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a Convolution Reverb plays one silent frame where it is made (`craftfx::settle`), so its impulse is worked out there; another room is built off the audio thread and faded in (`CraftFx::hand_over`), never set in place. The rack's own craft Convolution Reverb plug-in is made ready the same way. Test: `tests_fxcraft::issue911_a_room_is_ready_before_it_plays`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -462,9 +464,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Build it off the audio thread (run one silent block and reset in `CraftFx::new`, and make `take` return false when `impulse` changes so a fresh processor is built). **Test:** the failure above, failing without the fix.
 
-### - [ ] 912. An automated level cut can play tens of dB louder than asked in several craft effects (High)
+### - [x] 912. An automated level cut can play tens of dB louder than asked in several craft effects (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: what craft's range can't hold plays as a gain of `CraftFx`'s own before or after the effect (`BEFORE`, `AFTER`), gliding over 20 ms: Hard Limiter boost and ceiling, both equalizers' master, Scientific gain, Multiband, Tube and Single-band output, Dynamics make-up and limit, and the Mastering's maximizer (not in the report, the same fault). Multiband's Output Gain now also plays its last 6 dB. Test: `tests_fxcraft::issue912_a_level_cut_is_as_deep_as_asked`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -474,9 +478,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Apply what craft's range cannot hold as an extra gain in `CraftFx`, or give these lanes craft's range. **Test:** the failure above, failing without the fix.
 
-### - [ ] 915. The DeEsser cuts treble almost all the time at its default settings (Medium)
+### - [x] 915. The DeEsser cuts treble almost all the time at its default settings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the threshold goes over 18 dB higher (a level of the sibilance as heard at the usual -18 dBFS, against craft's own scale): the default -30 is craft's default -12. Ordinary sound loses 0.5 dB of treble in the test where it lost 6.3. The knob covers what craft plays (-58..-18 dB); stored values stay as they are. Test: `tests_fxcraft::issue915_the_deesser_takes_sibilance_only`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -486,9 +492,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Convert the threshold to craft's relative scale (or change the default), or keep the 1.4.0 DeEsser as a Classic. **Test:** the failure above, failing without the fix.
 
-### - [ ] 916. Automating an FFT Filter point can overrun small audio buffers (Medium)
+### - [x] 916. Automating an FFT Filter point can overrun small audio buffers (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a moved point never sets craft's curve on the audio thread: the effect builder makes the new curve and it fades in (`heavy`, `CraftFx::retune_mut`), nothing allocated or freed there; an offline render still sets it in place, exactly (`Processor::update_here`). Test: `tests_fxcraft::issue916_a_moving_curve_is_built_elsewhere`, `issue800_live_effects_with_moving_lanes_allocate_nothing`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -498,9 +506,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Set all points in one step with one recompute, or mark the curve dirty and compute it once per block. **Test:** the failure above, failing without the fix.
 
-### - [ ] 917. A setting can stay at its old value after a list in an effect changes length (Medium)
+### - [x] 917. A setting can stay at its old value after a list in an effect changes length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `take` drops what it holds past the settings sent. Test: `tests_fxcraft::issue917_no_setting_stays_behind_when_a_list_changes`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -510,9 +520,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Clear the entries past `i` after each `take`, or cache by parameter id. **Test:** the failure above, failing without the fix.
 
-### - [ ] 918. Adding a Classic effect in front of another Classic cuts the other one's tail (Medium)
+### - [x] 918. Adding a Classic effect in front of another Classic cuts the other one's tail (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: every slot takes its own instance (by uid) first, then the others look for one; two Classic effects are the same only when their effects are (`Effect::same_kind`). Test: `tests_fxcraft::issue918_a_classic_in_front_keeps_the_next_ones_tail`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with both undone the tail is cut and the test fails (either alone already keeps it)
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -522,9 +534,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Compare the inner effects of two `Extra`s here and at line 4934, and give instances with a matching uid their processors first. **Test:** the failure above, failing without the fix.
 
-### - [ ] 919. A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut (Medium)
+### - [x] 919. A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: craft's limiter threshold follows the gain after it while that glides, in steps of 32 frames (`CraftFx::follow_limit`). Test: `tests_fxcraft::issue919_the_limit_holds_while_settings_jump`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -534,9 +548,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Glide both together, for example apply the cut as a gain before the limiter instead of raising the threshold. **Test:** the failure above, failing without the fix.
 
-### - [ ] 920. Parametric EQ bands that do not fit craft's slots are silently dropped (Medium)
+### - [x] 920. Parametric EQ bands that do not fit craft's slots are silently dropped (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: bands craft has no slot for (a notch or band-pass, a second pass filter or shelf, a sixth peak) make the whole equalizer play on AudioCraft's original one (`kept_original`), its curve drawn, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -546,9 +562,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Play the bands left over with our own biquads (or keep the 1.4.0 equalizer for such settings), and say so in the dialog. **Test:** the failure above, failing without the fix.
 
-### - [ ] 921. Several effect knobs go past what craft plays (Medium)
+### - [x] 921. Several effect knobs go past what craft plays (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the dialogs of craft's versions end where craft's effects do (`fxcraft::top`: Multiband splits, DeEsser frequency, threshold and reduction, flanger Width, Scientific order, noise Reduce By, Guitar Suite cabinet), and the dialog tells about a stored value past them (delay times and attacks too). The Classic versions keep 1.4.0's ranges. Test: `tests_fxcraft::issue921_knobs_end_where_crafts_effects_do`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -558,9 +576,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Give craft's versions craft's ranges in the dialogs and tell the user when a stored value is cut. **Test:** the failure above, failing without the fix.
 
-### - [ ] 922. Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) (Medium)
+### - [x] 922. Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: confirmed: nothing prepared the chain again after a flush. The chain keeps its channel count and makes every processor ready for it (`Chain::make`): after a Stop, an edit and a rate change. Test: `tests_fxcraft::issue922_a_stop_keeps_the_channels_ready`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -570,9 +590,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Have the chain remember its channel count and call `prepare` in `flush`; first check that callers do not already prepare again after a flush, which this review did not establish. **Test:** the failure above, failing without the fix.
 
-### - [ ] 923. A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one (Medium)
+### - [x] 923. A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: any frequency but 50 and 60 Hz plays on 1.4.0's own notches, side by side with craft's (`HumFilter`): it changes between them with a fade, so lanes on the frequency stay and never restart it (instead of leaving it out of the lanes, which would have stopped saved ones). Test: `tests_fxcraft::issue923_the_hum_frequency_sweeps`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -582,9 +604,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Play other frequencies with our own notches, and leave `freq` out of the lanes for craft's version. **Test:** the failure above, failing without the fix.
 
-### - [ ] 924. An FFT Filter curve with more than eight points loses its detail (Medium)
+### - [x] 924. An FFT Filter curve with more than eight points loses its detail (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a curve of more than eight points plays on AudioCraft's original FFT Filter, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with `kept_original` undone the test fails (at its first case, #920)
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -594,9 +618,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Pick the eight points that keep the curve closest, or set craft's bins from the full curve, and tell the user when points are lost. **Test:** the failure above, failing without the fix.
 
-### - [ ] 925. A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again (Medium)
+### - [x] 925. A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a Rate Divide replaces the old rate in Hz, in the running effect and in the saved settings when it is moved; the dialog shows the divide that plays (`craftfx::saved_value`). Test: `tests_fxcraft::issue925_926_an_old_bit_crushers_rate`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -606,9 +632,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Rewrite the stored settings once on opening (Hz to divide, `sample_rate` removed), or let an explicit `rate_divide` win. **Test:** the failure above, failing without the fix.
 
-### - [ ] 926. Changing an old Bit Crusher's sample rate while it plays does nothing (Low)
+### - [x] 926. Changing an old Bit Crusher's sample rate while it plays does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the old rate in Hz is heard at once and worked out again at another device rate. Test: `tests_fxcraft::issue925_926_an_old_bit_crushers_rate`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

@@ -142,46 +142,43 @@ pub fn create(id: &str) -> Option<Box<dyn Plugin>> {
         fx: None,
         values: vec![],
         offline: false,
+        rate: 48_000.0,
         crush_to_hz: None,
     };
     p.prepare(48_000.0, 1024, 2);
     Some(Box::new(p))
 }
 
-/// The first `frames` of each channel of `io` through `fx`: mono and stereo without allocating, up
-/// to 64 channels in a list on the stack (a list made per block allocated on the audio thread,
-/// REVIEW item 38); more take a short Vec.
-pub fn run(fx: &mut dyn AudioEffect, io: &mut [Vec<f32>], frames: usize) {
+/// The `frames` of each channel of `io` (as far as the shortest goes) through `fx`: up to 64
+/// channels in a list on the stack (a list made per block allocated on the audio thread, REVIEW
+/// item 38); more take a short Vec.
+pub fn run(fx: &mut dyn AudioEffect, io: &mut [Vec<f32>], frames: std::ops::Range<usize>) {
     const STACK: usize = 64;
-    match io {
-        [a] => {
-            let n = frames.min(a.len());
-            fx.process(&mut [&mut a[..n]]);
+    let end = io.iter().map(Vec::len).min().unwrap_or(0).min(frames.end);
+    let part = frames.start.min(end)..end;
+    let channels = io.len();
+    if let [a, b] = io {
+        fx.process(&mut [&mut a[part.clone()], &mut b[part]]);
+    } else if channels <= STACK {
+        let mut chans: [&mut [f32]; STACK] = std::array::from_fn(|_| <&mut [f32]>::default());
+        for (slot, c) in chans.iter_mut().zip(io.iter_mut()) {
+            *slot = &mut c[part.clone()];
         }
-        [a, b] => {
-            let n = frames.min(a.len()).min(b.len());
-            fx.process(&mut [&mut a[..n], &mut b[..n]]);
-        }
-        _ if io.len() <= STACK => {
-            let k = io.len();
-            let mut chans: [&mut [f32]; STACK] = std::array::from_fn(|_| <&mut [f32]>::default());
-            for (slot, c) in chans.iter_mut().zip(io.iter_mut()) {
-                let n = frames.min(c.len());
-                *slot = &mut c[..n];
-            }
-            fx.process(&mut chans[..k]);
-        }
-        _ => {
-            let mut chans: Vec<&mut [f32]> = io
-                .iter_mut()
-                .map(|c| {
-                    let n = frames.min(c.len());
-                    &mut c[..n]
-                })
-                .collect();
-            fx.process(&mut chans);
-        }
+        fx.process(&mut chans[..channels]);
+    } else {
+        let mut chans: Vec<&mut [f32]> = io.iter_mut().map(|c| &mut c[part.clone()]).collect();
+        fx.process(&mut chans);
     }
+}
+
+/// Start `fx` (made for `channels` channels) afresh with its settings as they are. The Convolution
+/// Reverb works its impulse out in the first block it plays: it plays one silent frame here, so
+/// that never happens on the audio thread (ISSUES #911).
+pub fn settle(fx: &mut dyn AudioEffect, channels: usize) {
+    if fx.id() == "convolution_reverb" {
+        run(fx, &mut vec![vec![0.0]; channels.max(1)], 0..1);
+    }
+    fx.reset();
 }
 
 struct CraftPlugin {
@@ -191,10 +188,44 @@ struct CraftPlugin {
     /// The values set so far, kept so a new `prepare` (another rate or channel count) keeps them.
     values: Vec<(&'static str, f32)>,
     offline: bool,
-    /// A Bit Crusher's target rate in Hz from a session saved before 1.5.0: the rate divide it
-    /// is at the rate `prepare` gives.
+    /// The rate `prepare` gave.
+    rate: f32,
+    /// A Bit Crusher's target rate in Hz from a session saved before 1.5.0, played as the rate
+    /// divide it is at `rate`; a Rate Divide set after it takes its place.
     crush_to_hz: Option<f32>,
 }
+
+/// The Bit Crusher's rate divide for a target of `hz` at `rate`.
+fn rate_divide(rate: f32, hz: f32) -> f32 {
+    rate / hz.max(1.0)
+}
+
+/// The value the saved settings `params` of plug-in `id` play its parameter `param` with, for its
+/// dialog: a Bit Crusher from before 1.5.0 holds its rate in Hz until its Rate Divide is moved
+/// (ISSUES #925). None: its default.
+pub fn saved_value(id: &str, params: &[(String, f32)], param: &str, rate: f32) -> Option<f32> {
+    let of = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| *v);
+    of(param).or_else(|| {
+        let hz = of(OLD_CRUSH_RATE).filter(|hz| hz.is_finite())?;
+        let spec = find(migrate(id).unwrap_or(id))?.0.params.iter().find(|p| p.id == param && p.id == "rate_divide")?;
+        Some(spec.sanitize(rate_divide(rate, hz)))
+    })
+}
+
+/// Write `value` for `param` into the saved settings `params`: a Rate Divide replaces the old Bit
+/// Crusher's rate in Hz.
+pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32) {
+    if param == "rate_divide" {
+        params.retain(|(k, _)| k != OLD_CRUSH_RATE);
+    }
+    match params.iter_mut().find(|(k, _)| k == param) {
+        Some(p) => p.1 = value,
+        None => params.push((param.to_string(), value)),
+    }
+}
+
+/// The SoundCraft Bit Crusher's setting `rate_divide` took the place of.
+const OLD_CRUSH_RATE: &str = "sample_rate";
 
 impl Plugin for CraftPlugin {
     fn info(&self) -> &'static PluginInfo {
@@ -202,15 +233,17 @@ impl Plugin for CraftPlugin {
     }
 
     fn prepare(&mut self, sample_rate: f32, _max_block: usize, channels: usize) {
-        if let Some(hz) = self.crush_to_hz.take() {
-            self.set_param("rate_divide", sample_rate / hz.max(1.0));
+        self.rate = sample_rate;
+        // the same rate in Hz at another device rate
+        if let Some(hz) = self.crush_to_hz {
+            self.set_param(OLD_CRUSH_RATE, hz);
         }
         let mut fx = (self.entry.create)(sample_rate, channels.max(1));
         fx.set_offline(self.offline);
         for (k, v) in &self.values {
             fx.set_param(k, *v);
         }
-        fx.reset();
+        settle(fx.as_mut(), channels);
         self.fx = Some(fx);
     }
 
@@ -229,13 +262,18 @@ impl Plugin for CraftPlugin {
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
         let Some(spec) = self.entry.params.iter().find(|p| p.id == id) else {
-            // the SoundCraft Bit Crusher's sample rate (its Noise has no counterpart)
-            if self.entry.id == "bitcrusher" && id == "sample_rate" && value.is_finite() {
+            // the SoundCraft Bit Crusher's sample rate (its Noise has no counterpart), heard at
+            // once: a lane may move it (ISSUES #926)
+            if self.entry.id == "bitcrusher" && id == OLD_CRUSH_RATE && value.is_finite() {
+                self.set_param("rate_divide", rate_divide(self.rate, value));
                 self.crush_to_hz = Some(value);
                 return true;
             }
             return false;
         };
+        if spec.id == "rate_divide" {
+            self.crush_to_hz = None;
+        }
         let v = spec.sanitize(value);
         match self.values.iter_mut().find(|(k, _)| *k == spec.id) {
             Some(slot) => slot.1 = v,
@@ -254,7 +292,7 @@ impl Plugin for CraftPlugin {
 
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if let Some(fx) = &mut self.fx {
-            run(fx.as_mut(), io, frames);
+            run(fx.as_mut(), io, 0..frames);
         }
     }
 

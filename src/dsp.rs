@@ -1007,6 +1007,16 @@ impl Effect {
         }
     }
 
+    /// The same effect, whatever its settings: a plug-in by its id, a Classic version by the effect
+    /// it is of.
+    pub fn same_kind(&self, o: &Effect) -> bool {
+        match (self, o) {
+            (Effect::Plugin { id: a, .. }, Effect::Plugin { id: b, .. }) => a == b,
+            (Effect::Extra(a), Effect::Extra(b)) => a.same_kind(b),
+            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+        }
+    }
+
     /// Whether the settings hold lists (EQ bands, curve points, plug-in parameters): copying
     /// or freeing them allocates.
     pub fn holds_lists(&self) -> bool {
@@ -1492,6 +1502,13 @@ impl Effect {
             ui.scope(|ui| {
                 ui.set_max_width(ui.available_width().min(560.0));
                 crate::cw::text_as(ui, n, crate::cw::Look::new().caption().muted());
+            });
+        }
+        // what of these settings craft's effect plays otherwise than they say
+        for n in crate::fxcraft::notes(self) {
+            ui.scope(|ui| {
+                ui.set_max_width(ui.available_width().min(560.0));
+                crate::cw::text_as(ui, n, crate::cw::Look::new().caption().tone(craft_theme::variant::Tone::Warn));
             });
         }
         match self {
@@ -1988,7 +2005,7 @@ impl Effect {
                 });
             }
             Effect::Plugin { id, params, .. } => {
-                ch |= crate::plugins::params_ui(ui, id, params);
+                ch |= crate::plugins::params_ui(ui, id, params, rate);
             }
             Effect::Imported { name, params } => {
                 ui.colored_label(egui::Color32::from_rgb(235, 180, 80), format!("\u{201c}{name}\u{201d} came from an imported session. AudioCraft doesn't have this effect yet, so audio passes through unchanged. Its stored settings are kept and saved back."));
@@ -2057,7 +2074,7 @@ impl Effect {
                             "Width",
                             &mut *depth_ms,
                             0.2,
-                            20.0,
+                            if *flanger && !old { crate::fxcraft::top::FLANGER_MS } else { 20.0 },
                             " ms",
                             false,
                             5.0,
@@ -2285,7 +2302,7 @@ impl Effect {
                             "Center Frequency",
                             &mut *freq,
                             2000.0,
-                            16000.0,
+                            crate::fxcraft::top::DEESS_HZ,
                             " Hz",
                             true,
                             6500.0,
@@ -2294,8 +2311,8 @@ impl Effect {
                             ui,
                             "Threshold",
                             &mut *threshold,
-                            -60.0,
-                            0.0,
+                            crate::fxcraft::top::DEESS_THRESHOLD.0,
+                            crate::fxcraft::top::DEESS_THRESHOLD.1,
                             " dB",
                             false,
                             -30.0,
@@ -2305,7 +2322,7 @@ impl Effect {
                             "Max Reduction",
                             &mut *reduction,
                             0.0,
-                            40.0,
+                            crate::fxcraft::top::DEESS_DB,
                             " dB",
                             false,
                             10.0,
@@ -2358,7 +2375,7 @@ impl Effect {
                             "Low / Mid",
                             &mut *x1,
                             40.0,
-                            2000.0,
+                            if old { 2000.0 } else { crate::fxcraft::top::LOW_MID_HZ },
                             " Hz",
                             true,
                             200.0,
@@ -2368,7 +2385,7 @@ impl Effect {
                             "Mid / High",
                             &mut *x2,
                             500.0,
-                            16000.0,
+                            if old { 16000.0 } else { crate::fxcraft::top::MID_HIGH_HZ },
                             " Hz",
                             true,
                             3000.0,
@@ -2779,7 +2796,7 @@ impl Effect {
             } => {
                 response_graph(ui, &Effect::ScientificFilter { kind: *kind, order: *order, f1: *f1, f2: *f2, gain_db: *gain_db }, rate, 48.0);
                 ch |= crate::fx_ui::choice(ui, "Filter type", kind, &[(0u8, "Low Pass"), (1, "High Pass"), (2, "Band Pass"), (3, "Band Stop")]);
-                ch |= crate::fx_ui::count_slider(ui, "Order (Butterworth)", order, 2, 16, 2);
+                ch |= crate::fx_ui::count_slider(ui, "Order (Butterworth)", order, 2, crate::fxcraft::top::SCIENTIFIC_ORDER, 2);
                 ch |= slider(
                     ui,
                     if *kind >= 2 { "Low Cutoff" } else { "Cutoff" },
@@ -3320,7 +3337,7 @@ impl Effect {
                             "Cabinet",
                             &mut *cab_hz,
                             1500.0,
-                            12000.0,
+                            if old { 12000.0 } else { crate::fxcraft::top::CABINET_HZ },
                             " Hz",
                             true,
                             5000.0,
@@ -3561,7 +3578,7 @@ impl Effect {
                             b |= crate::fx_ui::knob(ui, label, &mut *amount, 0.0, 2.0, "", false, 0.8);
                         }
                         if mode != 3 || old {
-                            b |= crate::fx_ui::knob(ui, "Reduce By (max)", &mut *reduce_db, 1.0, 60.0, " dB", false, 18.0);
+                            b |= crate::fx_ui::knob(ui, "Reduce By (max)", &mut *reduce_db, 1.0, if old { 60.0 } else { crate::fxcraft::top::NOISE_DB }, " dB", false, 18.0);
                         }
                         if old && mode == 2 && let Some(c) = cutoff_hz.as_mut() {
                             b |= crate::fx_ui::knob(ui, "Above", c, 500.0, 16000.0, " Hz", true, 4000.0);
@@ -3614,8 +3631,15 @@ impl Effect {
         }
         // the effects craft-libs has one of the same kind for play on it (1.5.0): the arms below
         // are the ones that stay AudioCraft's
+        if let Some(h) = crate::fxcraft::HumFilter::new(self, rate) {
+            return Box::new(h);
+        }
         if let Some(c) = crate::fxcraft::CraftFx::new(self, rate) {
             return Box::new(c);
+        }
+        // settings craft's effect of the same kind can't play (`fxcraft::kept_original`)
+        if let Some(p) = crate::fxextra::original(self, rate) {
+            return p;
         }
         match self.clone() {
             Effect::Plugin {
@@ -4022,6 +4046,7 @@ pub(crate) fn delaying_chain(slot: EffectSlot, lat: usize, rate: f32) -> Chain {
         dry_delay: vec![],
         slots: vec![slot],
         rate,
+        channels: 0,
         auto_last: vec![],
         auto_key: 0,
         rack_dry: vec![],
@@ -4451,6 +4476,9 @@ pub struct Chain {
     dry_delay: Vec<Vec<std::collections::VecDeque<f32>>>,
     slots: Vec<EffectSlot>,
     rate: f32,
+    /// The channels the processors are made ready for (`prepare`): one made later, for a Stop or
+    /// an edit, is too (ISSUES #922). Two when 0.
+    channels: usize,
     /// The last value each automation lane set on this chain (by lane), so a lane that holds
     /// still costs nothing; cleared when the interface brings the chain in line.
     pub auto_last: Vec<f32>,
@@ -4509,6 +4537,7 @@ impl Default for Chain {
             dry_delay: vec![],
             slots: vec![],
             rate: 48000.0,
+            channels: 0,
             auto_last: vec![],
             auto_key: 0,
             rack_dry: vec![],
@@ -4690,7 +4719,17 @@ impl Chain {
     }
     /// Bring the chain in line with slots, keeping unchanged processors (and their state).
     pub fn update(&mut self, slots: &[EffectSlot], rate: f32) {
-        self.update_keeping(slots, rate);
+        self.bring_in_line(slots, rate, false);
+    }
+
+    /// `update` for an offline render, which waits for whatever a setting takes to work out
+    /// (`Processor::update_here`).
+    pub fn update_offline(&mut self, slots: &[EffectSlot], rate: f32) {
+        self.bring_in_line(slots, rate, true);
+    }
+
+    fn bring_in_line(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
+        self.update_keeping(slots, rate, offline);
         self.fill_spares();
         self.prepare_dry();
     }
@@ -4738,9 +4777,25 @@ impl Chain {
     /// a file with other than two channels then sizes nothing on its first block played
     /// (see `Processor::prepare`, ISSUES.md #641).
     pub fn prepare(&mut self, channels: usize) {
+        self.channels = channels;
         for (p, _) in self.procs.iter_mut() {
             p.prepare(channels);
         }
+    }
+
+    /// The processors, in their order.
+    #[cfg(test)]
+    pub fn processors(&mut self) -> impl Iterator<Item = &mut Box<dyn Processor>> {
+        self.procs.iter_mut().map(|(p, _)| p)
+    }
+
+    /// A processor for `e`, ready for the chain's rate and channels.
+    fn make(&self, e: &Effect) -> Box<dyn Processor> {
+        let mut p = e.make(self.rate);
+        if !matches!(self.channels, 0 | 2) {
+            p.prepare(self.channels);
+        }
+        p
     }
 
     /// The rack's dry line was not fed this block (see `rack_dry_stale`).
@@ -4874,7 +4929,7 @@ impl Chain {
         }
     }
 
-    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32) {
+    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
         // the lanes apply their values again on top of what the interface set
         self.auto_last.clear();
         // what each part-wet slot's dry line holds stays when the same instance with the same
@@ -4883,7 +4938,7 @@ impl Chain {
         let before: Vec<(u64, usize)> = self.slots.iter().zip(&self.procs).map(|(s, p)| (s.uid, p.0.latency())).collect();
         let held = std::mem::take(&mut self.dry_delay);
         let rebuilt = (rate - self.rate).abs() > 0.5;
-        self.update_slots(slots, rate);
+        self.update_slots(slots, rate, offline);
         if rebuilt {
             return;
         }
@@ -4897,45 +4952,58 @@ impl Chain {
             .collect();
     }
 
-    fn update_slots(&mut self, slots: &[EffectSlot], rate: f32) {
+    fn update_slots(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
         let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
         if (rate - self.rate).abs() > 0.5 {
+            let channels = self.channels;
             *self = Chain::build(slots, rate);
+            if channels != 0 {
+                self.prepare(channels);
+            }
             return;
         }
+        // processor `p`, running `was`, with the settings of `now`: in place, or with those of a
+        // fresh one, or that fresh one itself
+        let follow = |c: &Chain, p: &mut Box<dyn Processor>, was: &Effect, now: &Effect| {
+            let same = was.same_kind(now);
+            if same && if offline { p.update_here(now) } else { p.update(now) } {
+                return;
+            }
+            let mut fresh = c.make(now);
+            if !(same && p.retune_mut(fresh.as_mut())) {
+                *p = fresh;
+            }
+        };
         let moved = en.iter().zip(&self.slots).any(|(a, b)| a.uid != b.uid);
         if en.len() != self.procs.len() || moved {
             // an effect was added, removed, bypassed or moved: keep the running processors of
             // the others, each with its own slot (a plug-in keeps its instance, sound and
             // settings), build only new ones
-            let mut old: Vec<Option<(Box<dyn Processor>, f32)>> = std::mem::take(&mut self.procs)
-                .into_iter()
-                .map(Some)
-                .collect();
+            let mut old: Vec<Option<(Box<dyn Processor>, f32)>> = std::mem::take(&mut self.procs).into_iter().map(Some).collect();
             let old_slots = std::mem::take(&mut self.slots);
-            let same = |a: &EffectSlot, b: &EffectSlot| match (&a.effect, &b.effect) {
-                (Effect::Plugin { id: x, .. }, Effect::Plugin { id: y, .. }) => x == y,
-                (x, y) => std::mem::discriminant(x) == std::mem::discriminant(y),
-            };
-            for s in &en {
-                // its own instance first (by uid), then one with the same settings, then the same kind
-                let pick = (0..old.len())
-                    .find(|&j| old[j].is_some() && old_slots[j].uid == s.uid)
-                    .or_else(|| (0..old.len()).find(|&j| old[j].is_some() && old_slots[j] == **s))
-                    .or_else(|| {
-                        (0..old.len()).find(|&j| old[j].is_some() && same(&old_slots[j], s))
-                    });
-                let proc = match pick.and_then(|j| old[j].take().map(|p| (j, p))) {
+            // every slot's own instance first (by uid), then for the others one with the same
+            // settings, then one of the same kind: looked for slot by slot, a new effect in front
+            // took the running processor of the one after it (ISSUES #918)
+            let own = |s: &EffectSlot| old_slots.iter().position(|o| o.uid == s.uid);
+            let mut taken: Vec<Option<usize>> = en.iter().map(|s| own(s)).collect();
+            for (k, s) in en.iter().enumerate() {
+                if taken[k].is_none() {
+                    let free = |j: &usize| !taken.contains(&Some(*j));
+                    taken[k] = (0..old_slots.len())
+                        .filter(free)
+                        .find(|&j| old_slots[j] == **s)
+                        .or_else(|| (0..old_slots.len()).filter(free).find(|&j| old_slots[j].effect.same_kind(&s.effect)));
+                }
+            }
+            for (s, j) in en.iter().zip(taken) {
+                let proc = match j.and_then(|j| old[j].take().map(|p| (j, p))) {
                     Some((j, (mut p, _))) => {
-                        if old_slots[j] != **s && !p.update(&s.effect) {
-                            let fresh = s.effect.make(rate);
-                            if !p.retune(fresh.as_ref()) {
-                                p = fresh;
-                            }
+                        if old_slots[j] != **s {
+                            follow(self, &mut p, &old_slots[j].effect, &s.effect);
                         }
                         p
                     }
-                    None => s.effect.make(rate),
+                    None => self.make(&s.effect),
                 };
                 self.procs.push((proc, s.mix.clamp(0.0, 1.0)));
                 self.slots.push((*s).clone());
@@ -4946,15 +5014,9 @@ impl Chain {
             if self.slots[i] == **s {
                 continue;
             }
-            let same_kind =
-                std::mem::discriminant(&self.slots[i].effect) == std::mem::discriminant(&s.effect);
-            if !(same_kind && self.procs[i].0.update(&s.effect)) {
-                let fresh = s.effect.make(rate);
-                if !(same_kind && self.procs[i].0.retune(fresh.as_ref())) {
-                    self.procs[i].0 = fresh;
-                }
-            }
-            self.procs[i].1 = s.mix.clamp(0.0, 1.0);
+            let mut p = std::mem::replace(&mut self.procs[i].0, Box::new(Gain { g: 1.0 }));
+            follow(self, &mut p, &self.slots[i].effect, &s.effect);
+            self.procs[i] = (p, s.mix.clamp(0.0, 1.0));
             self.slots[i] = (*s).clone();
         }
     }
@@ -4970,11 +5032,11 @@ impl Chain {
         self.rack_dry_stale = false;
         let rate = self.rate;
         let mut quiet: Vec<usize> = vec![];
-        for (i, s) in self.slots.iter().enumerate() {
-            if matches!(s.effect, Effect::Plugin { .. }) {
+        for i in 0..self.slots.len().min(self.procs.len()) {
+            if matches!(self.slots[i].effect, Effect::Plugin { .. }) {
                 quiet.push(i);
-            } else if let Some(p) = self.procs.get_mut(i) {
-                p.0 = s.effect.make(rate);
+            } else {
+                self.procs[i].0 = self.make(&self.slots[i].effect);
             }
         }
         for i in quiet {
@@ -5128,6 +5190,11 @@ pub trait Processor: Send + AsAny {
     /// Take new settings without rebuilding (keeps tails and plug-in state). False = rebuild.
     fn update(&mut self, _e: &Effect) -> bool {
         false
+    }
+    /// `update` anywhere but on the audio thread (an offline render): also what takes long to work
+    /// out is set in place, exactly from here on.
+    fn update_here(&mut self, e: &Effect) -> bool {
+        self.update(e)
     }
     /// Take one automated setting (`path` of `e`, now `v`) alone, if this processor can: a
     /// plug-in then gets that one setting instead of all of them every block (ISSUES.md
@@ -6309,7 +6376,7 @@ mod dehum_tests {
     /// The Harmonics a DeHummer plays with.
     fn harmonics_played(harmonics: u32) -> Option<f32> {
         let p = Effect::DeHum { freq: 60.0, harmonics, q: 30.0 }.make(48000.0);
-        p.as_ref().as_any().downcast_ref::<crate::fxcraft::CraftFx>().and_then(|c| c.param("harmonics"))
+        p.as_ref().as_any().downcast_ref::<crate::fxcraft::HumFilter>().and_then(|c| c.param("harmonics"))
     }
 
     /// ISSUES #754: a DeHummer with any Harmonics value (here the largest a file can hold) plays

@@ -448,6 +448,12 @@ fn limits(leaf: &str) -> Option<(f32, f32)> {
     })
 }
 
+/// The 1.4.0 processor of craft's effect `e`, for settings craft's can't play
+/// (`fxcraft::kept_original`). None for an effect without an Extra.
+pub fn original(e: &Effect, rate: f32) -> Option<Box<dyn Processor>> {
+    build(&safe_settings(e), rate)
+}
+
 /// 1.4.0's `Effect::make` for the effects with an Extra (its settings as they were stored).
 fn build(inner: &Effect, rate: f32) -> Option<Box<dyn Processor>> {
     extra_name(inner)?;
@@ -654,6 +660,50 @@ impl Processor for ExtraProc {
 
 /// The Parametric EQ's filters for its bands that are on, at `rate` (what plays, and what its
 /// window draws).
+/// 1.4.0's DeHummer: a notch at the hum's frequency and at each harmonic. One past the top is a
+/// 0 dB (neutral) filter, so a frequency that moves keeps the filter count (ISSUES #528); never
+/// more than the panel offers, whatever a preset, the clipboard or a .sesx holds (ISSUES #754).
+pub struct HumNotches {
+    chain: FilterChain,
+    rate: f32,
+}
+
+impl HumNotches {
+    pub fn new(rate: f32, freq: f32, harmonics: u32, q: f32) -> HumNotches {
+        let filters = Vec::with_capacity(crate::dsp::DEHUM_MAX_HARMONICS as usize);
+        let mut h = HumNotches { chain: FilterChain { filters, state: vec![], gain: 1.0 }, rate };
+        h.set(freq, harmonics, q);
+        h.prepare(2);
+        h
+    }
+
+    /// Other settings, the filters' memory kept (nothing is allocated).
+    pub fn set(&mut self, freq: f32, harmonics: u32, q: f32) {
+        let (freq, q) = (if freq.is_finite() { freq.max(1.0) } else { 50.0 }, if q.is_finite() { q.clamp(0.05, 1000.0) } else { 30.0 });
+        let rate = self.rate;
+        self.chain.filters.clear();
+        self.chain.filters.extend((1..=crate::dsp::DEHUM_MAX_HARMONICS).map(|h| {
+            let f = h as f32 * freq;
+            let kind = if h <= harmonics.max(1) && f < rate * 0.45 { FilterKind::Notch } else { FilterKind::Peak };
+            Biquad::new(kind, rate, f.min(rate * 0.45), q, 0.0)
+        }));
+    }
+
+    /// Forget the sound in the filters.
+    pub fn clear(&mut self) {
+        self.chain.state.iter_mut().flatten().for_each(|z| *z = BqState::default());
+    }
+}
+
+impl Processor for HumNotches {
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        self.chain.process(buf);
+    }
+    fn prepare(&mut self, channels: usize) {
+        self.chain.prepare(channels);
+    }
+}
+
 pub(crate) fn band_filters(bands: &[EqBand], rate: f32) -> Vec<Biquad> {
     bands.iter().filter(|b| b.on).map(|b| Biquad::new(b.kind, rate, b.freq, b.q, b.gain_db)).collect()
 }

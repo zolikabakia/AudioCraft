@@ -4401,8 +4401,7 @@ fn track_signal(
             }
             // offline renders (export, mixdown) may build in place
             if rebuild {
-                let rack = entry.0.clone();
-                entry.1.update(&rack, rate);
+                entry.1.update_offline(&entry.0, rate);
                 entry.1.auto_last.clear();
             }
         }

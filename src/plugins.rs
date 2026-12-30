@@ -684,7 +684,7 @@ impl Processor for PluginProc {
 }
 
 /// Generic parameter editor for a plug-in slot. Returns true when a value was committed.
-pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -> bool {
+pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>, rate: f32) -> bool {
     let Some(info) = info(id) else {
         ui.colored_label(
             egui::Color32::from_rgb(235, 170, 80),
@@ -701,11 +701,7 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -
         .spacing([8.0, 4.0])
         .show(ui, |ui| {
             for pi in info.params.iter() {
-                let cur = params
-                    .iter()
-                    .find(|(k, _)| k == pi.id)
-                    .map(|(_, v)| *v)
-                    .unwrap_or(pi.default);
+                let cur = crate::craftfx::saved_value(id, params, pi.id, rate).unwrap_or(pi.default);
                 crate::cw::label(ui, pi.name);
                 let mut v = cur;
                 let r = param_widget(ui, pi, &mut v);
@@ -715,10 +711,7 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>) -
                 // control's normalized form and came back a hair off, marking the session
                 // changed (ISSUES #531)
                 if r.changed() && (v - cur).abs() > f32::EPSILON {
-                    match params.iter_mut().find(|(k, _)| k == pi.id) {
-                        Some(e) => e.1 = v,
-                        None => params.push((pi.id.to_string(), v)),
-                    }
+                    crate::craftfx::save_value(params, pi.id, v);
                     changed = true;
                 }
             }

@@ -2,10 +2,55 @@
 //! the person chose craft's effects over AudioCraft's own (2026-12-25). An `Effect` keeps its
 //! settings as before (sessions, presets, automation and undo are unchanged); `settings` turns
 //! them into craft's parameters, converting the units. The effects craft has none of the same
-//! kind for stay AudioCraft's (docs/CRAFT-LIBS.md lists them and compares the rest).
+//! kind for stay AudioCraft's (docs/CRAFT-LIBS.md lists them and compares the rest), and so do
+//! single settings craft's effect has no way to play (`kept_original`).
 
+use crate::craftfx::run;
 use crate::dsp::{Effect, FilterKind, Processor};
-use craft_audio_dsp::AudioEffect;
+use craft_audio_dsp::{AudioEffect, ParamSpec};
+
+// What `settings` hands over beside craft's own parameters, all in dB; `CraftFx` plays them.
+/// A gain before craft's effect: a cut below what its input gain takes.
+const BEFORE: &str = "+before";
+/// A gain after it: what its output level can't hold.
+const AFTER: &str = "+after";
+/// The Dynamics' limit as heard after `AFTER` (craft's limiter works before it).
+const LIMIT: &str = "+limit";
+
+/// The highest level a knob or a lane of an effect gives.
+const LEVEL_TOP: f32 = 24.0;
+
+/// A stored level: a number, at most `top` dB.
+fn level(db: f32, top: f32) -> f32 {
+    if db.is_finite() { db.clamp(-150.0, top) } else { 0.0 }
+}
+
+/// An output level of `db`: craft's parameter `id` as far as its range (`-most`..`most` dB) goes,
+/// and the rest as a gain after the effect. Clamped alone, a lane fading a track to -60 dB stopped
+/// at craft's -24 (ISSUES #912).
+fn output(set: &mut dyn FnMut(&'static str, f32), id: &'static str, db: f32, most: f32) {
+    let db = level(db, LEVEL_TOP.max(most));
+    let own = db.clamp(-most, most);
+    set(id, own);
+    set(AFTER, db - own);
+}
+
+/// Knob ends where craft's effect stops short of 1.4.0's (which the Classic versions keep): the
+/// dialogs' ranges, and what `notes` tells about a stored value past them (ISSUES #921).
+pub mod top {
+    pub const LOW_MID_HZ: f32 = 1000.0;
+    pub const MID_HIGH_HZ: f32 = 8000.0;
+    pub const DEESS_HZ: f32 = 12_000.0;
+    pub const DEESS_DB: f32 = 24.0;
+    /// The De-Esser's threshold range (craft's -40..0 dB against the whole signal).
+    pub const DEESS_THRESHOLD: (f32, f32) = (-58.0, -18.0);
+    pub const FLANGER_MS: f32 = 4.7;
+    pub const SCIENTIFIC_ORDER: u32 = 12;
+    pub const NOISE_DB: f32 = 40.0;
+    pub const DELAY_MS: f32 = 2000.0;
+    pub const CABINET_HZ: f32 = 10_000.0;
+    pub const ATTACK_MS: f32 = 300.0;
+}
 
 /// The craft effect that plays these settings, each of its parameters handed to `set` (craft
 /// clamps every value to its range and reads NaN as the default, so no stored value can upset
@@ -64,6 +109,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
                         set("lp_on", on(b.on));
                         set("lp_freq", b.freq);
                     }
+                    // (one that is on and finds no slot: `kept_original` took the effect before)
                     _ => {}
                 }
             }
@@ -78,7 +124,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             }
             set("hp_slope", 0.0);
             set("lp_slope", 0.0);
-            set("master_gain", *master_db);
+            output(set, "master_gain", *master_db, 30.0);
             "parametric_eq_full"
         }
         Effect::Filter { kind, freq, q, gain_db } => {
@@ -98,7 +144,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("ratio", *ratio);
             set("attack", *attack_ms);
             set("release", *release_ms);
-            set("makeup", *makeup);
+            output(set, "makeup", *makeup, 40.0);
             // AudioCraft's compressor had a hard knee and a peak detector
             set("knee", 0.0);
             set("detector", 0.0);
@@ -108,6 +154,11 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("ceiling", *ceiling_db);
             set("input_gain", *input_boost);
             set("release", *release_ms);
+            // craft's ceiling goes down to -24 dB and its input gain to 0: below them the sound
+            // goes in that much louder and comes out that much quieter, or goes in quieter
+            let below = (-24.0 - level(*ceiling_db, 0.0)).max(0.0);
+            set(BEFORE, level(*input_boost, LEVEL_TOP).min(0.0) + below);
+            set(AFTER, -below);
             "limiter"
         }
         Effect::NoiseGate { threshold, attack_ms, release_ms, floor_db } => {
@@ -162,6 +213,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             "distortion"
         }
         Effect::DeHum { freq, harmonics, q } => {
+            // (any other frequency: `HumFilter`)
             set("frequency", if *freq >= 55.0 { 1.0 } else { 0.0 });
             set("harmonics", *harmonics as f32);
             set("q", *q);
@@ -200,7 +252,11 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
         }
         Effect::DeEsser { freq, threshold, reduction } => {
             set("frequency", *freq);
-            set("threshold", *threshold);
+            // AudioCraft's threshold was a level of the sibilance itself, craft's is how far it may
+            // lie below the whole sound: the same for a signal at the usual -18 dBFS, which puts
+            // the default (-30) on craft's own (-12). Handed over as it was, -30 counted most
+            // speech and music as sibilance (ISSUES #915)
+            set("threshold", *threshold + 18.0);
             set("reduction", *reduction);
             "deesser"
         }
@@ -214,7 +270,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
                 set(t, *thr);
                 set(r, *ratio);
             }
-            set("output", *makeup);
+            output(set, "output", *makeup, 18.0);
             "multiband_compressor"
         }
         Effect::DynamicsProcessing { gate_db, comp_db, ratio, ceiling_db, makeup } => {
@@ -240,7 +296,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("ratio", *ratio);
             set("attack", *attack_ms);
             set("release", *release_ms);
-            set("output", *makeup);
+            output(set, "output", *makeup, 30.0);
             "tube_compressor"
         }
         Effect::ChannelMixer { ll, lr, rl, rr } => {
@@ -265,7 +321,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             for (i, b) in IDS[..n].iter().enumerate() {
                 set(b, gains.get(i).copied().unwrap_or(0.0));
             }
-            set("gain", *master_db);
+            output(set, "gain", *master_db, 24.0);
             id
         }
         Effect::NotchFilter { freqs, depth_db, q } => {
@@ -298,7 +354,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("order", *order as f32);
             set("cutoff", *f1);
             set("high_cutoff", *f2);
-            set("gain", *gain_db);
+            output(set, "gain", *gain_db, 30.0);
             "scientific_filter"
         }
         Effect::FftFilter { points } => {
@@ -339,8 +395,9 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("eq_high", *high_db);
             set("exciter", pc(*exciter));
             set("widener", pc(*width));
-            // craft's maximizer drives up to 12 dB at 100 %
+            // craft's maximizer drives up to 12 dB at 100 %, and never down
             set("loudness", maximize_db / 12.0 * 100.0);
+            set(AFTER, level(*maximize_db, 0.0).min(0.0));
             set("reverb", 0.0);
             "mastering"
         }
@@ -370,6 +427,65 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
         }
         _ => return None,
     })
+}
+
+/// Why AudioCraft's original effect plays these settings and not craft's of the same kind: craft's
+/// has no way to play them, and would leave part of them out without a word (ISSUES #920, #923,
+/// #924). None for settings craft's effect plays.
+pub fn kept_original(e: &Effect) -> Option<&'static str> {
+    match e {
+        Effect::ParametricEq { bands, .. } => {
+            let of = |k: FilterKind| bands.iter().filter(|b| b.on && b.kind == k).count();
+            // the slots go to the bands in their order, on or off
+            let first = |k: FilterKind, n: usize| bands.iter().filter(|b| b.kind == k).take(n).filter(|b| b.on).count();
+            let fits = |k: FilterKind, n: usize| first(k, n) == of(k);
+            let all = fits(FilterKind::Peak, 5)
+                && [FilterKind::HighPass, FilterKind::LowShelf, FilterKind::HighShelf, FilterKind::LowPass].into_iter().all(|k| fits(k, 1))
+                && of(FilterKind::Notch) + of(FilterKind::BandPass) == 0;
+            (!all).then_some("These bands (a notch or band-pass, a second pass filter or shelf, or more than five peaks) play on AudioCraft's original equalizer: the newer one has no place for them.")
+        }
+        Effect::DeHum { freq, .. } if !on_mains(*freq) => {
+            Some("This frequency plays on AudioCraft's original DeHummer: the newer one removes 50 and 60 Hz hum only.")
+        }
+        Effect::FftFilter { points } if points.iter().filter(usable).count() > FFT_POINTS => {
+            Some("A curve of more than eight points plays on AudioCraft's original FFT Filter, so none of its detail is lost.")
+        }
+        _ => None,
+    }
+}
+
+/// A mains frequency, whose hum craft's DeHummer removes.
+fn on_mains(hz: f32) -> bool {
+    (hz - 50.0).abs() < 0.01 || (hz - 60.0).abs() < 0.01
+}
+
+/// What the dialog says about these settings: which engine plays them when it is not craft's, and
+/// each stored value past what craft's effect plays (a session from before 1.5.0, or a script).
+pub fn notes(e: &Effect) -> Vec<String> {
+    let mut out: Vec<String> = kept_original(e).map(str::to_string).into_iter().collect();
+    let mut cut = |what: &str, stored: f32, most: f32, unit: &str| {
+        if stored > most * 1.001 {
+            out.push(format!("{what} is stored as {stored:.0}{unit} and plays as {most:.0}{unit}, the most this effect does."));
+        }
+    };
+    match e {
+        Effect::Multiband { x1, x2, .. } => {
+            cut("Low / Mid", *x1, top::LOW_MID_HZ, " Hz");
+            cut("Mid / High", *x2, top::MID_HIGH_HZ, " Hz");
+        }
+        Effect::DeEsser { freq, reduction, .. } => {
+            cut("Center Frequency", *freq, top::DEESS_HZ, " Hz");
+            cut("Max Reduction", *reduction, top::DEESS_DB, " dB");
+        }
+        Effect::ChorusFlanger { flanger: true, depth_ms, .. } => cut("Width", *depth_ms, top::FLANGER_MS, " ms"),
+        Effect::ScientificFilter { order, .. } => cut("Order", *order as f32, top::SCIENTIFIC_ORDER as f32, ""),
+        Effect::SpectralRepair { mode: 0..=2, reduce_db, .. } => cut("Reduce By", *reduce_db, top::NOISE_DB, " dB"),
+        Effect::Delay { time_ms, .. } => cut("Delay Time", *time_ms, top::DELAY_MS, " ms"),
+        Effect::GuitarSuite { cab_hz, .. } => cut("Cabinet", *cab_hz, top::CABINET_HZ, " Hz"),
+        Effect::Compressor { attack_ms, .. } => cut("Attack", *attack_ms, top::ATTACK_MS, " ms"),
+        _ => {}
+    }
+    out
 }
 
 /// craft's parametric-equalizer band type for an AudioCraft filter kind.
@@ -423,22 +539,17 @@ fn dynamics_rack(set: &mut dyn FnMut(&'static str, f32), comp_db: f32, ratio: f3
 
 /// AudioCraft's Dynamics and Dynamics Processing apply their make-up before their limit, so the
 /// limit holds whatever the make-up (1.4.0: `clamp(x * gain * makeup, ceiling)`). craft's rack
-/// takes a make-up of 0 to 30 dB before its limiter and an output gain after it: a boost goes in
-/// as the make-up; a cut as the output, with the limiter raised by as much, which comes to the
-/// same. 1.5.0 and 1.6.0 sent the Dynamics' make-up to the 0..30 dB one, so a cut (an automation
-/// lane, a script) played up to 30 dB louder, and the Dynamics Processing's to the output, so a
-/// boost passed its limit and a cut came twice (1.7.0).
+/// takes a make-up of 0 to 30 dB before a limiter that goes down to -30 dB: below either, it
+/// works `up` dB louder than asked and `AFTER` takes that back, which comes to the same. Its
+/// limiter's threshold follows that gain while it glides (`CraftFx::process`): raised at once, the
+/// limit was passed until the gain had caught up (ISSUES #919).
 fn makeup_before_limit(set: &mut dyn FnMut(&'static str, f32), makeup_db: f32, limit_db: f32) {
-    let m = if makeup_db.is_finite() { makeup_db } else { 0.0 };
-    if m >= 0.0 {
-        set("comp_makeup", m);
-        set("output", 0.0);
-        set("lim_threshold", limit_db);
-    } else {
-        set("comp_makeup", 0.0);
-        set("output", m);
-        set("lim_threshold", (limit_db - m).min(0.0));
-    }
+    let (makeup, limit) = (level(makeup_db, 30.0), level(limit_db, 0.0));
+    let up = (-makeup).max(-30.0 - limit).max(0.0);
+    set("comp_makeup", makeup + up);
+    set("output", 0.0);
+    set(LIMIT, limit);
+    set(AFTER, -up);
 }
 
 /// craft's Surround Reverb as AudioCraft's studio and surround reverbs: `decay` (0..1) as their
@@ -452,12 +563,21 @@ fn surround_reverb(set: &mut dyn FnMut(&'static str, f32), decay: f32, predelay_
     set("wet", wet * 100.0);
 }
 
+/// The points craft's FFT Filter takes.
+const FFT_POINTS: usize = 8;
+
+/// A curve point that means something (a frequency and a level).
+fn usable(p: &&(f32, f32)) -> bool {
+    p.0 > 0.0 && p.0.is_finite() && p.1.is_finite()
+}
+
 /// AudioCraft's drawn curve onto craft's eight points (linear between them, as AudioCraft drew
 /// it, in dB over the logarithm of the frequency). A curve of two to eight points keeps them all,
-/// and the free points split the widest gaps on the line, so the curve stays the same; any other
-/// is read at eight points spread over its range.
+/// and the free points split the widest gaps on the line, so the curve stays the same; one of none
+/// or a single point, or not in the order of its frequencies, is read at eight points spread over
+/// its range. (A longer one stays AudioCraft's: `kept_original`.)
 fn fft_points(points: &[(f32, f32)], set: &mut dyn FnMut(&'static str, f32)) {
-    const IDS: [(&str, &str); 8] = [
+    const IDS: [(&str, &str); FFT_POINTS] = [
         ("p1_freq", "p1_gain"),
         ("p2_freq", "p2_gain"),
         ("p3_freq", "p3_gain"),
@@ -467,26 +587,25 @@ fn fft_points(points: &[(f32, f32)], set: &mut dyn FnMut(&'static str, f32)) {
         ("p7_freq", "p7_gain"),
         ("p8_freq", "p8_gain"),
     ];
-    let good = |p: &&(f32, f32)| p.0 > 0.0 && p.0.is_finite() && p.1.is_finite();
     let hz = |f: f32| f.clamp(20.0, 20_000.0);
-    let count = points.iter().filter(good).count();
-    let rising = points.iter().filter(good).zip(points.iter().filter(good).skip(1)).all(|(a, b)| hz(a.0) < hz(b.0));
-    let mut pts = [(0.0f32, 0.0f32); 8];
-    let mut n = 8;
-    if (2..=8).contains(&count) && rising {
-        for (slot, p) in pts.iter_mut().zip(points.iter().filter(good)) {
+    let count = points.iter().filter(usable).count();
+    let rising = points.iter().filter(usable).zip(points.iter().filter(usable).skip(1)).all(|(a, b)| hz(a.0) < hz(b.0));
+    let mut pts = [(0.0f32, 0.0f32); FFT_POINTS];
+    let mut n = FFT_POINTS;
+    if (2..=FFT_POINTS).contains(&count) && rising {
+        for (slot, p) in pts.iter_mut().zip(points.iter().filter(usable)) {
             *slot = (hz(p.0), p.1);
         }
         n = count;
     } else {
-        let (lo, hi) = points.iter().filter(good).fold((f32::INFINITY, 0.0f32), |(a, b), p| (a.min(hz(p.0)), b.max(hz(p.0))));
+        let (lo, hi) = points.iter().filter(usable).fold((f32::INFINITY, 0.0f32), |(a, b), p| (a.min(hz(p.0)), b.max(hz(p.0))));
         let (lo, hi) = if hi > lo * 1.01 { (lo.log2(), hi.log2()) } else { (20f32.log2(), 20_000f32.log2()) };
         for (i, p) in pts.iter_mut().enumerate() {
             let f = (lo + (hi - lo) * i as f32 / 7.0).exp2();
             *p = (f, curve_db(points, f));
         }
     }
-    while n < 8 {
+    while n < FFT_POINTS {
         // the widest gap (in log frequency) gets a point on the line halfway across
         let at = (1..n).max_by(|a, b| (pts[*a].0 / pts[*a - 1].0).total_cmp(&(pts[*b].0 / pts[*b - 1].0))).unwrap_or(1);
         let (a, b) = (pts[at - 1], pts[at]);
@@ -505,7 +624,7 @@ fn fft_points(points: &[(f32, f32)], set: &mut dyn FnMut(&'static str, f32)) {
 /// between its points, flat past the ends.
 fn curve_db(points: &[(f32, f32)], f: f32) -> f32 {
     let mut below: Option<(f32, f32)> = None;
-    for p in points.iter().filter(|p| p.0 > 0.0 && p.0.is_finite() && p.1.is_finite()) {
+    for p in points.iter().filter(usable) {
         if p.0 >= f {
             return match below {
                 Some(b) if p.0 > b.0 => b.1 + (p.1 - b.1) * (f / b.0).log2() / (p.0 / b.0).log2(),
@@ -517,6 +636,100 @@ fn curve_db(points: &[(f32, f32)], f: f32) -> f32 {
     below.map_or(0.0, |b| b.1)
 }
 
+/// A gain moving to a new value in a straight line over `GLIDE_MS`.
+#[derive(Clone, Copy)]
+struct Glide {
+    now: f32,
+    to: f32,
+    step: f32,
+}
+
+const GLIDE_MS: f32 = 20.0;
+
+impl Glide {
+    /// At `to`, without a glide.
+    fn at(to: f32) -> Glide {
+        Glide { now: to, to, step: 0.0 }
+    }
+
+    /// Glide to `to` from where it is.
+    fn toward(&mut self, to: f32, rate: f32) {
+        if to != self.to {
+            self.to = to;
+            self.step = (to - self.now) / (rate * GLIDE_MS * 0.001).max(1.0);
+        }
+    }
+
+    /// One frame on.
+    fn next(&mut self) -> f32 {
+        self.now += self.step;
+        if (self.step >= 0.0) == (self.now >= self.to) {
+            self.now = self.to;
+        }
+        self.now
+    }
+
+    fn moving(&self) -> bool {
+        self.now != self.to
+    }
+
+    /// The highest it is within the next `n` frames.
+    fn most(&self, n: usize) -> f32 {
+        if self.step > 0.0 { (self.now + self.step * n as f32).min(self.to) } else { self.now }
+    }
+
+    fn apply(&mut self, buf: &mut [Vec<f32>], frames: std::ops::Range<usize>) {
+        if !self.moving() {
+            if self.to != 1.0 {
+                for c in buf.iter_mut() {
+                    c[frames.clone()].iter_mut().for_each(|x| *x *= self.to);
+                }
+            }
+            return;
+        }
+        for i in frames {
+            let g = self.next();
+            for c in buf.iter_mut() {
+                c[i] *= g;
+            }
+        }
+    }
+}
+
+/// Stands in for an effect handed on (a type without data: nothing is allocated for it).
+struct Gone;
+
+impl AudioEffect for Gone {
+    fn id(&self) -> &'static str {
+        ""
+    }
+    fn params(&self) -> &'static [ParamSpec] {
+        &[]
+    }
+    fn set_param(&mut self, _: &str, _: f32) -> bool {
+        false
+    }
+    fn param(&self, _: &str) -> Option<f32> {
+        None
+    }
+    fn reset(&mut self) {}
+    fn process(&mut self, _: &mut [&mut [f32]]) {}
+}
+
+/// Parameters craft works out so much for that they are never set on the audio thread: the FFT
+/// Filter's curve (every point for each of thousands of bins, for each point moved) and the
+/// Convolution Reverb's room (its whole impulse, in the next block played). A processor with the
+/// new value is built off the audio thread and faded in (ISSUES #911, #916).
+fn heavy(id: &str, param: &str) -> bool {
+    id == "fft_filter" || id == "convolution_reverb" && param == "impulse"
+}
+
+/// The frames handled at once while two effects play, and while a limit follows a gain.
+const PIECE: usize = 512;
+const LIMIT_STEP: usize = 32;
+/// The fade from one effect to the next, in frames.
+const FADE: usize = 1024;
+
 /// A craft effect playing an AudioCraft effect's settings (`settings`).
 pub struct CraftFx {
     id: &'static str,
@@ -527,39 +740,98 @@ pub struct CraftFx {
     /// What `settings` handed over last, in its order: only a value that changed is set again
     /// (automation hands every setting over each block; a lookup by name each cost time).
     sent: Vec<(&'static str, f32)>,
+    /// What craft's ranges can't hold (`BEFORE`, `AFTER`).
+    before: Glide,
+    after: Glide,
+    /// The Dynamics' limit as heard, and craft's threshold set for it last.
+    limit: Option<f32>,
+    threshold: f32,
+    /// The effect taking over (a new curve or room), with the frames it has heard: silent until
+    /// its sound is whole, then faded in.
+    next: Option<(Box<dyn AudioEffect>, usize)>,
+    /// The newest one built since; it follows when `next` has taken over.
+    waiting: Option<Box<dyn AudioEffect>>,
+    /// Effects done with, handed back to be freed off the audio thread.
+    spent: Vec<Box<dyn AudioEffect>>,
+    /// `next`'s sound (room for `PIECE` frames a channel; only an effect with `heavy` settings).
+    scratch: Vec<Vec<f32>>,
 }
 
 impl CraftFx {
     /// The craft effect for `e` at `rate`, or None for an effect that stays AudioCraft's.
     pub fn new(e: &Effect, rate: f32) -> Option<CraftFx> {
-        let mut n = 0;
-        let id = settings(e, &mut |_, _| n += 1)?;
+        if kept_original(e).is_some() {
+            return None;
+        }
+        let id = settings(e, &mut |_, _| {})?;
         let fx = craft_audio_dsp::create_effect(id, rate, 2)?;
-        // (NaN: nothing sent yet)
-        let mut c = CraftFx { id, fx, rate, channels: 2, sent: vec![("", f32::NAN); n] };
-        c.take(e);
-        c.fx.reset();
+        let mut c = CraftFx {
+            id,
+            fx,
+            rate,
+            channels: 2,
+            sent: Vec::with_capacity(64),
+            before: Glide::at(1.0),
+            after: Glide::at(1.0),
+            limit: None,
+            threshold: f32::NAN,
+            next: None,
+            waiting: None,
+            spent: Vec::with_capacity(4),
+            scratch: vec![],
+        };
+        c.take(e, true);
+        c.settle();
         Some(c)
     }
 
-    /// Hand `e`'s settings to the effect; false when they need another craft effect.
-    fn take(&mut self, e: &Effect) -> bool {
-        let (fx, sent) = (&mut self.fx, &mut self.sent);
-        let mut i = 0;
-        let id = settings(e, &mut |k, v| {
-            match sent.get_mut(i) {
-                Some(s) if s.0 == k && s.1 == v => {}
-                Some(s) => {
-                    fx.set_param(k, v);
-                    *s = (k, v);
+    /// Start afresh with the settings as they are, everything they need worked out here.
+    fn settle(&mut self) {
+        (self.before, self.after) = (Glide::at(self.before.to), Glide::at(self.after.to));
+        self.follow_limit(0);
+        crate::craftfx::settle(self.fx.as_mut(), self.channels);
+        (self.next, self.waiting) = (None, None);
+        if heavy(self.id, "impulse") {
+            self.scratch = vec![vec![0.0; PIECE]; self.channels];
+        }
+    }
+
+    /// Hand `e`'s settings to the effect; false when they need another effect, or one worked out
+    /// off the audio thread (`here`: this is not the audio thread, so all of them are set here).
+    fn take(&mut self, e: &Effect, here: bool) -> bool {
+        if kept_original(e).is_some() {
+            return false;
+        }
+        let CraftFx { id, fx, rate, sent, before, after, limit, next, waiting, .. } = self;
+        let (mut i, mut refused) = (0, false);
+        let (mut pre, mut post) = (0.0, 0.0);
+        let now = settings(e, &mut |k, v| {
+            match k {
+                BEFORE => return pre = v,
+                AFTER => return post = v,
+                LIMIT => return *limit = Some(v),
+                _ => {}
+            }
+            let known = sent.get(i).is_some_and(|s| s.0 == k && s.1 == v);
+            if !known && !here && heavy(id, k) {
+                refused = true;
+            } else if !known {
+                for f in std::iter::once(&mut *fx).chain(next.as_mut().map(|n| &mut n.0)).chain(waiting.as_mut()) {
+                    f.set_param(k, v);
                 }
-                None => {
-                    fx.set_param(k, v);
+                match sent.get_mut(i) {
+                    Some(s) => *s = (k, v),
+                    None => sent.push((k, v)),
                 }
             }
             i += 1;
         });
-        id == Some(self.id)
+        // a shorter list sends less: what is past it is no longer what the effect holds, and the
+        // next longer one sends it again (ISSUES #917)
+        sent.truncate(i);
+        before.toward(crate::audio::undb(pre), *rate);
+        after.toward(crate::audio::undb(post), *rate);
+        now == Some(*id) && !refused
     }
 
     /// Make the effect again for `channels` channels, with the settings it has.
@@ -567,14 +839,22 @@ impl CraftFx {
         let Some(mut fx) = craft_audio_dsp::create_effect(self.id, self.rate, channels) else {
             return;
         };
-        for p in self.fx.params() {
-            if let Some(v) = self.fx.param(p.id) {
-                fx.set_param(p.id, v);
-            }
-        }
-        fx.reset();
+        copy_params(self.fx.as_ref(), fx.as_mut());
         self.fx = fx;
         self.channels = channels;
+        self.settle();
+    }
+
+    /// Craft's limiter follows the gain after it, so what is heard never passes the limit: its
+    /// threshold for the next `frames` frames.
+    fn follow_limit(&mut self, frames: usize) {
+        if let Some(limit) = self.limit {
+            let t = (limit - crate::audio::db(self.after.most(frames))).min(0.0);
+            if t != self.threshold {
+                self.threshold = t;
+                self.fx.set_param("lim_threshold", t);
+            }
+        }
     }
 
     /// The value craft's effect plays parameter `id` with (after its own clamping).
@@ -583,19 +863,70 @@ impl CraftFx {
         self.fx.param(id)
     }
 
-    /// The settings of `other` (the same craft effect), so this one keeps its sound.
-    fn copy_from(&mut self, other: &CraftFx) -> bool {
-        if other.id != self.id {
-            return false;
-        }
-        for p in other.fx.params() {
-            if let Some(v) = other.fx.param(p.id) {
-                self.fx.set_param(p.id, v);
+    /// Whether what `other` holds in heavy settings is what this one holds.
+    fn same_heavy(&self, other: &CraftFx) -> bool {
+        let id = self.id;
+        self.sent.iter().filter(|s| heavy(id, s.0)).eq(other.sent.iter().filter(|s| heavy(id, s.0)))
+    }
+
+    /// The light settings of `other` (the same craft effect), so this one keeps its sound.
+    fn copy_from(&mut self, other: &CraftFx) {
+        for f in std::iter::once(&mut self.fx).chain(self.next.as_mut().map(|n| &mut n.0)).chain(self.waiting.as_mut()) {
+            for (k, v) in other.sent.iter().filter(|s| !heavy(other.id, s.0)) {
+                f.set_param(k, *v);
             }
         }
+        self.before.toward(other.before.to, self.rate);
+        self.after.toward(other.after.to, self.rate);
+        self.limit = other.limit;
         // what it was handed is what this one holds now
         self.sent.clone_from(&other.sent);
-        true
+    }
+
+    /// `frames` of `buf` through the effect playing and the one taking over, which fades in once
+    /// it has heard enough to sound whole.
+    fn hand_over(&mut self, buf: &mut [Vec<f32>], frames: std::ops::Range<usize>) {
+        let n = frames.len();
+        let Some((next, heard)) = self.next.as_mut() else { return };
+        for (s, c) in self.scratch.iter_mut().zip(buf.iter()) {
+            s[..n].copy_from_slice(&c[frames.clone()]);
+        }
+        run(self.fx.as_mut(), buf, frames.clone());
+        let k = buf.len().min(self.scratch.len());
+        run(next.as_mut(), &mut self.scratch[..k], 0..n);
+        let whole = next.latency();
+        for i in 0..n {
+            let w = ((*heard + i) as f32 - whole as f32) / FADE as f32;
+            let w = w.clamp(0.0, 1.0);
+            for (s, c) in self.scratch.iter().zip(buf.iter_mut()) {
+                let x = &mut c[frames.start + i];
+                *x += (s[i] - *x) * w;
+            }
+        }
+        *heard += n;
+        if *heard >= whole + FADE
+            && let Some((next, _)) = self.next.take()
+        {
+            let old = std::mem::replace(&mut self.fx, next);
+            hand_back(&mut self.spent, old);
+            self.next = self.waiting.take().map(|w| (w, 0));
+        }
+    }
+}
+
+/// Put `old` where it is freed off the audio thread (its room is made beforehand).
+fn hand_back(spent: &mut Vec<Box<dyn AudioEffect>>, old: Box<dyn AudioEffect>) {
+    if spent.len() < spent.capacity() {
+        spent.push(old);
+    }
+}
+
+/// Every parameter of `from` on `to` (the same craft effect).
+fn copy_params(from: &dyn AudioEffect, to: &mut dyn AudioEffect) {
+    for p in from.params() {
+        if let Some(v) = from.param(p.id) {
+            to.set_param(p.id, v);
+        }
     }
 }
 
@@ -605,13 +936,36 @@ impl Processor for CraftFx {
             self.remake(buf.len());
         }
         let frames = buf.iter().map(Vec::len).min().unwrap_or(0);
-        crate::craftfx::run(self.fx.as_mut(), buf, frames);
+        let mut at = 0;
+        while at < frames {
+            let left = frames - at;
+            let n = if self.next.is_some() {
+                left.min(PIECE)
+            } else if self.limit.is_some() && self.after.moving() {
+                left.min(LIMIT_STEP)
+            } else {
+                left
+            };
+            let piece = at..at + n;
+            self.follow_limit(n);
+            self.before.apply(buf, piece.clone());
+            if self.next.is_some() {
+                self.hand_over(buf, piece.clone());
+            } else {
+                run(self.fx.as_mut(), buf, piece.clone());
+            }
+            self.after.apply(buf, piece);
+            at += n;
+        }
     }
     fn latency(&self) -> usize {
         self.fx.latency()
     }
     fn update(&mut self, e: &Effect) -> bool {
-        self.take(e)
+        self.take(e, false)
+    }
+    fn update_here(&mut self, e: &Effect) -> bool {
+        self.take(e, true)
     }
     fn prepare(&mut self, channels: usize) {
         if channels > self.channels {
@@ -619,10 +973,133 @@ impl Processor for CraftFx {
         }
     }
     fn retune(&mut self, fresh: &dyn Processor) -> bool {
-        fresh.as_any().downcast_ref::<CraftFx>().is_some_and(|f| self.copy_from(f))
+        let Some(f) = fresh.as_any().downcast_ref::<CraftFx>().filter(|f| f.id == self.id) else { return false };
+        // off the audio thread: a new curve is set here; a new room is not, as its impulse would
+        // be worked out by the next block played
+        if !self.same_heavy(f) {
+            if self.id != "fft_filter" {
+                return false;
+            }
+            copy_params(f.fx.as_ref(), self.fx.as_mut());
+        }
+        self.copy_from(f);
+        true
+    }
+    fn retune_mut(&mut self, fresh: &mut dyn Processor) -> bool {
+        let Some(f) = fresh.as_any_mut().downcast_mut::<CraftFx>().filter(|f| f.id == self.id) else { return false };
+        if !self.same_heavy(f) {
+            if f.channels < self.channels {
+                return false;
+            }
+            // `fresh` is freed off the audio thread: what this one is done with goes along
+            let new = std::mem::replace(&mut f.fx, Box::new(Gone));
+            for old in self.spent.drain(..) {
+                hand_back(&mut f.spent, old);
+            }
+            if self.next.is_none() {
+                self.next = Some((new, 0));
+            } else if let Some(old) = self.waiting.replace(new) {
+                hand_back(&mut f.spent, old);
+            }
+        }
+        self.copy_from(f);
+        true
     }
     fn tail(&self) -> usize {
         self.fx.latency() + self.fx.tail_samples()
+    }
+}
+
+/// AudioCraft's DeHummer: craft's for 50 and 60 Hz, 1.4.0's own notches for any other frequency (a
+/// lane, a script, a session from before 1.5.0; ISSUES #923). It changes between the two with a
+/// fade, so a lane sweeping over 50 Hz never restarts it.
+pub struct HumFilter {
+    craft: CraftFx,
+    own: crate::fxextra::HumNotches,
+    /// How much of `own` is heard: 0 craft's alone, 1 its own alone.
+    share: Glide,
+    /// The settings it plays: frequency, harmonics, Q.
+    set: (f32, u32, f32),
+    scratch: Vec<Vec<f32>>,
+}
+
+impl HumFilter {
+    /// None for any other effect.
+    pub fn new(e: &Effect, rate: f32) -> Option<HumFilter> {
+        let Effect::DeHum { freq, harmonics, q } = *e else { return None };
+        let mains = Effect::DeHum { freq: if on_mains(freq) { freq } else { 50.0 }, harmonics, q };
+        Some(HumFilter {
+            craft: CraftFx::new(&mains, rate)?,
+            own: crate::fxextra::HumNotches::new(rate, freq, harmonics, q),
+            share: Glide::at(if on_mains(freq) { 0.0 } else { 1.0 }),
+            set: (freq, harmonics, q),
+            scratch: vec![vec![0.0; PIECE]; 2],
+        })
+    }
+
+    /// The value craft's effect plays parameter `id` with.
+    #[cfg(test)]
+    pub fn param(&self, id: &str) -> Option<f32> {
+        self.craft.param(id)
+    }
+}
+
+impl Processor for HumFilter {
+    fn process(&mut self, buf: &mut [Vec<f32>]) {
+        if !self.share.moving() {
+            return if self.share.to == 0.0 { self.craft.process(buf) } else { self.own.process(buf) };
+        }
+        if self.scratch.len() < buf.len() {
+            self.prepare(buf.len());
+        }
+        let frames = buf.iter().map(Vec::len).min().unwrap_or(0);
+        for at in (0..frames).step_by(PIECE) {
+            let n = PIECE.min(frames - at);
+            let own = &mut self.scratch[..buf.len()];
+            for (s, c) in own.iter_mut().zip(buf.iter()) {
+                s.clear();
+                s.extend_from_slice(&c[at..at + n]);
+            }
+            self.own.process(own);
+            run(self.craft.fx.as_mut(), buf, at..at + n);
+            for i in 0..n {
+                let w = self.share.next();
+                for (s, c) in own.iter().zip(buf.iter_mut()) {
+                    c[at + i] += (s[i] - c[at + i]) * w;
+                }
+            }
+        }
+    }
+    fn update(&mut self, e: &Effect) -> bool {
+        let Effect::DeHum { freq, harmonics, q } = *e else { return false };
+        self.set = (freq, harmonics, q);
+        if on_mains(freq) {
+            self.share.toward(0.0, self.craft.rate);
+            return self.craft.take(e, false);
+        }
+        if self.share.now == 0.0 {
+            // (old sound in its filters from the last time)
+            self.own.clear();
+        }
+        self.own.set(freq, harmonics, q);
+        self.share.toward(1.0, self.craft.rate);
+        true
+    }
+    fn prepare(&mut self, channels: usize) {
+        self.craft.prepare(channels);
+        self.own.prepare(channels);
+        if self.scratch.len() < channels {
+            self.scratch.resize(channels, vec![0.0; PIECE]);
+        }
+    }
+    fn retune(&mut self, fresh: &dyn Processor) -> bool {
+        fresh.as_any().downcast_ref::<HumFilter>().is_some_and(|f| {
+            let (freq, harmonics, q) = f.set;
+            self.update(&Effect::DeHum { freq, harmonics, q })
+        })
+    }
+    fn tail(&self) -> usize {
+        self.craft.tail()
     }
 }
 
@@ -631,7 +1108,8 @@ impl Processor for CraftFx {
 pub fn response(e: &Effect, rate: f32) -> Option<impl Fn(f32) -> f32> {
     let c = CraftFx::new(e, rate)?;
     c.fx.response_db(1000.0)?;
-    Some(move |f: f32| c.fx.response_db(f64::from(f)).unwrap_or(0.0) as f32)
+    let own = crate::audio::db(c.before.to * c.after.to);
+    Some(move |f: f32| c.fx.response_db(f64::from(f)).unwrap_or(0.0) as f32 + own)
 }
 
 #[cfg(test)]
@@ -693,6 +1171,11 @@ mod tests {
         buf
     }
 
+    /// Whether craft's effect plays (the DeHummer's sits beside AudioCraft's own notches).
+    fn on_craft(p: &dyn Processor) -> bool {
+        p.as_any().is::<CraftFx>() || p.as_any().is::<HumFilter>()
+    }
+
     fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
     }
@@ -704,7 +1187,7 @@ mod tests {
             let craft = settings(&e, &mut |_, _| {}).is_some();
             assert_eq!(craft, !OURS.contains(&e.name()), "{}", e.name());
             let p = e.make(48_000.0);
-            assert_eq!(p.as_ref().as_any().downcast_ref::<CraftFx>().is_some(), craft, "{} plays on what it maps to", e.name());
+            assert_eq!(on_craft(p.as_ref()), craft, "{} plays on what it maps to", e.name());
         }
     }
 
@@ -716,7 +1199,8 @@ mod tests {
             let mut ids = vec![];
             let Some(id) = settings(&e, &mut |k, _| ids.push(k)) else { continue };
             let info = craft_audio_dsp::effect_info(id).unwrap_or_else(|| panic!("{}: no craft effect {id}", e.name()));
-            for k in ids {
+            // (`CraftFx` plays the gains and the limit itself)
+            for k in ids.into_iter().filter(|k| ![BEFORE, AFTER, LIMIT].contains(k)) {
                 assert!(info.params.iter().any(|p| p.id == k), "{}: {id} has no `{k}`", e.name());
             }
         }
@@ -803,7 +1287,7 @@ mod tests {
         }
         for e in old {
             let mut p = e.make(48_000.0);
-            assert_eq!(p.as_ref().as_any().downcast_ref::<CraftFx>().is_some(), !OURS.contains(&e.name()), "{}", e.name());
+            assert_eq!(on_craft(p.as_ref()), !OURS.contains(&e.name()), "{}", e.name());
             let out = run(p.as_mut(), tone(2, 8192));
             assert!(out.iter().flatten().all(|v| v.is_finite()), "{}", e.name());
         }
