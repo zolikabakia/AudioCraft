@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 87 open issues** (7 High, 49 Medium, 31 Low; 8 open, 12 fixed in part, 67 fixed and not verified yet).
+**On 2026-12-30: 96 open issues** (8 High, 56 Medium, 32 Low; 17 open, 17 fixed in part, 62 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -54,15 +54,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 924 | Effects and plug-ins | Medium | An FFT Filter curve with more than eight points loses its detail | Fixed | 2026-12-30 | 2026-12-30 |
 | 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Fixed | 2026-12-30 | 2026-12-30 |
 | 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Fixed | 2026-12-30 | 2026-12-30 |
-| 927 | Effects and plug-ins | Medium | The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
+| 927 | Effects and plug-ins | Medium | The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 928 | Effects and plug-ins | Low | The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
-| 929 | Effects and plug-ins | Medium | Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings | Fixed | 2026-12-30 | 2026-12-30 |
-| 930 | Effects and plug-ins | High | Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock | Fixed | 2026-12-30 | 2026-12-30 |
+| 929 | Effects and plug-ins | Medium | Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings | Fixed in part | 2026-12-30 | 2026-12-30 |
+| 930 | Effects and plug-ins | High | Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 931 | Effects and plug-ins | Medium | A Hard Limiter ceiling that jumps below -24 dB bursts louder for about 20 ms | Fixed | 2026-12-30 | 2026-12-30 |
-| 932 | Effects and plug-ins | Medium | An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve | Fixed | 2026-12-30 | 2026-12-30 |
+| 932 | Effects and plug-ins | Medium | An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 933 | Effects and plug-ins | Low | A new room or FFT curve not faded in yet is lost when the effect is made for more channels | Fixed | 2026-12-30 | 2026-12-30 |
 | 934 | Effects and plug-ins | Medium | A room or FFT curve changed while stopped is not what the next Play starts with | Fixed | 2026-12-30 | 2026-12-30 |
 | 935 | Effects and plug-ins | Low | A DeHummer lane returning to 50 or 60 Hz rings out old hum | Fixed | 2026-12-30 | 2026-12-30 |
+| 951 | Effects and plug-ins | High | A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves | Open | 2026-12-30 |  |
+| 952 | Effects and plug-ins | Medium | Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve | Open | 2026-12-30 |  |
+| 953 | Effects and plug-ins | Medium | An FFT Filter lane that swings quickly copies the effect on the audio thread | Open | 2026-12-30 |  |
+| 954 | Effects and plug-ins | Medium | Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window | Open | 2026-12-30 |  |
+| 955 | Effects and plug-ins | Medium | Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs | Open | 2026-12-30 |  |
+| 956 | Effects and plug-ins | Medium | A reverb room or FFT curve can still be built under the engine lock when a track worker is late | Open | 2026-12-30 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -78,9 +84,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 944 | Interface | Medium | Clicking an open group's header also picks its hidden tracks, so Delete removes them | Fixed | 2026-12-30 | 2026-12-30 |
 | 945 | Interface | Medium | Fit all tracks can blow up the heights of folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 946 | Interface | Medium | Delete can remove automation keyframes that were folded out of sight | Fixed | 2026-12-30 | 2026-12-30 |
-| 947 | Interface | Medium | Ctrl+Enter runs the Script window's script even when the window is closed | Fixed | 2026-12-30 | 2026-12-30 |
+| 947 | Interface | Medium | Ctrl+Enter runs the Script window's script even when the window is closed | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 948 | Interface | Medium | Dropping several files can put the later ones on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 949 | Interface | Low | The Track EQ graph in the track header is blank for some equalizer settings | Fixed | 2026-12-30 | 2026-12-30 |
+| 957 | Interface | Medium | Several files put on new tracks land in the order they finish loading | Open | 2026-12-30 |  |
+| 958 | Interface | Medium | Holding Ctrl+Enter still runs a script that was not in sight | Open | 2026-12-30 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -89,6 +97,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 868 | Tests and startup | Low | The rare failures #747, #748 and #763 are still unexplained after 1.0.2 | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 939 | Tests and startup | Low | The #911 test times blocks and can fail on a busy machine | Fixed | 2026-12-30 | 2026-12-30 |
 | 950 | Tests and startup | Low | Some track group checks cannot fail | Fixed | 2026-12-30 | 2026-12-30 |
+| 959 | Tests and startup | Low | The #948 test does not cover Insert Files | Open | 2026-12-30 |  |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -495,7 +504,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (25: 3 High, 16 Medium, 6 Low)
+## Effects and plug-ins (31: 4 High, 21 Medium, 6 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -734,10 +743,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 927. The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #951
 - **Fixed:** 2026-12-30, 1.7.2: confirmed in the code; the rack's Convolution Reverb and FFT Filter plug-ins hold craft's effect as the built-in ones do and get a new room or curve built off the audio thread. Test: `tests_fxcraft::issue927_a_plugins_room_is_built_elsewhere`
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
+- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: a lane on a rack reverb's room or an FFT Filter plug-in's curve still allocates in the callback and is not heard while it moves; exports lag (#952).
+- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #951
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/craftfx.rs` (`craft:convolution_reverb`): #911 fixed the effect in `src/fxcraft.rs`; the rack plug-in version still rebuilds its impulse in the callback.
@@ -762,10 +773,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 929. Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #955
 - **Fixed:** 2026-12-30, 1.7.2: a Rate Divide is written in Hz into the entry the older session already has, so the places of its lanes stay (`craftfx::save_value`). Test: `tests_fxcraft::issue929_a_rate_divide_leaves_the_lanes_alone`
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: the divide is stored in Hz at the session's rate, so another device rate plays another divide.
+- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #955
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/craftfx.rs:219`: Moving Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings (#925). `save_value` removes `sample_rate` from the middle of the plug-in's parameter list, but plug-in lanes address parameters by position (`p.N`, `src/dsp.rs:888` and `:948`), so every later parameter shifts by one.
@@ -776,10 +789,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 930. Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock (High)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #956
 - **Fixed:** 2026-12-30, 1.7.2: what an effect needs built (`dsp::Ready`: a reverb's room, an FFT curve) is worked out before the engine lock is taken and only put in place under it, for the rack, the effect dialog, the plug-in dock, the mix and Play. Test: `tests_fxcraft::issue930_nothing_is_built_under_the_engines_lock`, `tests_fxcraft::issue930_takes_says_what_update_does`
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: with a track worker late at that moment, the impulse is still built under the engine lock.
+- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #956
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/app.rs:5038`: #911 is only half solved: changing the Convolution Reverb's room in a file rack or effect dialog during playback can still drop out. The impulse is now built on the interface thread, but while it holds the engine lock (`set_rack` here, `set_preview` at `src/dialogs.rs:1466`, `sync_mix_chains` at `src/app.rs:4480`), and the audio callback gives up on a lock it does not get in time. Dragging an FFT Filter point now builds a whole new processor per frame under the same lock.
@@ -804,10 +819,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 932. An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #953
 - **Fixed:** 2026-12-30, 1.7.2: setting a value again forgets the rebuild that is under way for another one (`Chain::automate`). Test: `tests_fxcraft::issue932_a_late_curve_is_not_taken_back`
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: a lane swinging faster than the builder answers copies the effect on the audio thread.
+- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #953
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/dsp.rs:4595`: An FFT Filter lane that returns to its earlier value while a rebuild is out can stay on the wrong curve. `CraftFx::update` refuses the moved value, so a build is requested; when the lane goes back, `update` succeeds because `sent` still holds the old curve, but the outstanding request is not cancelled and its answer is still taken.
@@ -858,7 +875,79 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Reset craft's effect when `share.now == 1.0` and the fade towards it starts. **Test:** the failure above, failing without the fix.
 
-## Interface (18: 14 Medium, 4 Low)
+### - [ ] 951. A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/plugins.rs:680`: `PluginProc` now refuses these settings in `update`, so the lane goes through `Chain::request_rebuild` (`src/dsp.rs`). `Effect::same_shape` is never true for two `Effect::Plugin`, so the slot's spare cannot be reused, `e.clone()` runs in the callback, and the wait for the outstanding build is skipped.
+
+**Failure:** A track has `craft:convolution_reverb` with a lane moving `room_size` for a few seconds. Each block the whole parameter list is cloned on the audio thread and another impulse build is queued. The queue holds 256; once full, the refused copies are freed on the audio thread too. `take_built` only accepts the latest answer or the one it replaced, so the room stays on the old value until the lane stops and the backlog drains.
+
+**Fix:** Give `same_shape` and `copy_numbers_from` a `Plugin` arm (same id, same parameter names in the same order, same saved state; copy the values only), so the spare, the reserve and the one-build-at-a-time wait work for plug-ins as for the others. **Test:** through `render_mix` with a moving lane, counting allocations and checking that the room changes while the lane moves; it must fail without the fix. The #927 test calls the processor directly and never reaches this path.
+
+### - [ ] 952. Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/plugins.rs:652`: `PluginProc` has no `update_here`, so `Chain::update_offline` falls back to `update`, which now refuses these settings; a fresh processor is built for the block and queued as a crossfade.
+
+**Failure:** Export a session with a lane moving `p1_gain` of `craft:fft_filter`. Each automated block builds a new filter and puts it in `next` or replaces `waiting`; each curve needs the FFT latency plus 1024 frames to take over and the ones in between are dropped, so the file has late, stepped curves. Before 1.7.2 the plug-in took each value at its own block.
+
+**Fix:** Add `update_here` to `PluginProc` that forwards to `CraftFx::update_here`. **Test:** like the built-in FFT Filter's offline one, for both plug-ins, failing without the fix.
+
+### - [ ] 953. An FFT Filter lane that swings quickly copies the effect on the audio thread (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs:4608` (#932's fix): `automate` clears `asked` when the value goes back in place, but the slot's spare is still out with the cancelled build. The next move finds no spare and `asked == 0`, so `request_rebuild` skips both the wait and the reserve copy and runs `e.clone()`.
+
+**Failure:** An FFT Filter lane steps 0, -30, 0, -30 dB within a few blocks, faster than the builder answers. The first -30 takes the spare, the 0 clears `asked`, and the second -30 clones the points on the audio thread and sends another build. Every further swing repeats this and piles up builds.
+
+**Fix:** When the spare is missing and the effect holds lists, take the reserve, or wait for the cancelled build to bring its copy back; never clone there. Keep #932 solved: a cancelled build's answer must not be played. **Test:** several swings faster than the builder answers, counting allocations and builds, and the settled curve right at the end; failing without the fix.
+
+### - [ ] 954. Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:2809`: `ChainCache::wants` compares the chain's rack with the static rack only, which always differs once a lane has moved a setting. `sync_with` also compares it with the rack that has the lanes' values on it, and then changes nothing: each refresh builds a room or curve that is thrown away.
+
+**Failure:** A track plays with a lane moving `room_size` of `craft:convolution_reverb`, and the person drags a fader. On each frame of the drag `Ready::make` works out a whole impulse on the interface thread; `sync_with` then never takes it. The window lags for as long as both move.
+
+**Fix:** In `wants`, make the `with_lanes` rack first and skip the chain when `same_instances(had, &want)`, as `sync_with` does; one shared helper for the two is best. **Test:** `wants` is empty for a fader change while a lane has moved the setting, failing without the fix.
+
+### - [ ] 955. Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/craftfx.rs:222` (#929's fix): `save_value` turns the divide into Hz with the dialog's rate, which is the file's or session's (`src/rack.rs:1071`), while the live processor turns it back at the device's rate.
+
+**Failure:** A 44.1 kHz session with an old Bit Crusher plays on a 48 kHz device. Rate Divide set to 2 stores 22050 Hz and the player uses 48000 / 22050 = 2.18, so holds alternate between 2 and 3 samples. The dialog still shows 2 and an export at 44.1 kHz uses 2: playback and export sound different. In 1.7.1 it played as 2.
+
+**Fix:** Keep the divide itself, for example by renaming the entry to `rate_divide` in its place in the list so lane positions stay; lanes on that entry then need their Hz values converted, with undo putting both back. **Test:** a dialog rate that differs from the device's rate, and a lane on the entry and on the settings after it; failing without the fix.
+
+### - [ ] 956. A reverb room or FFT curve can still be built under the engine lock when a track worker is late (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:2801` (#930's fix): `ChainCache::wants` returns an empty list while late workers are busy, and the caller cannot tell that from 'nothing needed'. If the workers finish before the second lock, `sync_with` goes ahead with an empty `Ready` and makes every processor there. The same gap is between `owed_wants` and `catch_up_owed` (`src/engine.rs:2190`).
+
+**Failure:** A track worker is late with a block while the person picks another Convolution Reverb room. `ready_mix` finds the workers busy and makes nothing; they finish a moment later; `sync_mix_chains_with` finds the cache free and works out the impulse with the engine lock held. The callback misses the lock and plays silence.
+
+**Fix:** Have `wants` say 'busy' (an Option) and keep the sync owed for the next frame in that case, in both `ready_mix` and `ready_owed`. **Test:** a cache that is busy at `wants` and free at the sync builds nothing under the lock and catches up on a later frame; failing without the fix.
+
+## Interface (20: 16 Medium, 4 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -1084,10 +1173,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 947. Ctrl+Enter runs the Script window's script even when the window is closed (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #958
 - **Fixed:** 2026-12-30, 1.7.2: with the Script window closed or behind another tab, Ctrl+Enter and Ctrl+Shift+Enter show it first; the next press runs it. Test: `tests_script_window::issue947_the_shortcuts_run_only_the_script_in_sight`
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: the key's auto-repeat counts as the second press.
+- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #958
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/shortcuts.rs:43`: Ctrl+Enter anywhere in AudioCraft runs the Script window's script on the session, even when that window is closed. The shortcut is app-wide, and `script_run_window` checks only that the text is not empty. The text can be a draft restored from an earlier run of the program.
@@ -1124,7 +1215,31 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use the same fallback as `equi::parametric`, ideally through one shared function. **Test:** the failure above, failing without the fix.
 
-## Tests and startup (8: 1 Medium, 7 Low)
+### - [ ] 957. Several files put on new tracks land in the order they finish loading (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6080`: Several files dropped below the last track, dropped on the last track, or added with Insert Files land on new tracks in the order they finish decoding, not in the order given. `insert_path` hands every file past the last track the same `NEW_TRACK` marker, and `add_clip_at` turns it into a track only when that file's import ends (two decode at once, `imports.rs` MAX_DECODES). Before the #948 fix each file had its own place (n, n+1, n+2), so the order held. `issue948_several_files_skip_the_tracks_off_screen` only counts clips per track, so it misses this.
+
+**Failure:** Multitrack > Insert Files into a session with no tracks (or a drop below the last track) with 01-long.flac, 02-short.wav, 03-short.wav. 02 finishes first and becomes Track 1, 03 becomes Track 2, 01 becomes Track 3. In 1.7.1 they were Tracks 1, 2, 3 in the order chosen. A file that is already open, or one that waits for the Sample Rate Mismatch question, is also placed out of order.
+
+**Fix:** Give each further file its own place (for example `tracks.len()` + k, or a reserved order used at landing), and check which file is on which track in the test. **Test:** the failure above, failing without the fix.
+
+### - [ ] 958. Holding Ctrl+Enter still runs a script that was not in sight (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/layout.rs:736`: Holding Ctrl+Enter a moment too long still runs a script the person has not seen, so #947 is not fully fixed. The first press shows the Script window, and the keyboard's auto-repeat then counts as the next press. Neither `claim_button_keys`, `action_of_press` nor `take_pressed` looks at the event's `repeat` flag.
+
+**Failure:** The Script window is closed and holds last week's draft that changes every clip. The person holds Ctrl+Enter for about half a second. The first key event opens the panel, the first repeat event finds `shows(Script)` true, and the draft runs on the open session.
+
+**Fix:** Ignore repeated presses (`repeat: true`) for `script.run` and `script.trial`, and add a repeated press to the #947 test. **Test:** the failure above, failing without the fix.
+
+## Tests and startup (9: 1 Medium, 8 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1254,6 +1369,18 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 **Failure:** Remove the `s.track_folded(ti)` check from the clip loop at `ui_multi.rs:3573`: `folded_rows_take_no_clicks_hits_or_picks` still passes. REVIEW.md's checklist for tests names 'Tests that can't fail'.
 
 **Fix:** Click within 2 points of the header's lower edge, run the saved file through a copy of 1.1.0's track fields, and check that a recording places a take on the folded track. **Test:** the failure above, failing without the fix.
+
+### - [ ] 959. The #948 test does not cover Insert Files (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/tests_groups.rs:1075`: The #948 test does not cover Insert Files, though its comment says 'or inserted at once' and the issue names it as proof for both. It only drops files from outside; nothing runs `multitrack.insert_files`, whose start track (`on_screen_from` at `filecmds.rs:1513`) is a separate call site.
+
+**Failure:** Put `s.selected_track` back in place of `s.on_screen_from(s.selected_track)` at `filecmds.rs:1513`: Insert Files puts its first file on a folded track again, and `issue948_several_files_skip_the_tracks_off_screen` still passes.
+
+**Fix:** Run `multitrack.insert_files` with a folded or hidden current track and check where each file lands, or correct the comment and the issue's entry. **Test:** the failure above, failing without the fix.
 
 ## Build and release (0)
 

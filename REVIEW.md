@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(87).md](ISSUES(87).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(96).md](ISSUES(96).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -196,6 +196,8 @@ Last small run, 2026-12-24: fix run 1.0.5 (`c4e65a13`) fixed #879's rest, #880 a
 One cycle, 2026-12-30 (three were asked for first; the person then stopped it after one). Medium reviews of the diff `c4e65a13..4f34854b` (1.0.6 to 1.7.0), scripts and MCP (#885-#910) and effects and audio (#911-#926): 42 new, 6 High. Fix run 1.7.1 (`b591905c`): 41 set to Fixed (all six High), not validated yet; #893 did not reproduce and stays open for a check; two leftovers filed as #927 and #928. Windows 1252 passed (the loopback tests the firewall blocks were skipped), Linux 1273 passed. 65 on the list then, 43 of them fixed and waiting for validation.
 
 Cycle 2, 2026-12-30 (asked for by the person afterwards): medium reviews of 1.7.1's fixes (`2b8fc228..b591905c`, #929-#939) and of track groups and the interface in 1.0.6 to 1.7.0 (`c4e65a13..4f34854b`, #940-#950): 22 new, 1 High. #886, #897, #911, #912 and #925 go back to fixed in part. 87 on the list. Fix run 1.7.2 (`f2a8aaf5`, `678cf949`): #929-#950, #927, #928 and the five that came back set to Fixed (29, the High one included), not validated yet. As the builder reported: Windows 1274 passed (the loopback tests the firewall blocks were skipped), Linux 1295 passed, clippy clean, 528 effect settings bit-identical, stress no worse than 1.7.1. Still 87 on the list: 8 open, 12 fixed in part, 67 fixed and waiting for validation.
+
+Cycle 3, 2026-12-30 (the person: a cycle may start every 2.5 hours): two medium reviews of 1.7.2's fixes (`e7b7d00a..678cf949`), effects and assistant (#951-#956) and track groups and interface (#957-#959): 9 new, 1 High. #927, #929, #930, #932 and #947 go back to fixed in part. 96 on the list.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
