@@ -84,9 +84,12 @@ pub struct ScriptDoc {
     pub goto: Option<usize>,
     pub show_help: bool,
     pub help_query: String,
-    /// The draft on disk holds this version.
-    pub draft_version: u64,
+    /// The draft on disk holds this version (None: none does, a write failed).
+    pub draft_version: Option<u64>,
+    /// When it was last written, or tried.
     pub draft_at: Option<Instant>,
+    /// The Scripts folder's files, and when they were read (`kept_scripts`).
+    saved_list: Option<(Instant, Vec<(String, PathBuf)>)>,
     /// The colours laid out for (text hash, dark).
     layout_cache: Option<(u64, bool, LayoutJob)>,
     /// The last frame's galley (find, go to line).
@@ -96,7 +99,7 @@ pub struct ScriptDoc {
 impl ScriptDoc {
     /// A fresh document (a draft from before is read by `load_draft`).
     pub fn new() -> ScriptDoc {
-        ScriptDoc { name: "Untitled".into(), ..Default::default() }
+        ScriptDoc { name: "Untitled".into(), draft_version: Some(0), ..Default::default() }
     }
 
     /// The text differs from what was saved.
@@ -144,18 +147,21 @@ impl ScriptDoc {
     }
 
     /// The assistant's text goes in (the person is not typing and has no unsaved text of their
-    /// own): one undo step in the editor, its changed lines marked.
-    fn assistant_replace(&mut self, ctx: Option<&egui::Context>, text: String) -> usize {
-        let old: Vec<String> = self.text.split('\n').map(str::to_string).collect();
+    /// own, or it is a change of some lines of this very version): one undo step in the editor,
+    /// its changed lines marked. A `whole` new text takes the marks of the old one away.
+    fn assistant_replace(&mut self, ctx: Option<&egui::Context>, text: String, whole: bool) -> usize {
         add_editor_undo(ctx, &self.text);
-        self.text = text;
+        let old = std::mem::replace(&mut self.text, text);
+        let old: Vec<&str> = old.split('\n').collect();
         self.version += 1;
-        self.find_hit = None;
-        self.error_mark = None;
+        if whole {
+            self.find_hit = None;
+            self.error_mark = None;
+            self.assistant_lines.clear();
+        }
         let mut marked = 0;
-        self.assistant_lines.clear();
         for (i, l) in self.text.split('\n').enumerate() {
-            if old.get(i).map(String::as_str) != Some(l) && !l.trim().is_empty() {
+            if old.get(i) != Some(&l) && !l.trim().is_empty() {
                 self.assistant_lines.insert(i, l.to_string());
                 marked += 1;
             }
@@ -171,7 +177,7 @@ impl ScriptDoc {
             self.saved_text = String::new();
         }
         self.name = name;
-        self.assistant_replace(ctx, text)
+        self.assistant_replace(ctx, text, true)
     }
 
     // ---- the draft (unsaved text across closing and restarting)
@@ -185,11 +191,9 @@ impl ScriptDoc {
         let mut d = ScriptDoc::new();
         let Some(p) = Self::draft_path() else { return d };
         let Ok(bytes) = std::fs::read(&p) else { return d };
-        if bytes.len() > 4 * CODE_LIMIT {
-            return d;
-        }
         let Ok(v) = serde_json::from_slice::<Value>(&bytes) else { return d };
-        let s = |k: &str| v[k].as_str().filter(|t| t.len() <= CODE_LIMIT).map(str::to_string);
+        // whatever its length: a text too long to run is still the person's (ISSUES #900)
+        let s = |k: &str| v[k].as_str().map(str::to_string);
         d.text = s("text").unwrap_or_default();
         d.saved_text = s("saved_text").unwrap_or_default();
         d.name = s("name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Untitled".into());
@@ -197,11 +201,25 @@ impl ScriptDoc {
         d.path = s("path").map(PathBuf::from).filter(|p| scripts_dir().is_some_and(|dir| inside(&dir, p)));
         d.own_unsaved = d.unsaved();
         d.version = 1;
-        d.draft_version = 1;
+        d.draft_version = Some(1);
         d
     }
 
-    /// Write the draft (now).
+    /// The text can't run: it is longer than a script may be.
+    pub fn too_long(&self) -> bool {
+        self.text.len() > CODE_LIMIT
+    }
+
+    /// `saved_scripts`, read again once the last reading is a second old: the menus that list them
+    /// ask on every frame they are open (ISSUES #903).
+    pub fn kept_scripts(&mut self) -> &[(String, PathBuf)] {
+        if self.saved_list.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(1)) {
+            self.saved_list = Some((Instant::now(), saved_scripts()));
+        }
+        self.saved_list.as_ref().map_or(&[], |(_, l)| l)
+    }
+
+    /// Write the draft (now). A write that failed is tried again (`script_draft_tick`).
     pub fn save_draft(&mut self) {
         let Some(p) = Self::draft_path() else { return };
         let v = json!({
@@ -213,10 +231,21 @@ impl ScriptDoc {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = crate::audio::write_atomic(&p, v.to_string().as_bytes());
-        self.draft_version = self.version;
+        let written = crate::audio::write_atomic(&p, v.to_string().as_bytes()).is_ok();
+        self.draft_version = written.then_some(self.version);
         self.draft_at = Some(Instant::now());
     }
+
+    /// The saved files changed here (saved, renamed, deleted): the draft follows at once, or the
+    /// next start would show the old file's name and path (ISSUES #901), and so does the list.
+    fn files_changed(&mut self) {
+        self.saved_list = None;
+        self.save_draft();
+    }
+}
+
+fn wrote_note(lines: usize) -> String {
+    format!("Assistant wrote {lines} line{}", if lines == 1 { "" } else { "s" })
 }
 
 /// Put `text` as an undo point of the editor's own history (an assistant's write, Take It,
@@ -240,15 +269,29 @@ pub fn sanitize(text: &str) -> String {
     let t = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut out = String::with_capacity(t.len());
     for c in t.chars() {
-        let hidden = matches!(c as u32,
-            0x00AD | 0x061C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB);
-        if (c.is_control() && c != '\n' && c != '\t') || hidden {
+        if (c.is_control() && c != '\n' && c != '\t') || hidden(c) {
             out.push_str(&format!("\\u{{{:X}}}", c as u32));
         } else {
             out.push(c);
         }
     }
     out
+}
+
+/// Whether `c` shows as nothing, or turns the reading direction: soft hyphens, joiners, fillers
+/// (Hangul, Khmer, Mongolian), variation selectors, line and paragraph separators, bidirectional
+/// marks and Unicode tags (ISSUES #910).
+pub fn hidden(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x2028..=0x202E
+        | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
+/// A script text from an assistant, made safe to show (`sanitize`) and no longer than a script may
+/// be, before that and after (the escapes make it longer).
+fn assistant_code(raw: &str) -> Result<String, String> {
+    let code = if raw.len() > CODE_LIMIT { None } else { Some(sanitize(raw)).filter(|t| t.len() <= CODE_LIMIT) };
+    code.ok_or_else(|| format!("the script is longer than {} KB", CODE_LIMIT / 1024))
 }
 
 // ---- Luau colours
@@ -463,11 +506,15 @@ pub fn saved_scripts() -> Vec<(String, PathBuf)> {
     v
 }
 
+/// The biggest file the window opens: more than runs (`CODE_LIMIT`), so whatever it saved it
+/// can open again (ISSUES #900).
+pub const FILE_LIMIT: usize = 16 << 20;
+
 /// A script file's text: refused when it is too big, not text, or damaged.
 pub fn read_script_file(p: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(p).map_err(|e| format!("could not read {}: {e}", p.display()))?;
-    if meta.len() as usize > CODE_LIMIT {
-        return Err(format!("{} is too big for a script (more than {} KB)", p.display(), CODE_LIMIT / 1024));
+    if meta.len() > FILE_LIMIT as u64 {
+        return Err(format!("{} is too big for a script (more than {} MB)", p.display(), FILE_LIMIT >> 20));
     }
     let bytes = std::fs::read(p).map_err(|e| format!("could not read {}: {e}", p.display()))?;
     if bytes.contains(&0) {
@@ -494,10 +541,13 @@ impl App {
         });
     }
 
-    /// Keep the draft on disk (a moment after the last change).
-    pub fn script_doc_tick(&mut self) {
+    /// Keep the draft on disk: a moment after the last change, and `now` on closing (the last
+    /// words typed; ISSUES #902). A screenshot run shows an example in the window, which never
+    /// goes over the person's draft (ISSUES #905).
+    pub fn script_draft_tick(&mut self, now: bool) {
         let doc = &mut self.extra.script_doc;
-        if doc.version != doc.draft_version && doc.draft_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+        let due = now || doc.draft_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500));
+        if self.screenshot.is_none() && due && doc.draft_version != Some(doc.version) {
             doc.save_draft();
         }
     }
@@ -569,13 +619,16 @@ impl App {
         }
         std::fs::create_dir_all(&dir).map_err(|e| format!("could not make the Scripts folder: {e}"))?;
         let text = self.extra.script_doc.text.clone();
+        if text.len() > FILE_LIMIT {
+            return Err(format!("The script is too long to save (more than {} MB).", FILE_LIMIT >> 20));
+        }
         crate::audio::write_atomic(&path, text.as_bytes()).map_err(|e| format!("could not save the script: {e}"))?;
         let doc = &mut self.extra.script_doc;
         doc.saved_text = text;
         doc.own_unsaved = false;
         doc.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         doc.path = Some(path);
-        doc.save_draft();
+        doc.files_changed();
         self.status = format!("Script \"{}\" saved", self.extra.script_doc.name);
         Ok(())
     }
@@ -597,6 +650,7 @@ impl App {
             doc.path = Some(to);
             doc.name = safe;
         }
+        doc.files_changed();
         Ok(())
     }
 
@@ -613,6 +667,7 @@ impl App {
             doc.saved_text = String::new();
             doc.own_unsaved = doc.unsaved();
         }
+        doc.files_changed();
         Ok(())
     }
 
@@ -637,7 +692,7 @@ impl App {
             json!({"written": false, "beside": true, "message": "the person is typing or has unsaved text: your text waits beside theirs as \"Assistant's version\" until they take it or keep theirs", "version": doc.version})
         } else {
             let marked = doc.assistant_script(ctx, text, name);
-            doc.note = Some(format!("Assistant wrote {marked} line{}", if marked == 1 { "" } else { "s" }));
+            doc.note = Some(wrote_note(marked));
             json!({"written": true, "version": doc.version, "lines": marked})
         };
         if self.prefs.script_open_on_write {
@@ -670,12 +725,8 @@ impl App {
     /// replaced, based on `version`; never over the person's newer text.
     pub fn mcp_write_script(&mut self, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
         let base = args.get("version").and_then(|v| v.as_u64()).ok_or("version must be the version get_script gave (the text you based this on)")?;
-        let text = args.get("text").and_then(|v| v.as_str()).ok_or("text must be the script text")?;
-        if text.len() > CODE_LIMIT {
-            return Err(format!("the text is longer than {} KB", CODE_LIMIT / 1024));
-        }
-        let text = sanitize(text);
-        let name = args.get("name").and_then(|v| v.as_str()).map(|n| n.chars().filter(|c| !c.is_control()).take(64).collect::<String>()).filter(|n| !n.trim().is_empty());
+        let text = assistant_code(args.get("text").and_then(|v| v.as_str()).ok_or("text must be the script text")?)?;
+        let name = args.get("name").and_then(|v| v.as_str()).and_then(crate::script::script_name);
         let doc = &self.extra.script_doc;
         if base != doc.version {
             return Ok(json!({"written": false, "refused": "the window's text changed since that version: here it is as it is now; base your change on it", "version": doc.version, "text": doc.text}));
@@ -689,28 +740,15 @@ impl App {
                 if a == 0 || a > lines.len() + 1 || b + 1 < a || b > lines.len() {
                     return Err(format!("the lines must be within 1..{} (end_line = start_line - 1 inserts)", lines.len()));
                 }
-                let mut v: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
-                let new: Vec<String> = text.split('\n').map(str::to_string).collect();
-                v.splice(a - 1..b, new);
-                let joined = v.join("\n");
+                let joined = [&lines[..a - 1], &text.split('\n').collect::<Vec<_>>(), &lines[b..]].concat().join("\n");
                 if joined.len() > CODE_LIMIT {
                     return Err(format!("the script would be longer than {} KB", CODE_LIMIT / 1024));
                 }
                 // a range is based on this very version: it never lands over newer typing, so it
                 // goes in (the person sees it marked)
                 let doc = &mut self.extra.script_doc;
-                let old: Vec<String> = doc.text.split('\n').map(str::to_string).collect();
-                add_editor_undo(Some(ctx), &doc.text);
-                doc.text = joined;
-                doc.version += 1;
-                let mut marked = 0;
-                for (i, l) in doc.text.split('\n').enumerate() {
-                    if old.get(i).map(String::as_str) != Some(l) && !l.trim().is_empty() {
-                        doc.assistant_lines.insert(i, l.to_string());
-                        marked += 1;
-                    }
-                }
-                doc.note = Some(format!("Assistant wrote {marked} line{}", if marked == 1 { "" } else { "s" }));
+                let marked = doc.assistant_replace(Some(ctx), joined, false);
+                doc.note = Some(wrote_note(marked));
                 if self.prefs.script_open_on_write {
                     self.show_panel(crate::workspace::PanelId::Script);
                 }
@@ -722,16 +760,16 @@ impl App {
     }
 
     /// The code and options of an assistant's run_script: its `code` (shown in the window, or
-    /// beside it), or the window's text.
+    /// beside it), or the window's text. A trial needs no permission, so its code goes into the
+    /// window only when the assistant may write there without asking (ISSUES #887).
     pub fn script_assistant_run_code(&mut self, args: &Value, ctx: Option<&egui::Context>) -> Result<(String, RunOpts), String> {
         let mut opts = crate::script::opts_from_args(args)?;
-        match args.get("code").and_then(|v| v.as_str()) {
+        match args.get("code").filter(|v| !v.is_null()) {
             Some(code) => {
-                if code.len() > CODE_LIMIT {
-                    return Err(format!("the script is longer than {} KB", CODE_LIMIT / 1024));
+                let code = assistant_code(code.as_str().ok_or("code must be the script text")?)?;
+                if !opts.trial || self.mcp_writes_freely() {
+                    self.script_assistant_text(code.clone(), Some(opts.name.clone()), ctx);
                 }
-                let code = sanitize(code);
-                self.script_assistant_text(code.clone(), Some(opts.name.clone()), ctx);
                 Ok((code, opts))
             }
             None => {
@@ -786,12 +824,13 @@ impl App {
             if crate::cw::button(ui, "Save").on_hover_text("Save the script in the Scripts folder (it then shows under Multitrack > Scripts)").clicked() {
                 save = true;
             }
-            let saved = saved_scripts();
             crate::cmenu::combo(ui, 90.0, "Saved", |ui| {
+                // (the folder is read while the menu is open, not on every frame of the panel)
+                let saved = self.extra.script_doc.kept_scripts();
                 if saved.is_empty() {
                     crate::cw::label(ui, "No saved scripts yet");
                 }
-                for (name, p) in &saved {
+                for (name, p) in saved {
                     crate::cmenu::submenu(ui, name, |ui| {
                         if crate::cmenu::item(ui, true, "Open", "", "").clicked() {
                             after = Some(ScriptAfter::Open(p.clone()));
@@ -835,6 +874,9 @@ impl App {
             let mut line = d.name.clone();
             if d.unsaved() {
                 line.push_str(" \u{2022} not saved");
+            }
+            if d.too_long() {
+                line.push_str(&format!(" \u{2022} too long to run (over {} KB)", CODE_LIMIT / 1024));
             }
             if let Some(j) = &self.extra.script {
                 line = format!("Running \"{}\"... (the app stays usable; Stop ends it)", j.run.opts.name);
@@ -1208,6 +1250,8 @@ impl App {
                 crate::cw::text_as(ui, format!("Trial run of \"{}\": nothing was changed. Running it would make {} change(s):", r.name, r.changes.len()), crate::cw::Look::new().strong());
             } else if r.stale {
                 crate::cw::text_as(ui, "Not applied: the session changed while the script ran. Run it again.", crate::cw::Look::new().strong());
+            } else if r.applied && !r.undo_step {
+                crate::cw::text_as(ui, "Done. Only the playhead, the selection or folding changed: no undo step.", crate::cw::Look::new().strong());
             } else if r.applied {
                 crate::cw::text_as(ui, format!("Done: {} change(s), one undo step \"{}\" (Ctrl+Z outside the editor takes it back).", r.changes.len(), r.name), crate::cw::Look::new().strong());
             } else {

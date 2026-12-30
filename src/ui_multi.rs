@@ -3465,6 +3465,9 @@ impl App {
                 hist = Some("Move Group");
             }
         }
+        if matches!(hist, Some("Move Track" | "Duplicate Track" | "Move Group")) {
+            self.forget_track_picks();
+        }
         // while a track or a group is dragged, a line shows where it will land: set in, in the
         // group's colour and with a tick at its start, when it lands inside a group
         if let (MDrag::TrackMove { .. } | MDrag::GroupMove { .. }, Some(pp), Some(s)) =

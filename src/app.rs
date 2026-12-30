@@ -3358,11 +3358,19 @@ impl App {
             &mut self.session,
             self.session_hist.get(self.session_hist_pos),
         ) {
+            let order = s.track_ids();
             s.set_hist_state(t);
             self.session_hist_seen = s.revision;
+            if s.track_ids() != order {
+                self.forget_track_picks();
+            }
         }
-        // keyframes are selected by place: after an undo those places hold other keyframes,
-        // which Delete would remove (REVIEW item 142)
+        self.forget_picked_keys();
+    }
+
+    /// The envelopes were replaced (an undo, a script): keyframes are picked by place, and those
+    /// places now hold other keyframes, which Delete would remove (REVIEW item 142, ISSUES #906).
+    pub fn forget_picked_keys(&mut self) {
         self.multi_drag.key_sel = Default::default();
         self.multi_drag.key_sel_seen = Default::default();
     }
@@ -4545,17 +4553,17 @@ The take is still open; save it with File > Save As."
             || t.clips.iter().any(|c| c.rack.iter().any(|e| e.enabled))
     }
 
-    /// Start a track's render at `from` (session seconds), with a little pre-roll so its
-    /// effects already ring when the kept audio begins.
     /// The track as its pre-render renders it: clips, clip effects and (for a pre-fader rack)
-    /// the track's effects; the fader, pan, their automation, mute and routing act on it
-    /// afterwards, live.
+    /// the track's effects; the fader, pan, their automation, mute and solo (its own and its
+    /// group's) and routing act on it afterwards, live.
     fn prerender_copy(t: &crate::session::Track) -> crate::session::Track {
         let mut tr = t.clone();
         tr.volume_db = 0.0;
         tr.pan = 0.0;
         tr.mute = false;
         tr.solo = false;
+        // out of its group: a muted one made the kept render silence (ISSUES #913)
+        tr.group = None;
         tr.prerender = false;
         // the polarity is applied live with the fader: in the render too, it would cancel out
         tr.io.invert = false;
@@ -4582,6 +4590,8 @@ The take is still open; save it with File > Save As."
         tr
     }
 
+    /// Start a track's render at `from` (session seconds), with a little pre-roll so its
+    /// effects already ring when the kept audio begins.
     fn prerender_start(&self, t: &crate::session::Track, key: u64, from: f64) -> Option<PreCache> {
         let s = self.session.as_ref()?;
         let tr = Self::prerender_copy(t);
@@ -5685,8 +5695,7 @@ The take is still open; save it with File > Save As."
         self.pending_placements.clear();
         // what was selected or open in the old session never acts on the new one: its keyframe
         // places and track places mean other things there (REVIEW items 261, 141)
-        self.multi_drag.key_sel = Default::default();
-        self.multi_drag.key_sel_seen = Default::default();
+        self.forget_picked_keys();
         self.forget_track_windows();
         // Relink Media belongs to the session it was opened for
         self.relink = None;

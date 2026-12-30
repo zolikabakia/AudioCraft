@@ -594,3 +594,464 @@ fn every_effect_works_from_scripts_automation_and_undo() {
         }
     }
 }
+
+// ---- cycle 1 of the 1.7.1 fix run (#885-#910): the engine and the assistant's way in
+
+/// An assistant connected to `h`: its messages go into the server's queue, as the HTTP side puts
+/// them there.
+struct Wire(std::sync::mpsc::Sender<crate::mcp::McpRequest>);
+
+type Answer = std::sync::mpsc::Receiver<Option<serde_json::Value>>;
+
+impl Wire {
+    fn new(h: &mut Harness, level: u8, ask: bool) -> Wire {
+        let (server, tx) = crate::mcp::McpServer::for_test();
+        h.app.mcp.server = Some(server);
+        h.app.prefs.mcp_level = level;
+        h.app.prefs.mcp_confirm = ask;
+        let w = Wire(tx);
+        w.service(h);
+        w
+    }
+
+    fn service(&self, h: &mut Harness) {
+        let ctx = h.ctx.clone();
+        h.app.mcp_service(&ctx);
+    }
+
+    /// Send `msg` as it arrived `ago`, and let the app take it.
+    fn send_old(&self, h: &mut Harness, msg: serde_json::Value, ago: Duration) -> Answer {
+        let (reply, rx) = std::sync::mpsc::channel();
+        let arrived = Instant::now().checked_sub(ago).expect("a time in the past");
+        self.0.send(crate::mcp::McpRequest { msg, reply, arrived }).expect("the queue");
+        self.service(h);
+        rx
+    }
+
+    fn call(&self, h: &mut Harness, tool: &str, args: serde_json::Value) -> Answer {
+        self.send_old(h, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}), Duration::ZERO)
+    }
+}
+
+/// The running script to its end, a slice at a time.
+fn finish(h: &mut Harness) {
+    let t = Instant::now();
+    while h.app.extra.script.is_some() {
+        h.app.script_tick(None);
+        assert!(t.elapsed() < Duration::from_secs(30), "the script ends");
+    }
+}
+
+/// The answer's text ("" for an answer without a body).
+fn text_of(a: &Answer) -> String {
+    let v = a.try_recv().expect("answered").unwrap_or_default();
+    v.pointer("/result/content/0/text").or_else(|| v.pointer("/error/message")).and_then(|t| t.as_str()).unwrap_or("").to_string()
+}
+
+/// ISSUES #885: run_script as a notification (no id), with a null id or without jsonrpc never
+/// runs, whether the person is asked about changes or not.
+#[test]
+fn issue885_a_script_without_an_id_never_runs() {
+    for ask in [true, false] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, 2, ask);
+        let call = json!({"name": "run_script", "arguments": {"code": "for _, t in session.tracks() do t:remove() end"}});
+        for msg in [
+            json!({"jsonrpc": "2.0", "method": "tools/call", "params": call}),
+            json!({"jsonrpc": "2.0", "id": null, "method": "tools/call", "params": call}),
+            json!({"jsonrpc": "2.0", "id": 1.5, "method": "tools/call", "params": call}),
+            json!([{"jsonrpc": "2.0", "method": "tools/call", "params": call}]),
+        ] {
+            let a = w.send_old(&mut h, msg.clone(), Duration::ZERO);
+            finish(&mut h);
+            h.app.mcp.pending.clear();
+            assert_eq!(sess(&h).tracks.len(), 5, "nothing ran (ask: {ask}): {msg}");
+            assert_eq!(labels(&h).last().map(String::as_str), Some("Examples"), "{msg}");
+            if msg.is_object() && msg.get("id").is_none() {
+                assert!(matches!(a.try_recv(), Ok(None)), "a notification gets no answer");
+            }
+        }
+        let bad = w.send_old(&mut h, json!({"id": 3, "method": "tools/call", "params": call}), Duration::ZERO);
+        if ask {
+            let ctx = h.ctx.clone();
+            h.app.mcp_decide(1, &ctx);
+        }
+        finish(&mut h);
+        assert!(text_of(&bad).contains("jsonrpc"), "refused");
+        assert_eq!(sess(&h).tracks.len(), 5);
+    }
+}
+
+/// ISSUES #886: Allow for the Script window's own text shows that text, and allows it alone: a
+/// text put there meanwhile does not run. For run_script (code left out or null) and for the
+/// script.run command.
+#[test]
+fn issue886_allow_is_for_the_text_that_was_shown() {
+    for (tool, args) in [("run_script", json!({})), ("run_script", json!({"code": null})), ("run_command", json!({"id": "script.run"}))] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let doc = &mut h.app.extra.script_doc;
+        doc.text = "session.track(1).volume = -3".into();
+        doc.version += 1;
+        let a = w.call(&mut h, tool, args.clone());
+        let shown = h.app.mcp.pending.front().expect("asked").what.clone();
+        assert!(shown.contains("session.track(1).volume = -3"), "{tool}: the text is shown: {shown}");
+        h.app.extra.script_doc.text = "session.track(1):remove()".into();
+        h.app.mcp_decide(1, &ctx);
+        finish(&mut h);
+        assert_eq!(sess(&h).tracks.len(), 5, "{tool}: another text never runs");
+        assert!(text_of(&a).contains("changed while the person was asked"));
+        // the same text: it runs
+        h.app.extra.script_doc.text = "session.track(1).volume = -3".into();
+        let _a = w.call(&mut h, tool, args);
+        h.app.mcp_decide(1, &ctx);
+        finish(&mut h);
+        assert_eq!(sess(&h).tracks[0].volume_db, -3.0, "{tool}");
+    }
+}
+
+/// ISSUES #887: a trial needs no permission, so its code never replaces the window's text, unless
+/// the assistant may write there without asking.
+#[test]
+fn issue887_a_trial_leaves_the_window_alone() {
+    for (level, ask, writes) in [(0, false, false), (1, false, false), (2, true, false), (2, false, true)] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, level, ask);
+        h.app.extra.script_doc.text = "-- mine".into();
+        h.app.extra.script_doc.saved_text = "-- mine".into();
+        let a = w.call(&mut h, "run_script", json!({"code": "print(#session.tracks())", "trial": true}));
+        assert!(h.app.mcp.pending.is_empty(), "a trial never asks");
+        finish(&mut h);
+        assert!(text_of(&a).contains("5"), "the trial ran");
+        let text = h.app.extra.script_doc.text.clone();
+        assert_eq!(text != "-- mine", writes, "level {level}, ask {ask}: {text}");
+        assert!(h.app.extra.script_doc.pending.is_none());
+    }
+}
+
+/// ISSUES #888: a colour (or a point) table with an `__index` of the script's own is read raw: its
+/// function never runs inside AudioCraft's, where it crashed the app or looped for ever.
+#[test]
+fn issue888_metamethods_never_run_inside_the_api() {
+    let mut h = harness();
+    for body in ["return session.tempo()", "while true do end"] {
+        let odd = format!("setmetatable({{}}, {{__index = function() {body} end}})");
+        for set in [
+            format!("session.group_tracks({{session.track(1)}}).color = {odd}"),
+            format!("session.track(1).color = {odd}"),
+            format!("session.track(1):set_volume_points({{{odd}}})"),
+        ] {
+            let r = run(&mut h, &set);
+            assert!(!r.ok && r.time < Duration::from_millis(200), "{set}: {r:?}");
+            assert!(r.error.as_deref().is_some_and(|e| e.contains("must be a number")), "{set}: {r:?}");
+        }
+    }
+    let r = run(&mut h, "session.track(1).color = {r = 1, g = 2, b = 3}\nsession.track(2).color = {4, 5, 6}\nsession.group_tracks({session.track(3)}).color = {7, 8, 9}");
+    assert!(r.ok, "{r:?}");
+    assert_eq!((sess(&h).tracks[0].color, sess(&h).tracks[1].color, sess(&h).track_groups[0].color), ([1, 2, 3], [4, 5, 6], [7, 8, 9]));
+}
+
+/// ISSUES #889: a script that only reads leaves the playhead where playback took it, the
+/// selection where the person put it, and History (the last step's name, Redo) alone. One that
+/// sets the playhead moves it, without an undo step.
+#[test]
+fn issue889_a_reading_script_changes_nothing_while_playing() {
+    let mut h = harness();
+    run(&mut h, "session.track(1).volume = -6");
+    h.app.undo();
+    let steps = h.app.session_hist.len();
+    let (at, rev) = (labels(&h), sess(&h).revision);
+    let play = |h: &mut Harness, code: &str| {
+        h.app.script_start(code, opts("Reader"), "Reader".into()).map_err(|r| r.error).expect("starts");
+        let s = h.app.session.as_mut().unwrap();
+        (s.cursor, s.selection) = (12.5, Some((1.0, 2.0)));
+        finish(h);
+        h.app.extra.script_last.clone().expect("a report")
+    };
+    let r = play(&mut h, "for _, t in session.tracks() do print(t.name) end");
+    assert!(r.ok && !r.applied && r.changes.is_empty(), "{r:?}");
+    assert_eq!((sess(&h).cursor, sess(&h).selection), (12.5, Some((1.0, 2.0))), "the playhead and the selection stay");
+    assert_eq!((labels(&h), h.app.session_hist.len(), sess(&h).revision), (at.clone(), steps, rev), "History and Redo stay");
+    let r = play(&mut h, "session.set_playhead(3)");
+    assert!(r.ok && r.applied && !r.undo_step, "{r:?}");
+    assert_eq!((sess(&h).cursor, sess(&h).selection), (3.0, Some((1.0, 2.0))), "only what the script set");
+    assert_eq!((labels(&h), h.app.session_hist.len()), (at, steps), "a view is no step");
+    h.app.redo();
+    assert_eq!(sess(&h).tracks[0].volume_db, -6.0, "Redo still works");
+}
+
+/// ISSUES #890, #891, #898: no single library call or message of a script holds the window: a
+/// very long name is not compared with every name, plain searches take time that grows with the
+/// text only, a long pattern set is refused, and an error's text is short.
+#[test]
+fn issue890_891_898_long_texts_never_hold_the_window() {
+    for (what, code, want) in [
+        ("a long name", "session.track(1):add_effect(string.rep('a', 30000000))", "no effect is called 'aaa"),
+        ("a long setting", "session.track(1):add_effect('Delay'):set(string.rep('x', 20000000), 1)", "has no setting 'xxx"),
+        ("a long field", "print(session.track(1)[string.rep('y', 20000000)])", "a track has no 'yyy"),
+        ("a long error", "error(string.rep('x', 8000000))", "xxx"),
+        ("a pattern set", "string.find(string.rep('a', 20000000), '[' .. string.rep('b', 1000000) .. ']+$')", "with a [set]"),
+    ] {
+        let t = Instant::now();
+        let (r, longest) = longest_slice(code);
+        let e = r.error.clone().unwrap_or_default();
+        assert!(e.contains(want) && e.chars().count() < crate::script::ERROR_LIMIT + 50, "{what}: {} characters: {}", e.len(), e.chars().take(200).collect::<String>());
+        assert!(longest < Duration::from_millis(1500) && t.elapsed() < Duration::from_secs(5), "{what}: held {longest:?}");
+    }
+    for (what, code) in [
+        ("plain find", "assert(string.find(string.rep('a', 20000000), string.rep('a', 10000000) .. 'b', 1, true) == nil)"),
+        ("find without specials", "assert((string.rep('a', 20000000)):find(string.rep('a', 10000000) .. 'b') == nil)"),
+        ("split", "assert(#string.split(string.rep('a', 20000000), string.rep('a', 5000000) .. 'b' .. string.rep('a', 5000000)) == 1)"),
+    ] {
+        let (r, longest) = longest_slice(code);
+        assert!(r.ok && longest < Duration::from_millis(1500), "{what}: held {longest:?}: {:?}", r.error);
+    }
+}
+
+/// The searches that run here give what Luau's own give (ISSUES #891).
+#[test]
+fn issue891_searches_give_luaus_results() {
+    let mut h = harness();
+    let r = run(
+        &mut h,
+        r#"
+        local function same(a, b) assert(#a == #b, #a .. " / " .. #b); for i = 1, #a do assert(a[i] == b[i], tostring(a[i]) .. " / " .. tostring(b[i])) end end
+        same({("hello world"):find("wor")}, {7, 9})
+        same({("hello"):find("l", 1, true)}, {3, 3})
+        same({("hello"):find("l", 4)}, {4, 4})
+        same({("hello"):find("l", -2)}, {4, 4})
+        same({("hello"):find("h", -99)}, {1, 1})
+        same({("hello"):find("")}, {1, 0})
+        same({("hello"):find("", 6)}, {6, 5})
+        same({("a.b"):find(".", 1, true)}, {2, 2})
+        same({("a.b"):find(".")}, {1, 1})
+        same({("x=12"):find("(%w)=(%d+)")}, {1, 4, "x", "12"})
+        same({("a\0b"):find("\0", 1, true)}, {2, 2})
+        assert(("hello"):find("z") == nil and ("hello"):find("", 9) == nil and ("hello"):find("l", 9, true) == nil)
+        same(string.split("a, b, , c", ", "), {"a", "b", "", "c"})
+        same(string.split("aaaa", "aa"), {"", "", ""})
+        same(string.split("abc", ""), {"a", "b", "c"})
+        same(string.split("a,b"), {"a", "b"})
+        same(string.split("abc", "abcd"), {"abc"})
+        same({string.gsub("a-b-c", "-", "+")}, {"a+b+c", 2})
+        assert(("key = value"):match("^(%w+)") == "key")
+        local n = 0
+        for w in ("one two three"):gmatch("%a+") do n += 1 end
+        assert(n == 3)
+        assert(not pcall(string.find, "a", {}) and not pcall(string.find, "a", "a", {}) and not pcall(string.gsub, "a"))
+        "#,
+    );
+    assert!(r.ok, "{r:?}");
+}
+
+/// ISSUES #892: the clips a script copies and splits off have a memory limit of their own, and
+/// past it nothing is applied.
+#[test]
+fn issue892_copied_clips_have_a_memory_limit() {
+    for how in ["c:copy(i)", "c = c:split(c.start + 0.01)"] {
+        let mut h = harness();
+        {
+            let c = &mut h.app.session.as_mut().unwrap().tracks[0].clips[1];
+            c.env = (0..20_000).map(|i| (i as f64 * 1e-4, -6.0)).collect();
+            c.curves.env_h = vec![Default::default(); 20_000];
+        }
+        h.app.session_push("Points");
+        let r = run(&mut h, &format!("local c = session.track(1):clips()[2]\nfor i = 1, 19999 do {how} end"));
+        assert!(r.error.as_deref().is_some_and(|e| e.contains("clips it added need more than 64 MB")), "{how}: {r:?}");
+        assert_eq!(sess(&h).tracks[0].clips.len(), 3, "nothing applied");
+    }
+}
+
+/// ISSUES #893: a limit's error caught by `pcall` is still the end: nothing is applied.
+#[test]
+fn issue893_a_caught_limit_still_stops_the_script() {
+    let mut h = harness();
+    let r = run(&mut h, "session.track(1).volume = -20\npcall(print, string.rep('x', 70000))");
+    assert!(!r.ok && r.error.as_deref().is_some_and(|e| e.contains("printed more than")), "{r:?}");
+    assert_eq!(sess(&h).tracks[0].volume_db, 0.0, "a limit changes nothing");
+    assert_eq!(labels(&h).last().map(String::as_str), Some("Examples"));
+}
+
+/// ISSUES #894: the selected track is the same track after a script moved or removed others; one
+/// that is gone hands over to its neighbour.
+#[test]
+fn issue894_the_same_track_stays_selected() {
+    let mut h = harness();
+    let selected = |h: &Harness| sess(h).tracks[sess(h).selected_track].name.clone();
+    h.app.session.as_mut().unwrap().selected_track = 2;
+    assert!(run(&mut h, "session.track(1):remove()").ok);
+    assert_eq!(selected(&h), "Vocals");
+    assert!(run(&mut h, "session.track('Vocals'):move(1)").ok);
+    assert_eq!(selected(&h), "Vocals");
+    assert!(run(&mut h, "session.track('Vocals'):remove()").ok);
+    assert_eq!(selected(&h), "Bass", "the one now at its place");
+}
+
+/// ISSUES #895: a script whose request was given up (the client was told 504 and may send it
+/// again) is never applied, still running or just ended.
+#[test]
+fn issue895_a_late_script_is_never_applied() {
+    for code in ["session.track(1).volume = -9", "local n = 0\nwhile true do n += 1 end"] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, 2, false);
+        let a = w.call(&mut h, "run_script", json!({"code": code}));
+        let r = h.app.extra.script.as_mut().expect("running").reply.as_mut().expect("for the assistant");
+        r.arrived = Instant::now().checked_sub(crate::mcp::REPLY_WAIT).unwrap();
+        finish(&mut h);
+        assert!(text_of(&a).contains("stopped waiting"), "said");
+        assert_eq!(sess(&h).tracks[0].volume_db, 0.0, "not applied");
+        assert_eq!(labels(&h).last().map(String::as_str), Some("Examples"));
+    }
+}
+
+/// ISSUES #896: run_script passes the gate of every other tool: unknown arguments, a Save Changes
+/// question, a window waiting for the person, the level, and the rate limit.
+#[test]
+fn issue896_run_script_passes_the_same_gate() {
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, false);
+    let edit = json!({"code": "session.track(1).volume = -9"});
+    let refused = |h: &mut Harness, args: serde_json::Value, why: &str| {
+        let a = w.call(h, "run_script", args);
+        assert!(h.app.extra.script.is_none(), "{why}: nothing started");
+        let t = text_of(&a);
+        assert!(t.contains(why), "{why}: {t}");
+    };
+    refused(&mut h, json!({"code": "print(1)", "pad": "x"}), "takes no argument pad");
+    refused(&mut h, json!(["print(1)"]), "arguments must be an object");
+    h.app.dialog = Some(crate::app::Dialog::Gain { db: 0.0 });
+    refused(&mut h, edit.clone(), "waiting for the person");
+    h.app.dialog = None;
+    h.app.closing = true;
+    refused(&mut h, edit.clone(), "Save Changes");
+    h.app.closing = false;
+    h.app.prefs.mcp_level = 1;
+    refused(&mut h, edit.clone(), "permission");
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_rate_per_min = 3;
+    h.app.mcp.calls.clear();
+    for _ in 0..3 {
+        let _a = w.call(&mut h, "run_script", json!({"code": "print(1)", "trial": true}));
+        finish(&mut h);
+    }
+    refused(&mut h, edit, "too many requests");
+}
+
+/// ISSUES #897: the Allow window shows the code, the name and every other text as they will run:
+/// what is invisible or turns the reading direction is made visible, and a name is one short line.
+#[test]
+fn issue897_the_allow_window_shows_what_runs() {
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, true);
+    let shown = |h: &mut Harness, tool: &str, args: serde_json::Value| {
+        let _a = w.call(h, tool, args);
+        let what = h.app.mcp.pending.pop_front().expect("asked").what;
+        assert!(!what.chars().any(crate::script_panel::hidden), "{tool}: {what:?}");
+        what
+    };
+    let long = format!("Tidy\n\u{202E}{}", "n".repeat(200));
+    let what = shown(&mut h, "run_script", json!({"code": "--\u{202E} x\nsession.track(1):remove()", "name": long}));
+    assert!(what.contains("\\u{202E}"), "{what}");
+    let first = what.lines().next().unwrap();
+    assert!(first.contains("Tidynnn") && first.len() < 120, "a name of one short line: {first}");
+    shown(&mut h, "write_script", json!({"text": "print('\u{200B}')", "version": 0}));
+    let what = shown(&mut h, "set_track", json!({"track": 0, "name": "A\nB\u{2066}"}));
+    assert_eq!(what.lines().count(), 1, "{what}");
+}
+
+/// ISSUES #899: a group or a bus given as itself is that very one, whatever others are called.
+#[test]
+fn issue899_groups_and_busses_go_by_themselves() {
+    let mut h = harness();
+    let r = run(
+        &mut h,
+        "local a = session.group_tracks({session.track(1)}, 'Same')\nlocal b = session.group_tracks({session.track(2)}, 'Same')\nsession.track('Guitar').group = b\nassert(session.track('Guitar').group == b)\nsession.track('Guitar').group = nil\nassert(session.track('Guitar').group == nil)\nsession.track('Guitar').group = b\nassert(not pcall(function() session.track(1).group = session.track(2) end))",
+    );
+    assert!(r.ok, "{r:?}");
+    let s = sess(&h);
+    let g = |n: &str| s.tracks.iter().find(|t| t.name == n).unwrap().group;
+    assert!(g("Guitar").is_some() && g("Guitar") == g("Bass") && g("Guitar") != g("Drums"));
+    check_whole(s);
+    let r = run(&mut h, "local b = session.add_track({name = 'Reverb', bus = true})\nsession.track('Drums'):send(b, -6)\nlocal n = session.add_track({name = 'None', bus = true})\nsession.track('Bass'):send(n)");
+    assert!(r.ok, "{r:?}");
+    let s = sess(&h);
+    let target = |n: &str| s.tracks.iter().find(|t| t.name == n).map(|t| (t.send.on, t.send.target.clone())).unwrap();
+    let bus = |k: usize| crate::session::Session::bus_name_for(s.tracks.iter().filter(|t| t.bus).nth(k).unwrap().id);
+    assert_eq!(target("Drums"), (true, bus(1)), "the second Reverb");
+    assert_eq!(target("Bass"), (true, bus(2)), "a bus called None");
+}
+
+/// ISSUES #904: one more automation point leaves the other keyframes' curves and holds as they
+/// are, also in an envelope of more than 2000 points; one at the same time takes the new value.
+#[test]
+fn issue904_a_new_point_keeps_the_curves() {
+    use crate::curves::{Interp, set_interp};
+    let mut h = harness();
+    {
+        let t = &mut h.app.session.as_mut().unwrap().tracks[0];
+        t.vol_env = vec![(0.0, 0.0), (5.0, -6.0), (10.0, -12.0)];
+        t.auto.vol_h = vec![Default::default(); 3];
+        set_interp(&t.vol_env.clone(), &mut t.auto.vol_h, 0, Interp::Bezier);
+        set_interp(&t.vol_env.clone(), &mut t.auto.vol_h, 1, Interp::Hold);
+        t.auto.pan_env = (0..2500).map(|i| (i as f64, 0.5)).collect();
+        t.auto.pan_h = vec![Default::default(); 2500];
+    }
+    h.app.session_push("Curves");
+    let before = sess(&h).tracks[0].auto.vol_h.clone();
+    let r = run(&mut h, "local t = session.track(1)\nt:add_volume_point(30, -6)\nt:add_volume_point(10, -20)\nt:add_pan_point(7.5, -100)");
+    assert!(r.ok, "{r:?}");
+    let t = &sess(&h).tracks[0];
+    assert_eq!(t.vol_env, [(0.0, 0.0), (5.0, -6.0), (10.0, -20.0), (30.0, -6.0)]);
+    assert_eq!(t.auto.vol_h[..3], before[..], "the curve and the hold stay");
+    assert_eq!((t.auto.vol_h[0].interp(), t.auto.vol_h[1].interp()), (Interp::Bezier, Interp::Hold));
+    assert_eq!((t.auto.pan_env.len(), t.auto.pan_h.len()), (2501, 2501));
+    assert!(t.auto.pan_env.contains(&(7.5, -1.0)));
+    let r = run(&mut h, "session.track(1):add_volume_point(-1, 0)");
+    assert!(!r.ok, "a time before the start is refused");
+}
+
+/// ISSUES #906, #907, #908: what is picked by place is let go when the places change: keyframes
+/// after a script, rack effects after an assistant (or the Group Tracks command, or an undo of it)
+/// moved the tracks; and set_track with a group answers with the track's new index.
+#[test]
+fn issue906_907_908_picks_and_answers_follow_the_tracks() {
+    use crate::rack::RackTarget;
+    let mut h = harness();
+    h.app.multi_drag.key_sel.idx = vec![2];
+    assert!(run(&mut h, "session.track(1):set_volume_points({{0, 0}, {1, -3}, {2, -6}})").ok);
+    assert!(h.app.multi_drag.key_sel.idx.is_empty(), "no keyframe the person never picked is selected");
+
+    let w = Wire::new(&mut h, 2, false);
+    let pick = |h: &mut Harness| h.app.extra.rack_picked = (Some(RackTarget::Track(1)), vec![0, 1]);
+    let picked = |h: &Harness| h.app.extra.rack_picked.0.is_some();
+    // Drums and Bass in a group: Guitar (track 3) goes in after them, to track 2
+    assert!(run(&mut h, "session.group_tracks({session.track(1), session.track(2)}, 'Rhythm')").ok);
+    pick(&mut h);
+    let a = text_of(&w.call(&mut h, "set_track", json!({"track": 0, "mute": true})));
+    assert!(picked(&h) && !a.contains("moved"), "nothing moved: {a}");
+    let a = text_of(&w.call(&mut h, "set_track", json!({"track": 3, "group": "Rhythm"})));
+    assert!(a.contains("it is track 2 now"), "{a}");
+    assert_eq!(sess(&h).tracks[2].name, "Guitar");
+    assert!(!picked(&h), "the picks are let go");
+    pick(&mut h);
+    h.app.undo();
+    assert!(!picked(&h), "an undo that moves the tracks back too");
+    // the command: tracks 1 and 5 come together
+    let ids = [sess(&h).tracks[0].id, sess(&h).tracks[4].id];
+    h.app.session.as_mut().unwrap().picked_tracks = ids.to_vec();
+    pick(&mut h);
+    h.run("track.group").expect("groups");
+    assert!(!picked(&h), "Group Tracks too");
+}
+
+/// ISSUES #909: run_script is announced as what it is: it can delete, and twice is not once.
+#[test]
+fn issue909_run_script_is_announced_truthfully() {
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, false);
+    let a = w.send_old(&mut h, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), Duration::ZERO);
+    let v = a.try_recv().expect("answered").expect("a body");
+    let tool = v.pointer("/result/tools").and_then(|t| t.as_array()).and_then(|t| t.iter().find(|t| t["name"] == "run_script")).expect("listed").clone();
+    assert_eq!((&tool["annotations"]["destructiveHint"], &tool["annotations"]["idempotentHint"]), (&json!(true), &json!(false)));
+}

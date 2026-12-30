@@ -244,6 +244,7 @@ impl eframe::App for App {
         // start did not open them; a new start does (ISSUES #767)
         let left = crate::instance::taken_after_close(self.extra.open_requests.as_ref());
         crate::instance::open_in_new_start(&left);
+        self.script_draft_tick(true);
         self.plug_close_all();
         self.engine.shutdown();
         crate::plugins::shutdown_hosting();
@@ -557,7 +558,7 @@ impl eframe::App for App {
             self.script_tick(Some(&ctx));
         }
         // the Script window's unsaved text kept on disk (it survives closing and restarting)
-        self.script_doc_tick();
+        self.script_draft_tick(false);
         // panels in windows of their own (New Window, Undock Panel, dual monitor)
         self.float_windows(&ctx);
         // panels floating over the main window
@@ -1844,7 +1845,7 @@ impl App {
                     crate::cmenu::submenu(ui, "Scripts", |ui| {
                         this.menu_cmd(ui, true, "Script Window", "window.script", &ctx);
                         crate::cmenu::sep(ui);
-                        let saved = crate::script_panel::saved_scripts();
+                        let saved = this.extra.script_doc.kept_scripts().to_vec();
                         if saved.is_empty() {
                             let _ = crate::cmenu::item(ui, false, "No saved scripts yet", "", "");
                         }

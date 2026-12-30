@@ -337,7 +337,7 @@ fn saved_scripts_are_kept_safe() {
     // damaged, huge, non-text
     std::fs::write(dir.join("bin.luau"), [0u8, 1, 2, 3]).unwrap();
     std::fs::write(dir.join("bad.luau"), [0xFF, 0xFE, 0x41]).unwrap();
-    std::fs::write(dir.join("huge.luau"), vec![b'a'; crate::script::CODE_LIMIT + 1]).unwrap();
+    std::fs::write(dir.join("huge.luau"), vec![b'a'; crate::script_panel::FILE_LIMIT + 1]).unwrap();
     for f in ["bin.luau", "bad.luau", "huge.luau"] {
         assert!(crate::script_panel::read_script_file(&dir.join(f)).is_err(), "{f} refused");
     }
@@ -502,4 +502,129 @@ fn another_assistant_script_never_saves_over_the_open_one() {
         std::fs::remove_file(&file).unwrap();
         h.app.extra.script_doc.path = None;
     }
+}
+
+// ---- cycle 1 of the 1.7.1 fix run: the draft, the saved files, and what shows
+
+/// The draft as the next start reads it.
+fn next_start() -> crate::script_panel::ScriptDoc {
+    crate::script_panel::ScriptDoc::load_draft()
+}
+
+fn put_text(h: &mut Harness, t: &str) {
+    let d = &mut h.app.extra.script_doc;
+    d.text = t.into();
+    d.version += 1;
+    d.own_unsaved = true;
+}
+
+/// ISSUES #900: a text too long to run is kept across a restart, and one saved to a file opens
+/// again; the window says it can't run. An assistant's text is measured as it goes in (escapes
+/// make it longer).
+#[test]
+fn issue900_a_long_text_is_never_lost() {
+    let mut h = harness();
+    let long = format!("-- data\n{}", "x = 1\n".repeat(50_000));
+    assert!(long.len() > crate::script::CODE_LIMIT);
+    put_text(&mut h, &long);
+    h.app.extra.script_doc.save_draft();
+    let d = next_start();
+    assert!(d.text == long && d.unsaved(), "{} of {} bytes came back", d.text.len(), long.len());
+    assert!(painted(&mut h, "too long to run").is_some(), "the window says so");
+    assert!(h.app.script_run_window(false).is_err_and(|e| e.contains("longer than 256 KB")));
+    h.app.script_save(Some("Long one".into())).expect("saves");
+    let p = h.app.extra.script_doc.path.clone().unwrap();
+    assert!(crate::script_panel::read_script_file(&p).is_ok_and(|t| t == long), "and opens again");
+    h.app.script_delete(&p).unwrap();
+    // 100 KB of zero-width spaces are 800 KB once visible
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    let v = doc(&h).version;
+    let e = mcp(&mut h, "write_script", json!({"text": "\u{200B}".repeat(50_000), "version": v})).expect_err("too long as shown");
+    assert!(e.contains("longer than"), "{e}");
+}
+
+/// ISSUES #901: after a rename or a delete the next start shows the script as it is now.
+#[test]
+fn issue901_the_draft_follows_a_rename_and_a_delete() {
+    let mut h = harness();
+    put_text(&mut h, "print('fades')");
+    h.app.script_save(Some("Fades".into())).unwrap();
+    let old = h.app.extra.script_doc.path.clone().unwrap();
+    h.app.script_rename(&old, "Short fades").unwrap();
+    let new = h.app.extra.script_doc.path.clone().unwrap();
+    let d = next_start();
+    assert_eq!((d.name.as_str(), d.path.as_deref()), ("Short fades", Some(new.as_path())));
+    h.app.script_delete(&new).unwrap();
+    let d = next_start();
+    assert!(d.path.is_none() && d.unsaved() && d.text == "print('fades')", "the text stays, as unsaved");
+}
+
+/// ISSUES #902, #905: closing writes the last words typed, whenever the draft was last written;
+/// a screenshot run (which shows an example) never writes over the person's draft.
+#[test]
+fn issue902_905_closing_keeps_the_last_words_a_screenshot_nothing() {
+    use eframe::App as _;
+    let mut h = harness();
+    put_text(&mut h, "print('mine')");
+    let shot = h.app.screenshot.take();
+    h.app.script_draft_tick(false);
+    assert_eq!(next_start().text, "print('mine')");
+    // typed right after a write, then the window is closed
+    put_text(&mut h, "print('mine')\nprint('last words')");
+    h.app.script_draft_tick(false);
+    assert_eq!(next_start().text, "print('mine')", "(not yet: a moment after the last write)");
+    h.app.on_exit(None);
+    assert_eq!(next_start().text, "print('mine')\nprint('last words')");
+    // as `--scriptshot` runs
+    h.app.screenshot = shot;
+    put_text(&mut h, "-- an example");
+    h.app.script_draft_tick(true);
+    assert_eq!(next_start().text, "print('mine')\nprint('last words')", "the person's draft stays");
+}
+
+/// ISSUES #902: a draft that could not be written is not taken for written.
+#[test]
+fn issue902_a_failed_write_is_tried_again() {
+    let mut h = harness();
+    let p = crate::prefs::config_dir().unwrap().join("script-draft.json");
+    let _ = std::fs::remove_file(&p);
+    std::fs::create_dir_all(&p).unwrap(); // a folder in its place: no file can be written
+    put_text(&mut h, "print('kept')");
+    h.app.extra.script_doc.save_draft();
+    assert_eq!(doc(&h).draft_version, None, "not on disk");
+    std::fs::remove_dir(&p).unwrap();
+    h.app.screenshot = None;
+    h.app.script_draft_tick(true);
+    assert_eq!(next_start().text, "print('kept')");
+}
+
+/// ISSUES #903: the Scripts folder is read once for the many frames a menu is open, and again
+/// after a change made here.
+#[test]
+fn issue903_the_scripts_folder_is_not_read_every_frame() {
+    let mut h = harness();
+    let names = |h: &mut Harness| h.app.extra.script_doc.kept_scripts().iter().map(|s| s.0.clone()).collect::<Vec<_>>();
+    put_text(&mut h, "print(1)");
+    h.app.script_save(Some("Kept A".into())).unwrap();
+    let a = h.app.extra.script_doc.path.clone().unwrap();
+    assert!(names(&mut h).contains(&"Kept A".to_string()));
+    let b = a.with_file_name("Kept B.luau");
+    std::fs::write(&b, "print(2)").unwrap();
+    assert!(!names(&mut h).contains(&"Kept B".to_string()), "the list read a moment ago is shown");
+    h.app.script_delete(&a).unwrap();
+    let now = names(&mut h);
+    assert!(now.contains(&"Kept B".to_string()) && !now.contains(&"Kept A".to_string()), "a change here reads it again: {now:?}");
+    std::fs::remove_file(b).unwrap();
+}
+
+/// ISSUES #910: tags, variation selectors and fillers show as escapes too.
+#[test]
+fn issue910_every_invisible_character_shows() {
+    for c in ['\u{E0041}', '\u{E0001}', '\u{FE0F}', '\u{E0100}', '\u{034F}', '\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}', '\u{200B}', '\u{202E}'] {
+        let t = crate::script_panel::sanitize(&format!("session.track('Dr{c}ums')"));
+        assert_eq!(t, format!("session.track('Dr\\u{{{:X}}}ums')", c as u32));
+    }
+    let plain = "-- \u{e9}\u{4e2d}\u{1f3b5} \u{ac00}\tok\n";
+    assert_eq!(crate::script_panel::sanitize(plain), plain, "letters, signs and emoji stay");
 }

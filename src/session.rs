@@ -81,6 +81,17 @@ impl Clip {
         }
     }
 
+    /// About how much memory the clip needs: itself, its envelopes with their handles, and its
+    /// effects.
+    pub fn mem_bytes(&self) -> usize {
+        use std::mem::size_of;
+        let k = &self.curves;
+        let points = self.env.len() + self.pan_env.len() + k.fin_pts.len() + k.fout_pts.len();
+        let handles = k.env_h.len() + k.pan_h.len() + k.fin_h.len() + k.fout_h.len();
+        let effects: usize = self.rack.iter().map(|e| size_of::<EffectSlot>() + e.effect.heap_bytes()).sum();
+        size_of::<Clip>() + self.name.len() + points * size_of::<(f64, f32)>() + handles * size_of::<Handles>() + effects
+    }
+
     /// For tests: a plain clip of file `file_id` at `start`, `len` long, with no name, offset,
     /// gain, fades, envelopes, effects or automation curves (a test names only the fields it
     /// needs otherwise).
@@ -911,6 +922,11 @@ impl Session {
             markers: self.markers.clone(),
             metronome: self.metronome.clone(),
         }
+    }
+
+    /// The tracks' ids, in their order.
+    pub fn track_ids(&self) -> Vec<u64> {
+        self.tracks.iter().map(|t| t.id).collect()
     }
 
     /// Put an undo step's content back.

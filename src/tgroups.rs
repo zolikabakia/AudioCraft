@@ -290,6 +290,21 @@ impl Session {
         true
     }
 
+    /// Put track `i` into group `group` (after its last track), or with None out of its group
+    /// (just below it). Where the track is then.
+    pub fn set_track_group(&mut self, i: usize, group: Option<u64>) -> usize {
+        let t = &self.tracks[i];
+        let (id, cur) = (t.id, t.group);
+        if cur == group {
+            return i;
+        }
+        if let Some(g) = group.or(cur) {
+            let end = self.group_members(g).end;
+            self.move_track_to(i, end, group);
+        }
+        self.tracks.iter().position(|t| t.id == id).unwrap_or(i)
+    }
+
     /// Fold every group (or unfold every one); true when any changed.
     pub fn fold_all_groups(&mut self, folded: bool) -> bool {
         let ids: Vec<u64> = self.track_groups.iter().map(|g| g.id).collect();
@@ -396,8 +411,8 @@ impl Session {
         Ok(to)
     }
 
-    /// For a file with no place for groups (.sesx): every track carries what its group decided
-    /// (mute, solo) and the groups go. How many groups there were.
+    /// For a file with no place for groups (.sesx) and a bounce: every track carries what its group
+    /// decided (mute, solo) and the groups go. How many groups there were.
     pub fn flatten_track_groups(&mut self) -> usize {
         let n = self.track_groups.len();
         if n == 0 {

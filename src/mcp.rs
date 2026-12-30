@@ -149,6 +149,9 @@ pub struct McpRequest {
 /// How long the HTTP side waits for an answer before telling the client 504.
 pub const REPLY_WAIT: Duration = Duration::from_secs(75);
 
+/// The answer to a change that would come after `REPLY_WAIT`.
+pub const TOO_LATE: &str = "the answer came after the assistant stopped waiting, so nothing was changed; ask again";
+
 /// The HTTP server thread; dropping it stops it.
 pub struct McpServer {
     pub port: u16,
@@ -163,6 +166,13 @@ impl Drop for McpServer {
 }
 
 impl McpServer {
+    /// A server without a socket: what is sent to the queue arrives as the HTTP side hands it on.
+    #[cfg(test)]
+    pub fn for_test() -> (McpServer, mpsc::Sender<McpRequest>) {
+        let (tx, rx) = mpsc::channel();
+        (McpServer { port: 0, stop: Default::default(), rx }, tx)
+    }
+
     /// Listen on 127.0.0.1:`port` (0: any free port). `ctx` wakes the app when a request
     /// comes in.
     pub fn start(port: u16, token: String, ctx: Option<egui::Context>) -> Result<McpServer, String> {
@@ -883,11 +893,11 @@ fn tool_list() -> Value {
             "pan": {"type": "number", "minimum": -100, "maximum": 100},
             "mute": {"type": "boolean"},
             "solo": {"type": "boolean"},
-            "group": {"type": "string", "maxLength": 64, "description": "the track group to put it in, by name (a new group when none has that name); an empty name takes it out of its group"}
+            "group": {"type": "string", "maxLength": 64, "description": "the track group to put it in, by name (a new group when none has that name); an empty name takes it out of its group. A group's tracks stand side by side, so the track may move and the indices of the tracks between change: the answer gives its new index"}
          }), &["track"])},
         {"name": "run_script", "title": "Run a script",
-         "description": "Run a Luau script (see script_help for the API) on a copy of the multitrack session. Give `code` (it also shows in the person's Script window, or beside their text when they are typing or have unsaved text), or leave it out to run what is in the Script window. with no error its changes go in at once as ONE undoable step named \"Assistant: <name>\"; an error, a limit (10 s, 64 MB, 64 KB of output) or Stop changes nothing. trial = true runs it without applying and lists what would change (it only reads). The answer: output (what it printed), changes, error and line. If the person edits the session while it runs, nothing is applied (stale): run it again.",
-         "annotations": moves,
+         "description": "Run a Luau script (see script_help for the API) on a copy of the multitrack session. Give `code` (it also shows in the person's Script window, or beside their text when they are typing or have unsaved text; a trial's code only when you may write there without asking), or leave it out to run what is in the Script window. With no error its changes go in at once as ONE undoable step named \"Assistant: <name>\"; an error, a limit (10 s, 64 MB, 64 KB of output) or Stop changes nothing. trial = true runs it without applying and lists what would change (it only reads). The answer: output (what it printed), changes, error and line. If the person edits the session while it runs, nothing is applied (stale): run it again.",
+         "annotations": runs,
          "inputSchema": obj(json!({
             "code": {"type": "string", "description": "the script (Luau); left out: the Script window's text"},
             "name": {"type": "string", "maxLength": 64, "description": "a short name: the undo step and the person's Allow window show it"},
@@ -1137,7 +1147,7 @@ impl App {
                         shown: None,
                     });
                 }
-                None => self.mcp_answer(req.msg, req.reply, ctx),
+                None => self.mcp_answer(req, ctx),
             }
         }
         // unanswered for a minute: declined
@@ -1169,10 +1179,20 @@ impl App {
 
     /// A change that must wait for the person ("Ask me before each change"): what it is.
     pub(crate) fn mcp_waits_for_person(&self, msg: &Value) -> Option<String> {
-        if !self.prefs.mcp_confirm || self.mcp.allow_all {
+        if !self.mcp_asks() {
             return None;
         }
         self.mcp_waits_for_person_unchecked(msg)
+    }
+
+    /// Whether each change waits for the person's Allow.
+    fn mcp_asks(&self) -> bool {
+        self.prefs.mcp_confirm && !self.mcp.allow_all
+    }
+
+    /// Whether an assistant may write into the Script window without asking now.
+    pub(crate) fn mcp_writes_freely(&self) -> bool {
+        self.prefs.mcp_level >= 2 && !self.mcp_asks()
     }
 
     /// The changes in `msg` the person is asked about, described as they would run now.
@@ -1313,52 +1333,63 @@ impl App {
         // its client was told 504 and may have sent it again: never run twice (ISSUES.md #389)
         if p.arrived.elapsed() >= REPLY_WAIT {
             self.mcp_log(format!("refused (the assistant gave up waiting): {}", p.what));
-            let _ = p.reply.send(refuse(&p.msg, "the answer came after the assistant stopped waiting; ask again"));
+            let _ = p.reply.send(refuse(&p.msg, TOO_LATE));
             return;
         }
         let now = self.mcp_waits_for_person_unchecked(&p.msg);
         if now.is_some() && now.as_deref() != Some(p.what.as_str()) {
-            self.mcp_log(format!("refused (the session changed): {}", p.what));
-            let _ = p.reply.send(refuse(&p.msg, "the session changed while the person was asked; look again and ask again"));
+            self.mcp_log(format!("refused (the session or the script changed): {}", p.what));
+            let _ = p.reply.send(refuse(&p.msg, "the session or the script changed while the person was asked; look again and ask again"));
             return;
         }
         self.mcp_log(format!("allowed: {}", p.what));
-        self.mcp_answer(p.msg, p.reply, ctx);
+        self.mcp_answer(McpRequest { msg: p.msg, reply: p.reply, arrived: p.arrived }, ctx);
     }
 
     /// Answer a request: at once, or (run_script) when its script has run, a slice a frame,
     /// so the window never waits for it. A run_script inside a batch is refused (it would hold the
     /// window up).
-    fn mcp_answer(&mut self, msg: Value, reply: mpsc::Sender<Option<Value>>, ctx: &egui::Context) {
-        let script = |m: &Value| tool_call(m).is_some_and(|(n, _)| n == "run_script");
+    fn mcp_answer(&mut self, req: McpRequest, ctx: &egui::Context) {
+        let McpRequest { msg, reply, arrived } = req;
+        let script = |m: &Value| m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && tool_call(m).is_some_and(|(n, _)| n == "run_script");
         if msg.is_array() && each_request(&msg).iter().any(script) {
             let _ = reply.send(refuse(&msg, "run_script runs on its own: send it alone, not in a batch"));
             return;
         }
-        if msg.get("method").and_then(|v| v.as_str()) == Some("tools/call")
-            && let Some((name, args)) = tool_call(&msg)
-            && name == "run_script"
-            && call_level(&name, &args).is_some_and(|l| l <= self.prefs.mcp_level)
-        {
-            let started = self.script_assistant_run_code(&args, Some(ctx)).and_then(|(code, opts)| {
-                let label = format!("Assistant: {}", opts.name);
-                self.script_start(&code, opts, label).map_err(|r| r.error.unwrap_or_default())
-            });
-            match started {
-                Ok(()) => {
-                    self.mcp_log(format!("running: {}", describe_call(&name, &args).lines().next().unwrap_or("")));
-                    if let Some(j) = self.extra.script.as_mut() {
-                        j.reply = Some((msg, reply));
-                    }
-                }
-                Err(e) => {
-                    let _ = reply.send(Some(tool_answer(&msg, Err(e))));
-                }
-            }
+        if !script(&msg) {
+            let a = self.mcp_handle(&msg, ctx);
+            let _ = reply.send(a);
             return;
         }
-        let a = self.mcp_handle(&msg, ctx);
-        let _ = reply.send(a);
+        // a notification (no id) runs nothing: the person is never asked about one (ISSUES #885)
+        if let Err(answer) = request_head(&msg) {
+            let _ = reply.send(answer);
+            return;
+        }
+        let args = match call_args(tool_call(&msg).map(|c| c.1).unwrap_or_default()) {
+            Ok(a) => a,
+            Err(e) => {
+                let _ = reply.send(Some(rpc_error(&msg["id"], -32602, e)));
+                return;
+            }
+        };
+        // the same gate as every other tool (ISSUES #896)
+        let started = self.mcp_admit("run_script", &args).and_then(|()| self.script_assistant_run_code(&args, Some(ctx))).and_then(|(code, opts)| {
+            let label = format!("Assistant: {}", opts.name);
+            self.script_start(&code, opts, label).map_err(|r| r.error.unwrap_or_default())
+        });
+        match started {
+            Ok(()) => {
+                self.mcp_log(format!("running: {}", describe_briefly("run_script", &args)));
+                if let Some(j) = self.extra.script.as_mut() {
+                    j.reply = Some(crate::script::ScriptReply { msg, tx: reply, arrived });
+                }
+            }
+            Err(e) => {
+                self.mcp_log(format!("{}  refused: {e}", describe_briefly("run_script", &args)));
+                let _ = reply.send(Some(tool_answer(&msg, Err(e))));
+            }
+        }
     }
 
     /// Answer one JSON-RPC message or batch (`None` for notifications only).
@@ -1377,28 +1408,10 @@ impl App {
     }
 
     fn mcp_one(&mut self, m: &Value, ctx: &egui::Context) -> Option<Value> {
-        let Some(obj) = m.as_object() else {
-            return Some(rpc_error(&Value::Null, -32600, "invalid request: expected a JSON-RPC object"));
+        let (id, method) = match request_head(m) {
+            Ok(h) => h,
+            Err(answer) => return answer,
         };
-        let id = obj.get("id").cloned();
-        let Some(method) = obj.get("method").and_then(|v| v.as_str()) else {
-            // a response from the client (AudioCraft never asks it anything): nothing to answer
-            return match id {
-                Some(id) if !obj.contains_key("result") && !obj.contains_key("error") => {
-                    Some(rpc_error(&id, -32600, "invalid request: no method"))
-                }
-                _ => None,
-            };
-        };
-        let Some(id) = id else {
-            return None; // a notification (initialized, cancelled...)
-        };
-        if !(id.is_string() || id.is_i64() || id.is_u64()) {
-            return Some(rpc_error(&Value::Null, -32600, "the request id must be a string or an integer"));
-        }
-        if obj.get("jsonrpc").and_then(|v| v.as_str()) != Some("2.0") {
-            return Some(rpc_error(&id, -32600, "jsonrpc must be \"2.0\""));
-        }
         let ok = |r: Value| Some(json!({"jsonrpc": "2.0", "id": id.clone(), "result": r}));
         match method {
             "initialize" => {
@@ -1439,21 +1452,20 @@ impl App {
                     self.mcp_log(format!("unknown tool {name}"));
                     return Some(rpc_error(&id, -32602, &format!("unknown tool: {name}")));
                 }
-                let args = match given {
-                    Value::Null => json!({}),
-                    a if a.is_object() => a,
-                    _ => return Some(rpc_error(&id, -32602, "arguments must be an object")),
+                let args = match call_args(given) {
+                    Ok(a) => a,
+                    Err(e) => return Some(rpc_error(&id, -32602, e)),
                 };
                 let r = self.mcp_call(&name, &args, ctx);
+                let what = describe_briefly(&name, &args);
                 if r.is_ok() && call_level(&name, &args).is_some_and(|l| l >= 2) {
                     self.note_changes("assistant");
-                    self.status = format!("Assistant: {}", describe_call(&name, &args));
+                    self.status = format!("Assistant: {what}");
                 }
-                let line = match &r {
-                    Ok(_) => format!("{}  ok", describe_call(&name, &args)),
-                    Err(e) => format!("{}  refused: {e}", describe_call(&name, &args)),
-                };
-                self.mcp_log(line);
+                self.mcp_log(match &r {
+                    Ok(_) => format!("{what}  ok"),
+                    Err(e) => format!("{what}  refused: {e}"),
+                });
                 Some(tool_answer(m, r))
             }
             _ => Some(rpc_error(&id, -32601, &format!("unknown method {method}"))),
@@ -1525,6 +1537,17 @@ impl App {
         {
             d.push_str(&format!(" (keyframe at {:.3} s)", kf.0));
         }
+        // the window's text as it is now, when that is what runs: read before Allow, and
+        // compared again at Allow (ISSUES #886)
+        let window = match name {
+            "run_script" => args.get("code").is_none_or(Value::is_null),
+            "run_command" => args.get("id").and_then(|v| v.as_str()) == Some("script.run"),
+            _ => false,
+        };
+        if window {
+            let doc = &self.extra.script_doc;
+            d.push_str(&format!(" \"{}\" ({} lines):\n{}\n", doc.name, doc.text.lines().count(), crate::script_panel::sanitize(&doc.text)));
+        }
         // a command acts on the selection and the playhead as they are when it runs: they are
         // part of what is allowed (ISSUES.md #387)
         if name == "run_command" {
@@ -1547,9 +1570,9 @@ impl App {
         d
     }
 
-    /// Run one tool, with every guardrail.
-    /// A text answer is a JSON string; any other value is data (sent as structured content).
-    pub fn mcp_call(&mut self, name: &str, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
+    /// The guardrails every tool call passes before it does anything: known arguments, no Save
+    /// Changes question or window waiting for the person, the rate limit, the permission level.
+    fn mcp_admit(&mut self, name: &str, args: &Value) -> Result<(), String> {
         // only the arguments a tool declares: an unknown one could pad the Allow window's text
         // and hide what the call does (REVIEW item 212)
         if let (Some(obj), Some(known)) = (args.as_object(), tool_args(name)) {
@@ -1604,12 +1627,19 @@ impl App {
         if need >= 1 && self.dialog.is_some() {
             return Err("a window in AudioCraft is waiting for the person; try again once it is closed".into());
         }
+        Ok(())
+    }
+
+    /// Run one tool, with every guardrail (`mcp_admit`).
+    /// A text answer is a JSON string; any other value is data (sent as structured content).
+    pub fn mcp_call(&mut self, name: &str, args: &Value, ctx: &egui::Context) -> Result<Value, String> {
+        self.mcp_admit(name, args)?;
         match name {
             "get_state" => Ok(self.mcp_state()),
             "list_tracks" => Ok(json!({"tracks": self.mcp_tracks()})),
             "list_commands" => {
                 let v: Vec<Value> = crate::commands::all()
-                    .filter(|c| command_level(c.id).is_some_and(|l| l <= level))
+                    .filter(|c| command_level(c.id).is_some_and(|l| l <= self.prefs.mcp_level.min(3)))
                     .map(|c| json!({"id": c.id, "title": c.title, "doc": c.doc}))
                     .collect();
                 Ok(json!({"commands": v}))
@@ -1639,7 +1669,6 @@ impl App {
                         return Err("save it once yourself first: assistants never choose where files go".into());
                     }
                 }
-                let had_dialog = self.dialog.is_some();
                 // an assistant's Copy or Cut is no reason to replace what the person put on the
                 // system clipboard (ISSUES #617): a note its command left is dropped
                 let had_note = self.extra.copied_note.is_some();
@@ -1648,7 +1677,7 @@ impl App {
                     self.extra.copied_note = None;
                 }
                 ran?;
-                if !had_dialog && self.dialog.is_some() {
+                if self.dialog.is_some() {
                     return Ok(format!("ran {id}; it opened a dialog in AudioCraft that waits for the person").into());
                 }
                 Ok(format!("ran {id}").into())
@@ -1686,7 +1715,11 @@ impl App {
             }
             "set_track" => {
                 let s = self.session.as_mut().ok_or("no session is open")?;
+                let order = s.track_ids();
                 let r = op_set_track(s, args)?;
+                if s.track_ids() != order {
+                    self.forget_track_picks();
+                }
                 self.session_push("Assistant: Track");
                 Ok(r)
             }
@@ -2319,6 +2352,40 @@ fn tool_call(m: &Value) -> Option<(String, Value)> {
     Some((name, p.get("arguments").cloned().unwrap_or(Value::Null)))
 }
 
+/// A tool call's arguments: an object (left out or null: none).
+fn call_args(given: Value) -> Result<Value, &'static str> {
+    match given {
+        Value::Null => Ok(json!({})),
+        a if a.is_object() => Ok(a),
+        _ => Err("arguments must be an object"),
+    }
+}
+
+/// A request's id and method; or, for what is no request to run, the answer to it: none for a
+/// notification (initialized, cancelled...) and for a response from the client (AudioCraft never
+/// asks it anything), an error for a malformed one.
+fn request_head(m: &Value) -> Result<(Value, &str), Option<Value>> {
+    let bad = |id: &Value, why: &str| Err(Some(rpc_error(id, -32600, why)));
+    let Some(obj) = m.as_object() else {
+        return bad(&Value::Null, "invalid request: expected a JSON-RPC object");
+    };
+    let id = obj.get("id");
+    let Some(method) = obj.get("method").and_then(|v| v.as_str()) else {
+        return match id {
+            Some(id) if !obj.contains_key("result") && !obj.contains_key("error") => bad(id, "invalid request: no method"),
+            _ => Err(None),
+        };
+    };
+    let Some(id) = id else { return Err(None) };
+    if !(id.is_string() || id.is_i64() || id.is_u64()) {
+        return bad(&Value::Null, "the request id must be a string or an integer");
+    }
+    if obj.get("jsonrpc").and_then(|v| v.as_str()) != Some("2.0") {
+        return bad(id, "jsonrpc must be \"2.0\"");
+    }
+    Ok((id.clone(), method))
+}
+
 /// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
 fn is_edit(msg: &Value) -> bool {
     // a notification (no id) never runs a tool: it is no edit (REVIEW item 91)
@@ -2790,29 +2857,27 @@ pub(crate) fn op_set_track(s: &mut crate::session::Session, args: &Value) -> Res
     if changed.is_empty() {
         return Err("nothing to change: give name, volume_db, pan, mute, solo or group".into());
     }
+    let mut now = i;
     if let Some(name) = group_req {
-        let cur = s.tracks[i].group;
         if name.is_empty() {
-            // out of its group, just below it
-            if let Some(g) = cur {
-                let end = s.group_members(g).end;
-                s.move_track_to(i, end, None);
-            }
+            now = s.set_track_group(i, None);
         } else if let Some(g) = s.track_groups.iter().find(|g| g.name == name).map(|g| g.id) {
-            if cur != Some(g) {
-                let end = s.group_members(g).end;
-                s.move_track_to(i, end, Some(g));
-            }
+            now = s.set_track_group(i, Some(g));
         } else {
+            // a new group stands where its one track was
             let id = s.tracks[i].id;
             if let Some(g) = s.group_tracks(&[id])
                 && let Some(gm) = s.track_group_mut(g)
             {
                 gm.name = name;
             }
+            now = s.tracks.iter().position(|t| t.id == id).unwrap_or(i);
         }
     }
-    let msg = format!("track {i} {}", changed.join(", "));
+    let mut msg = format!("track {i} {}", changed.join(", "));
+    if now != i {
+        msg.push_str(&format!("; it moved to its group's place: it is track {now} now, and the tracks between moved by one"));
+    }
     Ok(msg.into())
 }
 
@@ -3004,6 +3069,26 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
     // the same keyframes again left it marked modified, ISSUES #501)
     let msg = format!("{what}: {n} keyframes{}", if curved > 0 { format!(", {curved} curved or held") } else { String::new() });
     Ok(msg.into())
+}
+
+/// Add one keyframe ([seconds, value], a straight line) to an envelope; the others keep their
+/// values, curves and holds. One already at that time takes the new value. For scripts.
+pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> Result<Value, String> {
+    let param = args.get("param").and_then(|v| v.as_str()).ok_or("param must be \"volume\" or \"pan\"")?;
+    let k = key_spec(args.get("keyframe").unwrap_or(&Value::Null), None)?;
+    let (n, key) = {
+        let e = env_target(s, args, param, true)?;
+        let v = crate::audio::fit(k.v / e.scale, e.lo, e.hi);
+        match e.env.iter_mut().find(|p| (p.0 - k.t).abs() < 1e-6) {
+            Some(p) => p.1 = v,
+            None => {
+                crate::curves::insert_key(e.env, e.hs, k.t, v);
+            }
+        }
+        (e.env.len(), e.key.clone())
+    };
+    show_lane(s, args, param, key.as_deref(), n);
+    Ok(json!(n))
 }
 
 /// Delete track `track` (busses pointing at it go back to the Master). Shared by the assistant's tool and scripts (`src/script.rs`).
@@ -3227,31 +3312,29 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
     Some(t["inputSchema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
 }
 
-/// A short readable description of a tool call for the log and the Allow window.
+/// A short readable description of a tool call for the Allow window. Text from the assistant shows
+/// as it will run: what is invisible is made visible first (ISSUES #897).
 fn describe_call(name: &str, args: &Value) -> String {
+    let text_arg = |k: &str| args.get(k).and_then(|v| v.as_str()).map(crate::script_panel::sanitize);
     match name {
         // the script's name and its whole code: the person reads it before allowing it
         "write_script" => {
-            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let text = text_arg("text").unwrap_or_default();
             let lines = match (args.get("start_line").and_then(|v| v.as_u64()), args.get("end_line").and_then(|v| v.as_u64())) {
                 (Some(a), Some(b)) => format!(" lines {a}-{b}"),
                 _ => String::new(),
             };
             format!("write into the Script window{lines} ({} lines):\n{text}", text.lines().count())
         }
-        "run_script" if args.get("code").is_none() => {
-            let trial = args.get("trial").and_then(|v| v.as_bool()) == Some(true);
-            format!("{} the script in the Script window", if trial { "trial-run (nothing applied)" } else { "run" })
-        }
         "run_script" => {
-            let code = args.get("code").and_then(|v| v.as_str()).unwrap_or("");
-            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("script");
-            let trial = args.get("trial").and_then(|v| v.as_bool()) == Some(true);
-            format!(
-                "{} the script \"{name}\" ({} lines):\n{code}",
-                if trial { "trial-run (nothing applied)" } else { "run" },
-                code.lines().count()
-            )
+            let run = if args.get("trial").and_then(|v| v.as_bool()) == Some(true) { "trial-run (nothing applied)" } else { "run" };
+            match text_arg("code") {
+                Some(code) => {
+                    let name = args.get("name").and_then(|v| v.as_str()).and_then(crate::script::script_name).unwrap_or_else(|| "Script".into());
+                    format!("{run} the script \"{name}\" ({} lines):\n{code}", code.lines().count())
+                }
+                None => format!("{run} the script in the Script window"),
+            }
         }
         "run_command" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("?");
@@ -3272,11 +3355,17 @@ fn describe_call(name: &str, args: &Value) -> String {
     }
 }
 
-/// An argument's value for the Allow window: a very long text shows its start and its length
-/// (only that value is shortened, never another argument).
+/// `describe_call` for the log and the status bar: a script's code, below its first line, is left
+/// out.
+fn describe_briefly(name: &str, args: &Value) -> String {
+    describe_call(name, args).lines().next().unwrap_or("").trim_end_matches(':').to_string()
+}
+
+/// An argument's value for the Allow window, on one line: a very long text shows its start and its
+/// length (only that value is shortened, never another argument).
 fn shown_value(v: &Value) -> String {
     let t = match v {
-        Value::String(s) => format!("\"{s}\""),
+        Value::String(s) => format!("\"{}\"", crate::script_panel::sanitize(s).replace('\n', "\\n")),
         _ => v.to_string(),
     };
     let n = t.chars().count();

@@ -1026,6 +1026,22 @@ impl Effect {
         )
     }
 
+    /// About how much memory the settings need besides the `Effect` itself.
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::{size_of, size_of_val};
+        match self {
+            Effect::Extra(inner) => size_of::<Effect>() + inner.heap_bytes(),
+            Effect::ParametricEq { bands, .. } => size_of_val(bands.as_slice()),
+            Effect::GraphicEq { gains: l, .. } | Effect::NotchFilter { freqs: l, .. } => size_of_val(l.as_slice()),
+            Effect::FftFilter { points } | Effect::PhaseShifter { points, .. } => size_of_val(points.as_slice()),
+            Effect::Plugin { params, .. } | Effect::Imported { params, .. } => {
+                let state = if let Effect::Plugin { state: Some(b), .. } = self { b.len() } else { 0 };
+                state + params.iter().map(|(n, _)| size_of::<(String, f32)>() + n.len()).sum::<usize>()
+            }
+            _ => 0,
+        }
+    }
+
     /// The same effect with lists of the same lengths (`copy_numbers_from` can copy into it).
     pub fn same_shape(&self, o: &Effect) -> bool {
         match (self, o) {

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 63 open issues** (6 High, 32 Medium, 25 Low; 49 open, 12 fixed in part, 2 fixed and not verified yet).
+**On 2026-12-30: 63 open issues** (6 High, 32 Medium, 25 Low; 22 open, 12 fixed in part, 29 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,28 +11,28 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 913 | Audio engine | High | A pre-rendered track in a muted group stays silent after the group is unmuted | Open | 2026-12-30 |  |
-| 914 | Audio engine | High | Bounce Track can write a silent file when the session has track groups | Open | 2026-12-30 |  |
+| 913 | Audio engine | High | A pre-rendered track in a muted group stays silent after the group is unmuted | Fixed | 2026-12-30 | 2026-12-30 |
+| 914 | Audio engine | High | Bounce Track can write a silent file when the session has track groups | Fixed | 2026-12-30 | 2026-12-30 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 885 | MCP | High | An assistant's run_script without an id runs with no Allow window | Open | 2026-12-30 |  |
-| 886 | MCP | Medium | Allow for run_script without code does not show or re-check the window's text | Open | 2026-12-30 |  |
-| 887 | MCP | Medium | A trial run_script overwrites the Script window's text at the look-only level | Open | 2026-12-30 |  |
-| 888 | MCP | High | A script's group colour with an __index function crashes or freezes AudioCraft | Open | 2026-12-30 |  |
-| 889 | MCP | Medium | A read-only script run during playback moves the playhead back and renames the last undo step | Open | 2026-12-30 |  |
-| 890 | MCP | Medium | A very long mistyped name in a script freezes the window (did_you_mean) | Open | 2026-12-30 |  |
-| 891 | MCP | Medium | A plain string.find in a script can freeze the window for hours | Open | 2026-12-30 |  |
-| 892 | MCP | Medium | clip:copy and split go past the script's memory limit | Open | 2026-12-30 |  |
+| 885 | MCP | High | An assistant's run_script without an id runs with no Allow window | Fixed | 2026-12-30 | 2026-12-30 |
+| 886 | MCP | Medium | Allow for run_script without code does not show or re-check the window's text | Fixed | 2026-12-30 | 2026-12-30 |
+| 887 | MCP | Medium | A trial run_script overwrites the Script window's text at the look-only level | Fixed | 2026-12-30 | 2026-12-30 |
+| 888 | MCP | High | A script's group colour with an __index function crashes or freezes AudioCraft | Fixed | 2026-12-30 | 2026-12-30 |
+| 889 | MCP | Medium | A read-only script run during playback moves the playhead back and renames the last undo step | Fixed | 2026-12-30 | 2026-12-30 |
+| 890 | MCP | Medium | A very long mistyped name in a script freezes the window (did_you_mean) | Fixed | 2026-12-30 | 2026-12-30 |
+| 891 | MCP | Medium | A plain string.find in a script can freeze the window for hours | Fixed | 2026-12-30 | 2026-12-30 |
+| 892 | MCP | Medium | clip:copy and split go past the script's memory limit | Fixed | 2026-12-30 | 2026-12-30 |
 | 893 | MCP | Medium | A script over the edit or print limit can still be applied when pcall catches the error | Open | 2026-12-30 |  |
-| 894 | MCP | Medium | After a script adds, moves or removes tracks, another track is selected | Open | 2026-12-30 |  |
-| 895 | MCP | Medium | An assistant's script can be applied after its request timed out | Open | 2026-12-30 |  |
-| 896 | MCP | Medium | run_script skips the rate limit, the argument check and the Save Changes check | Open | 2026-12-30 |  |
-| 897 | MCP | Medium | The Allow window shows a script's code before invisible characters are made visible | Open | 2026-12-30 |  |
-| 898 | MCP | Medium | A script's error text has no size limit | Open | 2026-12-30 |  |
-| 899 | MCP | Low | track.group and track:send go by name: two groups or busses with one name are mixed up | Open | 2026-12-30 |  |
-| 904 | MCP | Medium | add_volume_point and add_pan_point straighten the whole curve | Open | 2026-12-30 |  |
-| 907 | MCP | Medium | set_track with a group moves the track but answers with the old index | Open | 2026-12-30 |  |
-| 908 | MCP | Medium | Grouping a track from the assistant leaves rack picks on another track | Open | 2026-12-30 |  |
-| 909 | MCP | Low | run_script is announced as harmless and safe to repeat | Open | 2026-12-30 |  |
+| 894 | MCP | Medium | After a script adds, moves or removes tracks, another track is selected | Fixed | 2026-12-30 | 2026-12-30 |
+| 895 | MCP | Medium | An assistant's script can be applied after its request timed out | Fixed | 2026-12-30 | 2026-12-30 |
+| 896 | MCP | Medium | run_script skips the rate limit, the argument check and the Save Changes check | Fixed | 2026-12-30 | 2026-12-30 |
+| 897 | MCP | Medium | The Allow window shows a script's code before invisible characters are made visible | Fixed | 2026-12-30 | 2026-12-30 |
+| 898 | MCP | Medium | A script's error text has no size limit | Fixed | 2026-12-30 | 2026-12-30 |
+| 899 | MCP | Low | track.group and track:send go by name: two groups or busses with one name are mixed up | Fixed | 2026-12-30 | 2026-12-30 |
+| 904 | MCP | Medium | add_volume_point and add_pan_point straighten the whole curve | Fixed | 2026-12-30 | 2026-12-30 |
+| 907 | MCP | Medium | set_track with a group moves the track but answers with the old index | Fixed | 2026-12-30 | 2026-12-30 |
+| 908 | MCP | Medium | Grouping a track from the assistant leaves rack picks on another track | Fixed | 2026-12-30 | 2026-12-30 |
+| 909 | MCP | Low | run_script is announced as harmless and safe to repeat | Fixed | 2026-12-30 | 2026-12-30 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -52,13 +52,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Open | 2026-12-30 |  |
 | 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Open | 2026-12-30 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
-| 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Open | 2026-12-30 |  |
-| 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Open | 2026-12-30 |  |
-| 902 | Interface | Medium | The last words typed in the Script window can be missing at the next start | Open | 2026-12-30 |  |
-| 903 | Interface | Low | The Script panel reads the Scripts folder from disk on every frame | Open | 2026-12-30 |  |
-| 905 | Interface | Medium | A Script window screenshot overwrites the person's script draft | Open | 2026-12-30 |  |
-| 906 | Interface | Medium | After a script runs, Delete can remove keyframes the person never picked | Open | 2026-12-30 |  |
-| 910 | Interface | Low | sanitize lets some invisible characters through | Open | 2026-12-30 |  |
+| 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
+| 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
+| 902 | Interface | Medium | The last words typed in the Script window can be missing at the next start | Fixed | 2026-12-30 | 2026-12-30 |
+| 903 | Interface | Low | The Script panel reads the Scripts folder from disk on every frame | Fixed | 2026-12-30 | 2026-12-30 |
+| 905 | Interface | Medium | A Script window screenshot overwrites the person's script draft | Fixed | 2026-12-30 | 2026-12-30 |
+| 906 | Interface | Medium | After a script runs, Delete can remove keyframes the person never picked | Fixed | 2026-12-30 | 2026-12-30 |
+| 910 | Interface | Low | sanitize lets some invisible characters through | Fixed | 2026-12-30 | 2026-12-30 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -87,9 +87,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
 
-### - [ ] 913. A pre-rendered track in a muted group stays silent after the group is unmuted (High)
+### - [x] 913. A pre-rendered track in a muted group stays silent after the group is unmuted (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `prerender_copy` takes the track out of its group. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -99,9 +101,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Set `tr.group = None` in `prerender_copy`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 914. Bounce Track can write a silent file when the session has track groups (High)
+### - [x] 914. Bounce Track can write a silent file when the session has track groups (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: Bounce Track flattens the groups before it sets each track's mute and solo. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: the test's second half asks for the bounce (undone together with #913 it fails at the first)
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -125,9 +129,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ## MCP (19: 2 High, 15 Medium, 2 Low)
 
-### - [ ] 885. An assistant's run_script without an id runs with no Allow window (High)
+### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `mcp_answer` checks the message's head (`request_head`, shared with `mcp_one`) before a script starts: a notification, a null or odd id and a missing jsonrpc run nothing. Test: `issue885_a_script_without_an_id_never_runs` (through the server's queue).
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -137,9 +143,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** In `mcp_answer`, run a script only for a message with a valid string or integer id and jsonrpc 2.0 (the checks in `mcp_one`), and return None for notifications. **Test:** the failure above, failing without the fix.
 
-### - [ ] 886. Allow for run_script without code does not show or re-check the window's text (Medium)
+### - [x] 886. Allow for run_script without code does not show or re-check the window's text (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the Allow window shows the Script window's name and text for run_script without code (left out or null) and for `run_command script.run`, and compares it again at Allow. Test: `issue886_allow_is_for_the_text_that_was_shown`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -149,9 +157,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Put the window's text (or its version and hash) into the description in `mcp_describe`, so it is shown and compared again on Allow. **Test:** the failure above, failing without the fix.
 
-### - [ ] 887. A trial run_script overwrites the Script window's text at the look-only level (Medium)
+### - [x] 887. A trial run_script overwrites the Script window's text at the look-only level (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a trial's code goes into the window only when the assistant may write there without asking (`mcp_writes_freely`); otherwise it runs and leaves the window alone. Test: `issue887_a_trial_leaves_the_window_alone`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -161,9 +171,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Write a trial's code into the window only when the level and the Allow setting would permit `write_script`; otherwise run it without touching the document. **Test:** the failure above, failing without the fix.
 
-### - [ ] 888. A script's group colour with an __index function crashes or freezes AudioCraft (High)
+### - [x] 888. A script's group colour with an __index function crashes or freezes AudioCraft (High)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: colours and points are read with raw gets, a colour before the run is held for the change, and every API function takes the run with `try_borrow` (`reading`, `editing`): an error, never a panic. Test: `issue888_metamethods_never_run_inside_the_api`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -173,9 +185,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Read the colour before borrowing, as `TrackRef` does, use raw gets in `color_of`, and use `try_borrow` with an error in the API functions. **Test:** the failure above, failing without the fix.
 
-### - [ ] 889. A read-only script run during playback moves the playhead back and renames the last undo step (Medium)
+### - [x] 889. A read-only script run during playback moves the playhead back and renames the last undo step (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a finished run is compared with the session as it was at its start; the playhead, the selection and folding are applied only where the script set them, and make no undo step (`ScriptReport::undo_step`). Test: `issue889_a_reading_script_changes_nothing_while_playing`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -185,9 +199,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Compare `after` with the session as it was at the start (`run.before`), apply the playhead, selection and folding only when the script itself changed them, and push an undo step only when `hist_state` differs. **Test:** the failure above, failing without the fix.
 
-### - [ ] 890. A very long mistyped name in a script freezes the window (did_you_mean) (Medium)
+### - [x] 890. A very long mistyped name in a script freezes the window (did_you_mean) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: no suggestion for a name over 64 characters, and errors shorten names (`no_such`, one helper for the five copies). Test: `issue890_891_898_long_texts_never_hold_the_window`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: the test shares its first lines with #891, whose undo hangs it; read: `did_you_mean` returns before any comparison
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -197,9 +213,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Skip the suggestion when the wanted name is longer than about 64 characters, and shorten the name in the error message. **Test:** the failure above, failing without the fix.
 
-### - [ ] 891. A plain string.find in a script can freeze the window for hours (Medium)
+### - [x] 891. A plain string.find in a script can freeze the window for hours (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a plain `string.find` and `string.split` run in AudioCraft with a linear-time search (`memchr`, already vendored) and the same results; `find`, `match`, `gmatch` and `gsub` refuse a pattern with a `[set]` whose length times the text's passes 2^28 (Luau's set loop has no pause either). Test: `issue890_891_898_...`, `issue891_searches_give_luaus_results`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the plain search undone the test hangs, as reported
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -209,9 +227,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Wrap `string.find` as `table.sort` is wrapped and refuse a plain search when the two lengths multiply past a limit; check `string.split`, `string.gsub` and `string.gmatch` for the same loop. **Test:** the failure above, failing without the fix.
 
-### - [ ] 892. clip:copy and split go past the script's memory limit (Medium)
+### - [x] 892. clip:copy and split go past the script's memory limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the clips a run copies or splits off may need 64 MB (`Clip::mem_bytes`, `count_clip`); past it the run stops and nothing is applied. Test: `issue892_copied_clips_have_a_memory_limit`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: not undone (it would take many GB); the error the test asks for comes only from this limit
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -224,6 +244,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 ### - [ ] 893. A script over the edit or print limit can still be applied when pcall catches the error (Medium)
 
 - **Status:** Open
+- **Note:** 2026-12-30: the fixer: the failure does not happen, left for the reviewer. Luau also calls the interrupt at a function's `return`, so when the main chunk ends right after a `pcall` that caught the limit's error, the stop is seen there: the script yields and the next `step` reports the limit. With the finished branch as it was in 1.7.0 the example is reported as "printed more than 64 KB" and changes nothing (test `issue893_a_caught_limit_still_stops_the_script` passes with and without the change). `step` now looks at the stop after every resume, whichever way the script came out, so the rule no longer hangs on that.
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -233,9 +254,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** In the finished branch, report the stop reason and return no session when `run.stop` is set. **Test:** the failure above, failing without the fix.
 
-### - [ ] 894. After a script adds, moves or removes tracks, another track is selected (Medium)
+### - [x] 894. After a script adds, moves or removes tracks, another track is selected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the selected track is found again by its id; one that is gone hands over to the one the script's copy selects. Test: `issue894_the_same_track_stays_selected`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -245,9 +268,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Remember the selected track's id before applying and select that id afterwards, or take `after.selected_track`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 895. An assistant's script can be applied after its request timed out (Medium)
+### - [x] 895. An assistant's script can be applied after its request timed out (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the job keeps when its request arrived (`ScriptReply`); past `REPLY_WAIT` a running script is stopped and a finished one is not applied. Test: `issue895_a_late_script_is_never_applied`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -257,9 +282,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Keep `arrived` in `ScriptJob`, and stop the run without applying once `REPLY_WAIT` has passed, as `mcp_run_allowed` does. **Test:** the failure above, failing without the fix.
 
-### - [ ] 896. run_script skips the rate limit, the argument check and the Save Changes check (Medium)
+### - [x] 896. run_script skips the rate limit, the argument check and the Save Changes check (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the checks of `mcp_call` are one function (`mcp_admit`), which `mcp_answer` calls for run_script too. Test: `issue896_run_script_passes_the_same_gate`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -269,9 +296,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Move those checks from `mcp_call` into one function and call it from `mcp_answer` too. **Test:** the failure above, failing without the fix.
 
-### - [ ] 897. The Allow window shows a script's code before invisible characters are made visible (Medium)
+### - [x] 897. The Allow window shows a script's code before invisible characters are made visible (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `describe_call` shows code, text and every other string through `sanitize`, a script's name as one line of at most 64 characters (`script_name`), other values on one line. Test: `issue897_the_allow_window_shows_what_runs`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -281,9 +310,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Pass the code and text through `sanitize`, and clean and shorten the name, inside `describe_call`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 898. A script's error text has no size limit (Medium)
+### - [x] 898. A script's error text has no size limit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `error_text` keeps 4000 characters and says how long it was. Test: `issue890_891_898_long_texts_never_hold_the_window`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -293,9 +324,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Shorten the message in `error_text` to a few KB. **Test:** the failure above, failing without the fix.
 
-### - [ ] 899. track.group and track:send go by name: two groups or busses with one name are mixed up (Low)
+### - [x] 899. track.group and track:send go by name: two groups or busses with one name are mixed up (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: a group goes by its id (`Session::set_track_group`), a bus by its place. Test: `issue899_groups_and_busses_go_by_themselves`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -305,9 +338,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Use the group's id directly, and pass a bus's track index to `op_set_routing`, which already accepts one. **Test:** the failure above, failing without the fix.
 
-### - [ ] 904. add_volume_point and add_pan_point straighten the whole curve (Medium)
+### - [x] 904. add_volume_point and add_pan_point straighten the whole curve (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: one keyframe goes in with `curves::insert_key` (`op_add_keyframe`); the others keep their handles, and the 2,000 limit is gone. Test: `issue904_a_new_point_keeps_the_curves`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -317,9 +352,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Insert the point and a default handle into the envelope directly, and keep the other keyframes' handles. **Test:** the failure above, failing without the fix.
 
-### - [ ] 907. set_track with a group moves the track but answers with the old index (Medium)
+### - [x] 907. set_track with a group moves the track but answers with the old index (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: set_track's answer names the track's new index, and the description says that indices can change. Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -329,9 +366,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Find the track again by its id after grouping, return its new index, and say in the description that indices can change. **Test:** the failure above, failing without the fix.
 
-### - [ ] 908. Grouping a track from the assistant leaves rack picks on another track (Medium)
+### - [x] 908. Grouping a track from the assistant leaves rack picks on another track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `forget_track_picks` when set_track changed the order; also after Group Tracks, a dragged track or group, and an undo that moves tracks (the same gap). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -341,9 +380,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Call `forget_track_picks()` when `op_set_track` changed the track order. **Test:** the failure above, failing without the fix.
 
-### - [ ] 909. run_script is announced as harmless and safe to repeat (Low)
+### - [x] 909. run_script is announced as harmless and safe to repeat (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the `runs` annotations. Test: `issue909_run_script_is_announced_truthfully`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -605,9 +646,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** build it in two rounds: (1) the script engine with one undo step, trial run, limits and the MCP tools; (2) the window with shared editing and saved scripts. **Tests:** a script's edits undo in one step; an error halfway leaves the session as it was; an endless loop and a memory hog are stopped; files, network and programs are out of reach; the AI's change does not overwrite the person's typing; a trial run changes nothing.
 
-### - [ ] 900. A script draft over 256 KB is lost at the next start (Medium)
+### - [x] 900. A script draft over 256 KB is lost at the next start (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the draft loads at any length, a file up to 16 MB opens and saves, the window says when a text is too long to run, and an assistant's text is measured after `sanitize` too. Test: `issue900_a_long_text_is_never_lost`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -617,9 +660,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Load the draft at whatever size was written, say when a text is too long to run, and check the length after `sanitize`. **Test:** the failure above, failing without the fix.
 
-### - [ ] 901. Renaming or deleting a script leaves the old path in the draft (Medium)
+### - [x] 901. Renaming or deleting a script leaves the old path in the draft (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: rename and delete write the draft (`files_changed`). Test: `issue901_the_draft_follows_a_rename_and_a_delete`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -629,9 +674,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Call `save_draft()` at the end of both, as `script_save` does. **Test:** the failure above, failing without the fix.
 
-### - [ ] 902. The last words typed in the Script window can be missing at the next start (Medium)
+### - [x] 902. The last words typed in the Script window can be missing at the next start (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `on_exit` writes the draft, and a failed write is no longer taken for written (`draft_version` is None). Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`, `issue902_a_failed_write_is_tried_again`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -641,9 +688,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Save the draft in `on_exit` when `version != draft_version`, and set `draft_version` only after a successful write. **Test:** the failure above, failing without the fix.
 
-### - [ ] 903. The Script panel reads the Scripts folder from disk on every frame (Low)
+### - [x] 903. The Script panel reads the Scripts folder from disk on every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the list is read only while a menu that shows it is open, and kept for a second (`kept_scripts`). Test: `issue903_the_scripts_folder_is_not_read_every_frame`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -653,9 +702,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Read the list when the menu opens, or keep it for a second or two. **Test:** the failure above, failing without the fix.
 
-### - [ ] 905. A Script window screenshot overwrites the person's script draft (Medium)
+### - [x] 905. A Script window screenshot overwrites the person's script draft (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `script_draft_tick` writes nothing in a screenshot run. Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -665,9 +716,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Return early from `script_doc_tick` when `self.screenshot` is set, as autosave does. **Test:** the failure above, failing without the fix.
 
-### - [ ] 906. After a script runs, Delete can remove keyframes the person never picked (Medium)
+### - [x] 906. After a script runs, Delete can remove keyframes the person never picked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: `forget_picked_keys` after a script is applied (the same call undo and closing a session use). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
@@ -677,9 +730,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear `key_sel` and `key_sel_seen` in `script_finish` after a result is applied. **Test:** the failure above, failing without the fix.
 
-### - [ ] 910. sanitize lets some invisible characters through (Low)
+### - [x] 910. sanitize lets some invisible characters through (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-30, 1.7.1: the list (`hidden`) has the tags, the variation selectors and the fillers too. Test: `issue910_every_invisible_character_shows`.
+- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 

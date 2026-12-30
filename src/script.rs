@@ -28,16 +28,16 @@
 use crate::session::Session;
 use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
-use mlua::{AnyUserData, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, UserData, UserDataMethods, Value as LV, VmState};
+use mlua::{AnyUserData, FromLua, Lua, LuaOptions, MetaMethod, MultiValue, StdLib, UserData, UserDataMethods, Value as LV, VmState};
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// Script time (the slices added up) a run may take.
 pub const TIME_LIMIT: Duration = if cfg!(test) { Duration::from_millis(1500) } else { Duration::from_secs(10) };
-/// Time since the start (frames between the slices included): past it the run stops. Well within
-/// the time an assistant's request is answered in (`mcp::REPLY_WAIT`).
+/// Time since the start (frames between the slices included): past it the run stops. (An
+/// assistant's run also stops when its request is given up: `ScriptReply::late`.)
 pub const WALL_LIMIT: Duration = if cfg!(test) { Duration::from_secs(20) } else { Duration::from_secs(60) };
 /// Memory a script's Luau state may use.
 pub const MEMORY_LIMIT: usize = 64 << 20;
@@ -55,6 +55,14 @@ pub const SLICE: Duration = Duration::from_millis(10);
 pub const NO_PAUSE_LIMIT: Duration = Duration::from_millis(250);
 /// The most items one `table.sort` takes (about 0.1 s without a comparison, which never pauses).
 pub const SORT_LIMIT: usize = 1_000_000;
+/// What the clips a run adds (copies, splits) may need: they live in the session's copy, outside
+/// the script's own memory limit.
+pub const CLIP_BYTES_LIMIT: usize = MEMORY_LIMIT;
+/// The most work (characters of the text times characters of the pattern) one search with a
+/// `[set]` in its pattern may be: Luau reads the set again for each character without a pause.
+pub const SET_WORK_LIMIT: usize = 1 << 28;
+/// The longest error message kept.
+pub const ERROR_LIMIT: usize = 4000;
 /// The most lines the list of changes keeps.
 const CHANGES_LIMIT: usize = 500;
 
@@ -80,6 +88,9 @@ pub struct ScriptReport {
     pub ok: bool,
     /// Its result went into the session (one undo step).
     pub applied: bool,
+    /// It is one undo step (false when only the playhead, the selection or folding moved: views,
+    /// which are no steps).
+    pub undo_step: bool,
     /// The session changed while it ran: its result was not applied.
     pub stale: bool,
     pub output: String,
@@ -100,6 +111,7 @@ impl ScriptReport {
             "trial": self.trial,
             "ok": self.ok,
             "applied": self.applied,
+            "undo_step": self.undo_step,
             "stale": self.stale,
             "output": self.output,
             "changes": self.changes,
@@ -115,6 +127,8 @@ struct Run {
     s: Session,
     out: String,
     edits: usize,
+    /// What the clips it added need (about), in bytes.
+    clip_bytes: usize,
     rng: u64,
     started: Instant,
     slice_start: Instant,
@@ -163,6 +177,7 @@ impl ScriptRun {
             s: s.clone(),
             out: String::new(),
             edits: 0,
+            clip_bytes: 0,
             rng: seed_state(opts.seed),
             started: now,
             slice_start: now,
@@ -193,9 +208,9 @@ impl ScriptRun {
         }
     }
 
-    /// Stop the run: it is not resumed again, and nothing of it is applied.
-    pub fn stop(&mut self) {
-        self.run.borrow_mut().stop.get_or_insert_with(|| "stopped".into());
+    /// Stop the run, saying why: it is not resumed again, and nothing of it is applied.
+    pub fn stop(&mut self, why: &str) {
+        self.run.borrow_mut().stop.get_or_insert_with(|| why.into());
     }
 
     /// Run one slice of at most `budget`.
@@ -226,35 +241,25 @@ impl ScriptRun {
             r.slice_end = now + budget.min(TIME_LIMIT.saturating_sub(r.spent));
         }
         let res = self.thread.resume::<MultiValue>(());
-        {
+        let stop = {
             let mut r = self.run.borrow_mut();
             let used = r.slice_start.elapsed();
             r.spent += used;
+            r.stop.clone()
+        };
+        // a stop counts however the script came out of it: as an error (inside a C call), still
+        // running, or at its end (a `pcall` caught the limit's error; ISSUES #893)
+        if let Some(why) = stop {
+            return Step::Done(self.report(Some((why, None))), None);
         }
         match res {
-            Err(e) => {
-                // a stop that came as an error (inside a C call) is reported as the stop
-                let stop = self.run.borrow().stop.clone();
-                let err = match stop {
-                    Some(why) => (why, None),
-                    None => error_text(&e),
-                };
-                Step::Done(self.report(Some(err)), None)
+            Err(e) => Step::Done(self.report(Some(error_text(&e))), None),
+            Ok(_) if self.thread.status() == ThreadStatus::Resumable => Step::Running,
+            Ok(_) => {
+                let rep = self.report(None);
+                let after = std::mem::replace(&mut self.run.borrow_mut().s, Session::new("", 48_000, 0));
+                Step::Done(rep, Some(Box::new(after)))
             }
-            Ok(_) => match self.thread.status() {
-                ThreadStatus::Resumable => {
-                    let stop = self.run.borrow().stop.clone();
-                    match stop {
-                        Some(why) => Step::Done(self.report(Some((why, None))), None),
-                        None => Step::Running,
-                    }
-                }
-                _ => {
-                    let rep = self.report(None);
-                    let after = Box::new(self.run.borrow().s.clone());
-                    Step::Done(rep, Some(after))
-                }
-            },
         }
     }
 
@@ -271,6 +276,7 @@ impl ScriptRun {
             trial: self.opts.trial,
             ok,
             applied: false,
+            undo_step: false,
             stale: false,
             output: r.out.clone(),
             changes,
@@ -314,14 +320,20 @@ fn interrupt(r: &Shared) -> mlua::Result<VmState> {
     Ok(VmState::Continue)
 }
 
-/// An error's text without Luau's chunk name, and its line.
+/// An error's text without Luau's chunk name, at most `ERROR_LIMIT` characters (`error` takes a
+/// text of any size, and the window lays it out as one label; ISSUES #898), and its line.
 pub fn error_text(e: &mlua::Error) -> (String, Option<u32>) {
+    let (msg, line) = error_parts(e);
+    (cut(&msg, ERROR_LIMIT), line)
+}
+
+fn error_parts(e: &mlua::Error) -> (String, Option<u32>) {
     let mut msg = match e {
         mlua::Error::SyntaxError { message, .. } => message.clone(),
         mlua::Error::MemoryError(_) => "out of memory (the script uses more than the memory limit)".into(),
-        mlua::Error::CallbackError { cause, .. } => return error_text(cause),
+        mlua::Error::CallbackError { cause, .. } => return error_parts(cause),
         mlua::Error::RuntimeError(m) => m.clone(),
-        mlua::Error::WithContext { cause, .. } => return error_text(cause),
+        mlua::Error::WithContext { cause, .. } => return error_parts(cause),
         other => other.to_string(),
     };
     // a stack trace (a library function's error) is cut off; the line comes from it when the
@@ -344,9 +356,7 @@ pub fn error_text(e: &mlua::Error) -> (String, Option<u32>) {
         if let Some((n, text)) = tail.split_once(':')
             && let Ok(l) = n.trim().parse::<u32>()
         {
-            let text = text.trim_start().to_string();
-            msg = text;
-            return (msg, Some(l));
+            return (text.trim_start().to_string(), Some(l));
         }
     }
     (msg, trace_line)
@@ -356,6 +366,18 @@ pub fn error_text(e: &mlua::Error) -> (String, Option<u32>) {
 
 fn shared(lua: &Lua) -> mlua::Result<Shared> {
     lua.app_data_ref::<Shared>().map(|r| r.clone()).ok_or_else(|| mlua::Error::runtime("the script has no session"))
+}
+
+/// The run, to read. No script code runs while one of the API's functions holds it; should one
+/// ever call back in, it gets an error, never a panic (mlua raises a panic again outside the
+/// script, which closed the app; ISSUES #888).
+fn reading(sh: &Shared) -> mlua::Result<Ref<'_, Run>> {
+    sh.try_borrow().map_err(|_| mlua::Error::runtime("the session can't be read from inside another call"))
+}
+
+/// The run, to change (see `reading`).
+fn editing(sh: &Shared) -> mlua::Result<RefMut<'_, Run>> {
+    sh.try_borrow_mut().map_err(|_| mlua::Error::runtime("the session can't be changed from inside another call"))
 }
 
 /// The line of the script that called into the API.
@@ -383,11 +405,20 @@ fn err(lua: &Lua, msg: impl std::fmt::Display) -> mlua::Error {
     }
 }
 
-/// The closest of `names` to `want` (letter case ignored), when it is close enough.
+/// The longest name a suggestion is looked for and an error repeats in full (ISSUES #890: the
+/// comparison of a 30 MB name with every effect's held the window for minutes).
+const NAME_SHOWN: usize = 64;
+
+/// The closest of `names` to `want` (letter case ignored), when it is close enough. None for a
+/// `want` too long to be a mistyped name.
 pub fn did_you_mean<'a>(want: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let long = |t: &str| t.chars().nth(NAME_SHOWN).is_some();
+    if long(want) {
+        return None;
+    }
     let w = want.to_lowercase();
     let mut best: Option<(usize, &str)> = None;
-    for n in names {
+    for n in names.into_iter().filter(|n| !long(n)) {
         let d = edit_distance(&w, &n.to_lowercase());
         if best.is_none_or(|(b, _)| d < b) {
             best = Some((d, n));
@@ -409,11 +440,25 @@ fn edit_distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
-fn unknown(lua: &Lua, what: &str, key: &str, names: &[&str]) -> mlua::Error {
-    match did_you_mean(key, names.iter().copied()) {
-        Some(n) => err(lua, format!("{what} has no '{key}' (did you mean '{n}'?)")),
-        None => err(lua, format!("{what} has no '{key}'; it has: {}", names.join(", "))),
+/// `t` cut to `max` characters, saying how long it was.
+fn cut(t: &str, max: usize) -> String {
+    match t.char_indices().nth(max) {
+        Some((i, _)) => format!("{}... ({} characters)", &t[..i], t.chars().count()),
+        None => t.to_string(),
     }
+}
+
+/// "`what` 'want'" with the closest of `names` when one is close, else with `otherwise`.
+fn no_such<'a>(lua: &Lua, what: &str, want: &str, names: impl IntoIterator<Item = &'a str>, otherwise: &str) -> mlua::Error {
+    let shown = cut(want, NAME_SHOWN);
+    match did_you_mean(want, names) {
+        Some(n) => err(lua, format!("{what} '{shown}' (did you mean '{n}'?)")),
+        None => err(lua, format!("{what} '{shown}'{otherwise}")),
+    }
+}
+
+fn unknown(lua: &Lua, what: &str, key: &str, names: &[&str]) -> mlua::Error {
+    no_such(lua, &format!("{what} has no"), key, names.iter().copied(), &format!("; it has: {}", names.join(", ")))
 }
 
 /// A finite number, not huge.
@@ -453,16 +498,36 @@ fn count_edit(lua: &Lua, run: &mut Run) -> mlua::Result<()> {
     Ok(())
 }
 
+/// `src` is about to be added once more (a copy, a split's second half): past the memory the
+/// added clips may need, the run stops (ISSUES #892).
+fn count_clip(lua: &Lua, run: &mut Run, src: (usize, usize)) -> mlua::Result<()> {
+    count_edit(lua, run)?;
+    run.clip_bytes += run.s.tracks[src.0].clips[src.1].mem_bytes();
+    if run.clip_bytes > CLIP_BYTES_LIMIT {
+        let why = format!("the clips it added need more than {} MB", CLIP_BYTES_LIMIT >> 20);
+        run.stop.get_or_insert_with(|| why.clone());
+        return Err(err(lua, why));
+    }
+    Ok(())
+}
+
 /// Run one of the editing tools the assistant uses, on the script's copy.
 fn op(lua: &Lua, f: impl FnOnce(&mut Session) -> Result<Value, String>) -> mlua::Result<Value> {
     let sh = shared(lua)?;
-    let mut run = sh.borrow_mut();
+    let mut run = editing(&sh)?;
     count_edit(lua, &mut run)?;
     f(&mut run.s).map_err(|e| err(lua, e))
 }
 
 fn track_ix(lua: &Lua, s: &Session, id: u64) -> mlua::Result<usize> {
     s.tracks.iter().position(|t| t.id == id).ok_or_else(|| err(lua, "that track is no longer there"))
+}
+
+/// Where track `id` is now.
+fn track_now(lua: &Lua, id: u64) -> mlua::Result<usize> {
+    let sh = shared(lua)?;
+    let r = reading(&sh)?;
+    track_ix(lua, &r.s, id)
 }
 
 fn clip_ix(lua: &Lua, s: &Session, id: u64) -> mlua::Result<(usize, usize)> {
@@ -506,12 +571,13 @@ fn color_table(lua: &Lua, c: [u8; 3]) -> mlua::Result<LV> {
     Ok(LV::Table(t))
 }
 
+/// A colour from the table's own keys (raw: a script's `__index` never runs in here).
 fn color_of(lua: &Lua, v: &LV) -> mlua::Result<[u8; 3]> {
     let LV::Table(t) = v else { return Err(err(lua, "a colour is a table {r=, g=, b=} of 0..255")) };
     let mut c = [0u8; 3];
     for (i, k) in ["r", "g", "b"].iter().enumerate() {
-        let v: LV = t.get(*k)?;
-        let v = if v.is_nil() { t.get::<LV>(i + 1)? } else { v };
+        let v: LV = t.raw_get(*k)?;
+        let v = if v.is_nil() { t.raw_get::<LV>(i + 1)? } else { v };
         let x = num(lua, &v, &format!("the colour's {k}"))?;
         if !(0.0..=255.0).contains(&x) {
             return Err(err(lua, format!("the colour's {k} must be 0..255")));
@@ -540,10 +606,10 @@ fn points_of(lua: &Lua, v: &LV) -> mlua::Result<Vec<Value>> {
     let mut out = vec![];
     for p in t.clone().sequence_values::<LV>() {
         let LV::Table(p) = p? else { return Err(err(lua, "each point must be a table {time, value}")) };
-        let time: LV = p.get("time")?;
-        let time = if time.is_nil() { p.get::<LV>(1)? } else { time };
-        let value: LV = p.get("value")?;
-        let value = if value.is_nil() { p.get::<LV>(2)? } else { value };
+        let time: LV = p.raw_get("time")?;
+        let time = if time.is_nil() { p.raw_get::<LV>(1)? } else { time };
+        let value: LV = p.raw_get("value")?;
+        let value = if value.is_nil() { p.raw_get::<LV>(2)? } else { value };
         out.push(json!([num(lua, &time, "a point's time")?, num(lua, &value, "a point's value")?]));
         if out.len() > 2000 {
             return Err(err(lua, "at most 2000 points"));
@@ -553,10 +619,8 @@ fn points_of(lua: &Lua, v: &LV) -> mlua::Result<Vec<Value>> {
 }
 
 fn set_points(lua: &Lua, tid: u64, param: &str, pts: Vec<Value>) -> mlua::Result<()> {
-    op(lua, |s| {
-        let ti = s.tracks.iter().position(|t| t.id == tid).ok_or("that track is no longer there")?;
-        crate::mcp::op_set_automation(s, &json!({"track": ti, "param": param, "keyframes": pts}))
-    })?;
+    let ti = track_now(lua, tid)?;
+    op(lua, |s| crate::mcp::op_set_automation(s, &json!({"track": ti, "param": param, "keyframes": pts})))?;
     Ok(())
 }
 
@@ -564,7 +628,7 @@ impl UserData for TrackRef {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             let sh = shared(lua)?;
-            let run = sh.borrow();
+            let run = reading(&sh)?;
             let s = &run.s;
             let ti = track_ix(lua, s, this.0)?;
             let t = &s.tracks[ti];
@@ -588,7 +652,7 @@ impl UserData for TrackRef {
         });
         m.add_meta_method(MetaMethod::NewIndex, |lua, this, (key, v): (String, LV)| {
             let id = this.0;
-            let ti = { let sh = shared(lua)?; let r = sh.borrow(); track_ix(lua, &r.s, id)? };
+            let ti = track_now(lua, id)?;
             let args = match key.as_str() {
                 "name" => json!({"track": ti, "name": text(lua, &v, "a track's name")?}),
                 "volume" => json!({"track": ti, "volume_db": num(lua, &v, "a track's volume (dB)")?}),
@@ -596,23 +660,33 @@ impl UserData for TrackRef {
                 "mute" => json!({"track": ti, "mute": boolean(lua, &v, "mute")?}),
                 "solo" => json!({"track": ti, "solo": boolean(lua, &v, "solo")?}),
                 "group" => {
-                    let name = match &v {
-                        LV::Nil => String::new(),
-                        LV::String(_) => text(lua, &v, "a group's name")?,
-                        LV::UserData(u) => {
-                            let g = u.borrow::<GroupRef>().map_err(|_| err(lua, "a track's group must be a group, its name or nil"))?.0;
-                            let sh = shared(lua)?;
-                            let r = sh.borrow();
-                            r.s.track_group(g).map(|g| g.name.clone()).ok_or_else(|| err(lua, "that group is no longer there"))?
+                    // a group itself, never its name: two groups may share one (ISSUES #899)
+                    let g = match &v {
+                        LV::Nil => None,
+                        LV::String(_) => {
+                            let a = json!({"track": ti, "group": text(lua, &v, "a group's name")?});
+                            op(lua, |s| crate::mcp::op_set_track(s, &a))?;
+                            return Ok(());
                         }
-                        _ => return Err(err(lua, "a track's group must be a group, its name or nil")),
+                        LV::UserData(u) => u.borrow::<GroupRef>().ok().map(|g| g.0),
+                        _ => None,
                     };
-                    json!({"track": ti, "group": name})
+                    if g.is_none() && !v.is_nil() {
+                        return Err(err(lua, "a track's group must be a group, its name or nil"));
+                    }
+                    let sh = shared(lua)?;
+                    let mut r = editing(&sh)?;
+                    if g.is_some_and(|g| r.s.track_group(g).is_none()) {
+                        return Err(err(lua, "that group is no longer there"));
+                    }
+                    count_edit(lua, &mut r)?;
+                    r.s.set_track_group(ti, g);
+                    return Ok(());
                 }
                 "color" => {
                     let c = color_of(lua, &v)?;
                     let sh = shared(lua)?;
-                    let mut r = sh.borrow_mut();
+                    let mut r = editing(&sh)?;
                     count_edit(lua, &mut r)?;
                     r.s.tracks[ti].color = c;
                     return Ok(());
@@ -630,7 +704,7 @@ impl UserData for TrackRef {
         });
         m.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(match r.s.tracks.iter().find(|t| t.id == this.0) {
                 Some(t) => format!("track \"{}\"", t.name),
                 None => "track (removed)".into(),
@@ -639,24 +713,21 @@ impl UserData for TrackRef {
         m.add_meta_method(MetaMethod::Eq, |_, this, o: AnyUserData| Ok(o.borrow::<TrackRef>().is_ok_and(|o| o.0 == this.0)));
         m.add_method("clips", |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let ti = track_ix(lua, &r.s, this.0)?;
             let ids: Vec<u64> = r.s.tracks[ti].clips.iter().map(|c| c.id).collect();
             lua.create_sequence_from(ids.into_iter().map(ClipRef))
         });
         m.add_method("remove", |lua, this, ()| {
-            let id = this.0;
-            op(lua, |s| {
-                let ti = s.tracks.iter().position(|t| t.id == id).ok_or("that track is no longer there")?;
-                crate::mcp::op_remove_track(s, &json!({"track": ti}))
-            })?;
+            let ti = track_now(lua, this.0)?;
+            op(lua, |s| crate::mcp::op_remove_track(s, &json!({"track": ti})))?;
             Ok(())
         });
         m.add_method("move", |lua, this, to: LV| {
             let n = num(lua, &to, "a track's new place")?;
             let id = this.0;
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             count_edit(lua, &mut r)?;
             let len = r.s.tracks.len();
             if n < 1.0 || n > len as f64 || n.fract() != 0.0 {
@@ -674,41 +745,33 @@ impl UserData for TrackRef {
             let name = text(lua, &name, "an effect's name")?;
             let id = this.0;
             if crate::mcp::effect_named(&name).is_none() {
-                let names: Vec<String> = crate::mcp::effect_list();
-                return Err(match did_you_mean(&name, names.iter().map(|s| s.as_str())) {
-                    Some(n) => err(lua, format!("no effect is called '{name}' (did you mean '{n}'?)")),
-                    None => err(lua, format!("no effect is called '{name}'")),
-                });
+                let names = crate::mcp::effect_list();
+                return Err(no_such(lua, "no effect is called", &name, names.iter().map(String::as_str), ""));
             }
-            op(lua, |s| {
-                let ti = s.tracks.iter().position(|t| t.id == id).ok_or("that track is no longer there")?;
-                crate::mcp::op_add_effect(s, &json!({"track": ti, "effect": name}))
-            })?;
+            let ti = track_now(lua, id)?;
+            op(lua, |s| crate::mcp::op_add_effect(s, &json!({"track": ti, "effect": name})))?;
             let sh = shared(lua)?;
-            let r = sh.borrow();
-            let ti = track_ix(lua, &r.s, id)?;
+            let r = reading(&sh)?;
             let uid = r.s.tracks[ti].rack.last().map(|e| e.uid).unwrap_or(0);
             Ok(EffectRef(id, uid))
         });
         m.add_method("effects", |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let ti = track_ix(lua, &r.s, this.0)?;
             let refs: Vec<EffectRef> = r.s.tracks[ti].rack.iter().map(|e| EffectRef(this.0, e.uid)).collect();
             lua.create_sequence_from(refs)
         });
         m.add_method("send", |lua, this, (to, db, pre): (LV, LV, LV)| {
+            // a bus itself goes by its place, never its name: two may share one (ISSUES #899)
             let target = match &to {
                 LV::UserData(u) => {
                     let id = u.borrow::<TrackRef>().map_err(|_| err(lua, "a send goes to a bus track or its name"))?.0;
-                    let sh = shared(lua)?;
-                    let r = sh.borrow();
-                    let ti = track_ix(lua, &r.s, id)?;
-                    r.s.tracks[ti].name.clone()
+                    json!(track_now(lua, id)?)
                 }
-                _ => text(lua, &to, "a send's bus")?,
+                _ => json!(text(lua, &to, "a send's bus")?),
             };
-            let ti = { let sh = shared(lua)?; let r = sh.borrow(); track_ix(lua, &r.s, this.0)? };
+            let ti = track_now(lua, this.0)?;
             let mut a = json!({"track": ti, "send_to": target, "send_on": true});
             if !db.is_nil() {
                 a["send_db"] = json!(num(lua, &db, "a send's level (dB)")?);
@@ -720,14 +783,14 @@ impl UserData for TrackRef {
             Ok(())
         });
         m.add_method("send_off", |lua, this, ()| {
-            let ti = { let sh = shared(lua)?; let r = sh.borrow(); track_ix(lua, &r.s, this.0)? };
+            let ti = track_now(lua, this.0)?;
             op(lua, |s| crate::mcp::op_set_routing(s, &json!({"track": ti, "send_on": false}), &[]))?;
             Ok(())
         });
         for (getter, scale, param) in [("volume_points", 1.0f32, "volume"), ("pan_points", 100.0, "pan")] {
             m.add_method(getter, move |lua, this, ()| {
                 let sh = shared(lua)?;
-                let r = sh.borrow();
+                let r = reading(&sh)?;
                 let t = &r.s.tracks[track_ix(lua, &r.s, this.0)?];
                 points_table(lua, if param == "volume" { &t.vol_env } else { &t.auto.pan_env }, scale)
             });
@@ -738,19 +801,14 @@ impl UserData for TrackRef {
                 set_points(lua, this.0, param, pts)
             });
         }
-        for (adder, scale, param) in [("add_volume_point", 1.0f32, "volume"), ("add_pan_point", 100.0, "pan")] {
+        for (adder, param) in [("add_volume_point", "volume"), ("add_pan_point", "pan")] {
             m.add_method(adder, move |lua, this, (time, value): (LV, LV)| {
                 let time = num(lua, &time, "a point's time")?;
                 let value = num(lua, &value, "a point's value")?;
-                let mut pts: Vec<Value> = {
-                    let sh = shared(lua)?;
-                    let r = sh.borrow();
-                    let t = &r.s.tracks[track_ix(lua, &r.s, this.0)?];
-                    let env = if param == "volume" { &t.vol_env } else { &t.auto.pan_env };
-                    env.iter().map(|(t, v)| json!([t, (*v * scale) as f64])).collect()
-                };
-                pts.push(json!([time, value]));
-                set_points(lua, this.0, param, pts)
+                let ti = track_now(lua, this.0)?;
+                // that one keyframe only: the others keep their curves and holds (ISSUES #904)
+                op(lua, |s| crate::mcp::op_add_keyframe(s, &json!({"track": ti, "param": param, "keyframe": [time, value]})))?;
+                Ok(())
             });
         }
         for (clearer, param) in [("clear_volume_points", "volume"), ("clear_pan_points", "pan")] {
@@ -776,14 +834,12 @@ fn track_arg(lua: &Lua, v: &LV) -> mlua::Result<Option<usize>> {
         LV::Nil => Ok(None),
         LV::UserData(u) => {
             let id = u.borrow::<TrackRef>().map_err(|_| err(lua, "expected a track"))?.0;
-            let sh = shared(lua)?;
-            let r = sh.borrow();
-            Ok(Some(track_ix(lua, &r.s, id)?))
+            track_now(lua, id).map(Some)
         }
         LV::String(_) => {
             let n = text(lua, v, "a track's name")?;
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             find_track(lua, &r.s, &n).map(Some)
         }
         _ => Err(err(lua, "expected a track or its name")),
@@ -794,17 +850,14 @@ fn find_track(lua: &Lua, s: &Session, name: &str) -> mlua::Result<usize> {
     if let Some(i) = s.tracks.iter().position(|t| t.name == name).or_else(|| s.tracks.iter().position(|t| t.name.eq_ignore_ascii_case(name))) {
         return Ok(i);
     }
-    Err(match did_you_mean(name, s.tracks.iter().map(|t| t.name.as_str())) {
-        Some(n) => err(lua, format!("no track is called '{name}' (did you mean '{n}'?)")),
-        None => err(lua, format!("no track is called '{name}'")),
-    })
+    Err(no_such(lua, "no track is called", name, s.tracks.iter().map(|t| t.name.as_str()), ""))
 }
 
 impl UserData for ClipRef {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let (ti, ci) = clip_ix(lua, &r.s, this.0)?;
             let c = &r.s.tracks[ti].clips[ci];
             Ok(match key.as_str() {
@@ -838,7 +891,7 @@ impl UserData for ClipRef {
                     // the clip's own pan: one pan keyframe (its pan envelope, -100..100)
                     let p = (num(lua, &v, "a clip's pan (-100..100)")? / 100.0).clamp(-1.0, 1.0) as f32;
                     let sh = shared(lua)?;
-                    let mut r = sh.borrow_mut();
+                    let mut r = editing(&sh)?;
                     count_edit(lua, &mut r)?;
                     let (ti, ci) = clip_ix(lua, &r.s, id)?;
                     let c = &mut r.s.tracks[ti].clips[ci];
@@ -852,7 +905,7 @@ impl UserData for ClipRef {
         });
         m.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(match r.s.find_clip(this.0) {
                 Some((ti, ci)) => format!("clip \"{}\"", r.s.tracks[ti].clips[ci].name),
                 None => "clip (removed)".into(),
@@ -867,9 +920,9 @@ impl UserData for ClipRef {
         m.add_method("split", |lua, this, at: LV| {
             let t = num(lua, &at, "where to split (seconds)")?;
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
-            count_edit(lua, &mut r)?;
-            clip_ix(lua, &r.s, this.0)?;
+            let mut r = editing(&sh)?;
+            let src = clip_ix(lua, &r.s, this.0)?;
+            count_clip(lua, &mut r, src)?;
             let new = r.s.split_clip(this.0, t).ok_or_else(|| err(lua, format!("{t} s is not inside the clip")))?;
             Ok(ClipRef(new))
         });
@@ -880,12 +933,11 @@ impl UserData for ClipRef {
             }
             let to = track_arg(lua, &track)?;
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
-            count_edit(lua, &mut r)?;
+            let mut r = editing(&sh)?;
             let (ti, ci) = clip_ix(lua, &r.s, this.0)?;
-            let src = r.s.tracks[ti].clips[ci].clone();
+            count_clip(lua, &mut r, (ti, ci))?;
             let id = r.s.id();
-            let c = crate::workflows::duplicate_clip(&src, id, t);
+            let c = crate::workflows::duplicate_clip(&r.s.tracks[ti].clips[ci], id, t);
             r.s.tracks[to.unwrap_or(ti)].clips.push(c);
             Ok(ClipRef(id))
         });
@@ -916,7 +968,7 @@ impl UserData for GroupRef {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let g = r.s.track_group(this.0).ok_or_else(|| err(lua, "that group is no longer there"))?;
             Ok(match key.as_str() {
                 "id" => LV::Integer(g.id as i64),
@@ -929,8 +981,10 @@ impl UserData for GroupRef {
             })
         });
         m.add_meta_method(MetaMethod::NewIndex, |lua, this, (key, v): (String, LV)| {
+            // read before the run is held for the change
+            let color = if key == "color" { color_of(lua, &v)? } else { [0; 3] };
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             r.s.track_group(this.0).ok_or_else(|| err(lua, "that group is no longer there"))?;
             let id = this.0;
             match key.as_str() {
@@ -945,10 +999,9 @@ impl UserData for GroupRef {
                     }
                 }
                 "color" => {
-                    let c = color_of(lua, &v)?;
                     count_edit(lua, &mut r)?;
                     if let Some(g) = r.s.track_group_mut(id) {
-                        g.color = c;
+                        g.color = color;
                     }
                 }
                 "folded" => {
@@ -971,7 +1024,7 @@ impl UserData for GroupRef {
         });
         m.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(match r.s.track_group(this.0) {
                 Some(g) => format!("group \"{}\"", g.name),
                 None => "group (gone)".into(),
@@ -980,14 +1033,14 @@ impl UserData for GroupRef {
         m.add_meta_method(MetaMethod::Eq, |_, this, o: AnyUserData| Ok(o.borrow::<GroupRef>().is_ok_and(|o| o.0 == this.0)));
         m.add_method("tracks", |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let m = r.s.group_members(this.0);
             let ids: Vec<u64> = r.s.tracks[m].iter().map(|t| t.id).collect();
             lua.create_sequence_from(ids.into_iter().map(TrackRef))
         });
         m.add_method("ungroup", |lua, this, ()| {
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             count_edit(lua, &mut r)?;
             if !r.s.ungroup(this.0) {
                 return Err(err(lua, "that group is no longer there"));
@@ -1006,7 +1059,7 @@ fn effect_slot(lua: &Lua, s: &Session, e: EffectRef) -> mlua::Result<(usize, usi
 /// Change an effect slot with the assistant's `set_effect`.
 fn set_effect(lua: &Lua, e: EffectRef, args: Value) -> mlua::Result<()> {
     let sh = shared(lua)?;
-    let mut r = sh.borrow_mut();
+    let mut r = editing(&sh)?;
     count_edit(lua, &mut r)?;
     let (ti, k) = effect_slot(lua, &r.s, e)?;
     let slot = &mut r.s.tracks[ti].rack[k];
@@ -1014,10 +1067,8 @@ fn set_effect(lua: &Lua, e: EffectRef, args: Value) -> mlua::Result<()> {
         && crate::mcp::knob_paths(&slot.effect).iter().all(|n| !n.eq_ignore_ascii_case(p))
     {
         let names = crate::mcp::knob_paths(&slot.effect);
-        return Err(match did_you_mean(p, names.iter().map(|s| s.as_str())) {
-            Some(n) => err(lua, format!("{} has no setting '{p}' (did you mean '{n}'?)", slot.effect.name())),
-            None => err(lua, format!("{} has no setting '{p}'; its settings: {}", slot.effect.name(), names.join(", "))),
-        });
+        let what = format!("{} has no setting", slot.effect.name());
+        return Err(no_such(lua, &what, p, names.iter().map(String::as_str), &format!("; its settings: {}", names.join(", "))));
     }
     crate::mcp::op_set_effect_slot(slot, &args).map_err(|m| err(lua, m))?;
     r.s.touch();
@@ -1028,7 +1079,7 @@ impl UserData for EffectRef {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
         m.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let (ti, k) = effect_slot(lua, &r.s, *this)?;
             let e = &r.s.tracks[ti].rack[k];
             Ok(match key.as_str() {
@@ -1047,7 +1098,7 @@ impl UserData for EffectRef {
         });
         m.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(match effect_slot(lua, &r.s, *this) {
                 Ok((ti, k)) => format!("effect \"{}\"", r.s.tracks[ti].rack[k].effect.name()),
                 Err(_) => "effect (removed)".into(),
@@ -1061,24 +1112,18 @@ impl UserData for EffectRef {
         m.add_method("get", |lua, this, param: LV| {
             let p = text(lua, &param, "a setting's name")?;
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let (ti, k) = effect_slot(lua, &r.s, *this)?;
             let e = &r.s.tracks[ti].rack[k].effect;
             let params = e.auto_params();
             match params.iter().find(|x| x.0.eq_ignore_ascii_case(&p)) {
                 Some(x) => Ok(x.2 as f64),
-                None => {
-                    let names: Vec<&str> = params.iter().map(|x| x.0.as_str()).collect();
-                    Err(match did_you_mean(&p, names.iter().copied()) {
-                        Some(n) => err(lua, format!("{} has no setting '{p}' (did you mean '{n}'?)", e.name())),
-                        None => err(lua, format!("{} has no setting '{p}'", e.name())),
-                    })
-                }
+                None => Err(no_such(lua, &format!("{} has no setting", e.name()), &p, params.iter().map(|x| x.0.as_str()), "")),
             }
         });
         m.add_method("params", |lua, this, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let (ti, k) = effect_slot(lua, &r.s, *this)?;
             let t = lua.create_table()?;
             for (i, (path, name, value, lo, hi)) in r.s.tracks[ti].rack[k].effect.auto_params().into_iter().enumerate() {
@@ -1130,6 +1175,7 @@ fn install_api(lua: &Lua) -> mlua::Result<()> {
             sort.call::<()>((t, cmp))
         })?,
     )?;
+    guard_searches(lua, &g.get("string")?)?;
     // nothing that loads code or changes environments
     for name in ["getfenv", "setfenv", "loadstring", "require", "collectgarbage", "load", "dofile", "loadfile"] {
         g.set(name, LV::Nil)?;
@@ -1145,7 +1191,7 @@ fn install_api(lua: &Lua) -> mlua::Result<()> {
             }
             let line = parts.join("\t");
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             if r.out.len() + line.len() + 1 > OUTPUT_LIMIT {
                 r.stop.get_or_insert_with(|| format!("the script printed more than {} KB", OUTPUT_LIMIT / 1024));
                 return Err(err(lua, format!("the script printed more than {} KB", OUTPUT_LIMIT / 1024)));
@@ -1161,7 +1207,7 @@ fn install_api(lua: &Lua) -> mlua::Result<()> {
         "clock",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(r.started.elapsed().as_secs_f64())
         })?,
     )?;
@@ -1172,7 +1218,7 @@ fn install_api(lua: &Lua) -> mlua::Result<()> {
         "random",
         lua.create_function(|lua, (a, b): (LV, LV)| {
             let sh = shared(lua)?;
-            let x = next_random(&mut sh.borrow_mut());
+            let x = next_random(&mut *editing(&sh)?);
             match (a.is_nil(), b.is_nil()) {
                 (true, _) => Ok(LV::Number(x)),
                 (false, true) => {
@@ -1198,11 +1244,90 @@ fn install_api(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(|lua, seed: LV| {
             let s = num(lua, &seed, "randomseed's seed")?;
             let sh = shared(lua)?;
-            sh.borrow_mut().rng = seed_state(s as i64 as u64);
+            editing(&sh)?.rng = seed_state(s as i64 as u64);
             Ok(())
         })?,
     )?;
     g.set("session", session_table(lua)?)?;
+    Ok(())
+}
+
+/// The string searches whose loops in Luau never pause (ISSUES #891). A plain `find` and a
+/// `split` compare the wanted text again at every place that starts like it, hours of work for
+/// two long texts: these run here instead, in time that grows with the text alone, with the same
+/// results. A pattern's `[set]` is read again for every character: a long one over a long text is
+/// refused.
+fn guard_searches(lua: &Lua, string: &mlua::Table) -> mlua::Result<()> {
+    let find: mlua::Function = string.get("find")?;
+    string.set(
+        "find",
+        lua.create_function(move |lua, (t, p, init, plain): (LV, LV, LV, LV)| {
+            if let (LV::String(ts), LV::String(ps)) = (&t, &p)
+                && (!matches!(plain, LV::Nil | LV::Boolean(false)) || !ps.as_bytes().iter().any(|c| b"^$*+?.([%-".contains(c)))
+                && let Ok(init) = Option::<i64>::from_lua(init.clone(), lua)
+            {
+                let (ts, ps) = (ts.as_bytes(), ps.as_bytes());
+                // from 1; from the end when negative, as Luau counts
+                let from = match init.unwrap_or(1) {
+                    i if i < 0 => (ts.len() as i64 + i).max(0),
+                    i => i.max(1) - 1,
+                };
+                let hit = usize::try_from(from).ok().and_then(|f| Some(f + memchr::memmem::find(ts.get(f..)?, &ps)?));
+                return Ok(match hit {
+                    Some(at) => vec![LV::Integer(at as i64 + 1), LV::Integer((at + ps.len()) as i64)],
+                    None => vec![LV::Nil],
+                }
+                .into_iter()
+                .collect::<MultiValue>());
+            }
+            set_work(lua, "find", &t, &p)?;
+            find.call::<MultiValue>((t, p, init, plain))
+        })?,
+    )?;
+    let split: mlua::Function = string.get("split")?;
+    string.set(
+        "split",
+        lua.create_function(move |lua, (t, sep): (LV, LV)| {
+            if let (LV::String(ts), LV::String(ss)) = (&t, &sep)
+                && ss.as_bytes().len() > 1
+            {
+                let (ts, ss) = (ts.as_bytes(), ss.as_bytes());
+                let out = lua.create_table()?;
+                let mut from = 0;
+                for at in memchr::memmem::find_iter(&ts, &ss) {
+                    out.raw_push(lua.create_string(&ts[from..at])?)?;
+                    from = at + ss.len();
+                }
+                out.raw_push(lua.create_string(&ts[from..])?)?;
+                return Ok(out);
+            }
+            split.call::<mlua::Table>((t, sep))
+        })?,
+    )?;
+    for name in ["match", "gmatch", "gsub"] {
+        let f: mlua::Function = string.get(name)?;
+        string.set(
+            name,
+            lua.create_function(move |lua, args: MultiValue| {
+                if let (Some(t), Some(p)) = (args.front(), args.get(1)) {
+                    set_work(lua, name, t, p)?;
+                }
+                f.call::<MultiValue>(args)
+            })?,
+        )?;
+    }
+    Ok(())
+}
+
+/// Refuse a search of `t` for the pattern `p` when its `[set]` would be read too often.
+fn set_work(lua: &Lua, call: &str, t: &LV, p: &LV) -> mlua::Result<()> {
+    if let (LV::String(t), LV::String(p)) = (t, p)
+        && let (t, p) = (t.as_bytes(), p.as_bytes())
+        && t.len().saturating_mul(p.len()) > SET_WORK_LIMIT
+        && p.contains(&b'[')
+    {
+        return Err(err(lua, format!("string.{call}: a pattern of {} characters with a [set] over a text of {} would hold up the window: use a shorter set or a shorter text", p.len(), t.len())));
+    }
     Ok(())
 }
 
@@ -1212,7 +1337,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "tracks",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let ids: Vec<u64> = sh.borrow().s.tracks.iter().map(|t| t.id).collect();
+            let ids: Vec<u64> = reading(&sh)?.s.tracks.iter().map(|t| t.id).collect();
             lua.create_sequence_from(ids.into_iter().map(TrackRef))
         })?,
     )?;
@@ -1220,7 +1345,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "track",
         lua.create_function(|lua, which: LV| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let ti = match &which {
                 LV::Integer(_) | LV::Number(_) => {
                     let n = num(lua, &which, "a track's number")?;
@@ -1275,7 +1400,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
             })?;
             let i = r.get("track").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let sh = shared(lua)?;
-            let id = sh.borrow().s.tracks.get(i).map(|t| t.id).unwrap_or(0);
+            let id = reading(&sh)?.s.tracks.get(i).map(|t| t.id).unwrap_or(0);
             Ok(TrackRef(id))
         })?,
     )?;
@@ -1283,7 +1408,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "clips",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let ids: Vec<u64> = sh.borrow().s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+            let ids: Vec<u64> = reading(&sh)?.s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
             lua.create_sequence_from(ids.into_iter().map(ClipRef))
         })?,
     )?;
@@ -1291,7 +1416,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "groups",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let ids: Vec<u64> = sh.borrow().s.track_groups.iter().map(|g| g.id).collect();
+            let ids: Vec<u64> = reading(&sh)?.s.track_groups.iter().map(|g| g.id).collect();
             lua.create_sequence_from(ids.into_iter().map(GroupRef))
         })?,
     )?;
@@ -1300,14 +1425,11 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         lua.create_function(|lua, name: LV| {
             let name = text(lua, &name, "a group's name")?;
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             if let Some(g) = r.s.track_groups.iter().find(|g| g.name == name).or_else(|| r.s.track_groups.iter().find(|g| g.name.eq_ignore_ascii_case(&name))) {
                 return Ok(GroupRef(g.id));
             }
-            Err(match did_you_mean(&name, r.s.track_groups.iter().map(|g| g.name.as_str())) {
-                Some(n) => err(lua, format!("no group is called '{name}' (did you mean '{n}'?)")),
-                None => err(lua, format!("no group is called '{name}'")),
-            })
+            Err(no_such(lua, "no group is called", &name, r.s.track_groups.iter().map(|g| g.name.as_str()), ""))
         })?,
     )?;
     t.set(
@@ -1319,14 +1441,14 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
                 let v = v?;
                 let ti = track_arg(lua, &v)?.ok_or_else(|| err(lua, "group_tracks takes a table of tracks"))?;
                 let sh = shared(lua)?;
-                ids.push(sh.borrow().s.tracks[ti].id);
+                ids.push(reading(&sh)?.s.tracks[ti].id);
             }
             if ids.is_empty() {
                 return Err(err(lua, "group_tracks needs at least one track"));
             }
             let name = if name.is_nil() { None } else { Some(text(lua, &name, "the group's name")?) };
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             count_edit(lua, &mut r)?;
             let g = r.s.group_tracks(&ids).ok_or_else(|| err(lua, "those tracks are no longer there"))?;
             if let Some(n) = name {
@@ -1344,7 +1466,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "markers",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             let t = lua.create_table()?;
             for (i, m) in r.s.markers.iter().enumerate() {
                 let x = lua.create_table()?;
@@ -1371,7 +1493,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "selection",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(match r.s.selection {
                 Some((a, b)) => (LV::Number(a), LV::Number(b)),
                 None => (LV::Nil, LV::Nil),
@@ -1382,7 +1504,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "set_selection",
         lua.create_function(|lua, (a, b): (LV, LV)| {
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             if a.is_nil() && b.is_nil() {
                 r.s.selection = None;
                 return Ok(());
@@ -1399,7 +1521,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "playhead",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(r.s.cursor)
         })?,
     )?;
@@ -1411,7 +1533,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
                 return Err(err(lua, "the playhead must be 0 or more"));
             }
             let sh = shared(lua)?;
-            sh.borrow_mut().s.cursor = t;
+            editing(&sh)?.s.cursor = t;
             Ok(())
         })?,
     )?;
@@ -1419,7 +1541,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "tempo",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(r.s.metronome.bpm as f64)
         })?,
     )?;
@@ -1431,7 +1553,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
                 return Err(err(lua, "the tempo must be 20..400 beats a minute"));
             }
             let sh = shared(lua)?;
-            let mut r = sh.borrow_mut();
+            let mut r = editing(&sh)?;
             count_edit(lua, &mut r)?;
             r.s.metronome.bpm = b as _;
             r.s.touch();
@@ -1442,7 +1564,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "length",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(r.s.length())
         })?,
     )?;
@@ -1450,7 +1572,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
         "rate",
         lua.create_function(|lua, ()| {
             let sh = shared(lua)?;
-            let r = sh.borrow();
+            let r = reading(&sh)?;
             Ok(r.s.rate)
         })?,
     )?;
@@ -1521,22 +1643,18 @@ pub fn describe_changes(a: &Session, b: &Session) -> Vec<String> {
             out.push(format!("{} removed", tname(o)));
         }
     }
-    let order = |s: &Session| s.tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-    let (oa, ob): (Vec<u64>, Vec<u64>) = (order(a).into_iter().filter(|i| ob_has(b, *i)).collect(), order(b).into_iter().filter(|i| ob_has(a, *i)).collect());
+    let (oa, ob): (Vec<u64>, Vec<u64>) = (a.track_ids().into_iter().filter(|i| has_track(b, *i)).collect(), b.track_ids().into_iter().filter(|i| has_track(a, *i)).collect());
     if oa != ob {
         out.push("tracks in another order".into());
     }
     // clips
-    let clips = |s: &Session| -> std::collections::HashMap<u64, (u64, crate::session::Clip)> {
-        s.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (c.id, (t.id, c.clone())))).collect()
-    };
+    fn clips(s: &Session) -> std::collections::BTreeMap<u64, (u64, &crate::session::Clip)> {
+        s.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (c.id, (t.id, c)))).collect()
+    }
     let (ca, cb) = (clips(a), clips(b));
     let track_name = |s: &Session, id: u64| s.tracks.iter().find(|t| t.id == id).map(|t| t.name.clone()).unwrap_or_default();
-    let mut ids: Vec<u64> = cb.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let (tb, c) = &cb[&id];
-        match ca.get(&id) {
+    for (id, (tb, c)) in &cb {
+        match ca.get(id) {
             None => out.push(format!("new clip \"{}\" on \"{}\" at {:.3} s", c.name, track_name(b, *tb), c.start)),
             Some((ta, o)) => {
                 let mut d = vec![];
@@ -1634,28 +1752,44 @@ pub fn describe_changes(a: &Session, b: &Session) -> Vec<String> {
     out
 }
 
-fn ob_has(s: &Session, id: u64) -> bool {
+fn has_track(s: &Session, id: u64) -> bool {
     s.tracks.iter().any(|t| t.id == id)
 }
 
-/// Put a finished run's session into `s`: its content (one undo step is the caller's), the id
-/// counter, the playhead and selection, and folding as the script left it; the person's picks
-/// that point at what is gone let go.
-pub fn apply(s: &mut Session, after: &Session) {
-    s.set_hist_state(&after.hist_state());
-    for g in s.track_groups.iter_mut() {
-        if let Some(a) = after.track_group(g.id) {
-            g.folded = a.folded;
+/// The groups' folding (a view, in no undo step).
+fn folds(s: &Session) -> Vec<(u64, bool)> {
+    s.track_groups.iter().map(|g| (g.id, g.folded)).collect()
+}
+
+/// Put what a finished run changed from `before` to `after` into `s`: its content (`edited`: it
+/// differs; the undo step is the caller's) with the id counter, and the playhead, the selection
+/// and the folding only where the script itself set them, as the person or playback may have moved
+/// them meanwhile (ISSUES #889). The selected track stays the same track (ISSUES #894), and the
+/// person's picks that point at what is gone are let go.
+pub fn apply(s: &mut Session, before: &Session, after: &Session, edited: bool) {
+    if edited {
+        let selected = s.tracks.get(s.selected_track).map(|t| t.id);
+        s.set_hist_state(&after.hist_state());
+        s.next_id = s.next_id.max(after.next_id);
+        s.selected_track = selected
+            .and_then(|id| s.tracks.iter().position(|t| t.id == id))
+            .unwrap_or(after.selected_track)
+            .min(s.tracks.len().saturating_sub(1));
+        s.picked_tracks = s.picked_tracks.iter().copied().filter(|t| has_track(after, *t)).collect();
+        s.prune_selection();
+    }
+    let was = folds(before);
+    for (id, folded) in folds(after) {
+        if !was.contains(&(id, folded)) {
+            s.set_group_folded(id, folded);
         }
     }
-    s.next_id = s.next_id.max(after.next_id);
-    s.cursor = after.cursor;
-    s.selection = after.selection;
-    s.selected_track = s.selected_track.min(s.tracks.len().saturating_sub(1));
-    let ids: std::collections::HashSet<u64> = s.tracks.iter().map(|t| t.id).collect();
-    s.picked_tracks.retain(|t| ids.contains(t));
-    s.prune_selection();
-    s.touch();
+    if after.cursor != before.cursor {
+        s.cursor = after.cursor;
+    }
+    if after.selection != before.selection {
+        s.selection = after.selection;
+    }
 }
 
 // ---- in the app
@@ -1665,15 +1799,36 @@ pub struct ScriptJob {
     pub run: ScriptRun,
     /// The undo step's name ("Assistant: <name>" for an assistant's script).
     pub label: String,
-    pub reply: Option<(Value, std::sync::mpsc::Sender<Option<Value>>)>,
+    pub reply: Option<ScriptReply>,
     /// The code it runs (the Script window marks an error's line when it is the window's text).
     pub code: String,
 }
 
+/// The assistant's request a run answers.
+pub struct ScriptReply {
+    pub msg: Value,
+    pub tx: std::sync::mpsc::Sender<Option<Value>>,
+    /// When it came in (see `mcp::McpRequest::arrived`).
+    pub arrived: Instant,
+}
+
+impl ScriptReply {
+    /// Its client was told that no answer came, and may have sent the script again.
+    fn late(&self) -> bool {
+        self.arrived.elapsed() >= crate::mcp::REPLY_WAIT
+    }
+}
+
+/// A script's name as an assistant gave it, for the undo step and the Allow window: one line of at
+/// most 64 characters, nothing invisible. None when nothing is left.
+pub fn script_name(name: &str) -> Option<String> {
+    let n: String = name.chars().filter(|c| !c.is_control() && !crate::script_panel::hidden(*c)).take(64).collect();
+    Some(n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
 /// A run's options from an assistant's arguments.
 pub fn opts_from_args(args: &Value) -> Result<RunOpts, String> {
-    let name: String = args.get("name").and_then(|v| v.as_str()).unwrap_or("Script").chars().filter(|c| !c.is_control()).take(64).collect();
-    let name = if name.trim().is_empty() { "Script".to_string() } else { name.trim().to_string() };
+    let name = args.get("name").and_then(|v| v.as_str()).and_then(script_name).unwrap_or_else(|| "Script".into());
     let trial = match args.get("trial") {
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().ok_or("trial must be true or false")?,
@@ -1703,14 +1858,29 @@ impl crate::app::App {
     /// Stop the running script: nothing of it is applied.
     pub fn script_stop(&mut self) {
         if let Some(j) = self.extra.script.as_mut() {
-            j.run.stop();
+            j.run.stop("stopped");
         }
     }
 
     /// One slice of the running script; its report when it ended (then applied, or not).
     pub fn script_tick(&mut self, ctx: Option<&egui::Context>) -> Option<ScriptReport> {
         let job = self.extra.script.as_mut()?;
-        match job.run.step(SLICE) {
+        let step = job.run.step(SLICE);
+        // the assistant was told its request timed out and may send the script again: applied
+        // now, its edits would be there twice (ISSUES #895)
+        let late = job.reply.as_ref().is_some_and(ScriptReply::late);
+        let step = match step {
+            Step::Done(mut rep, Some(_)) if late => {
+                (rep.ok, rep.error, rep.changes) = (false, Some(crate::mcp::TOO_LATE.into()), vec![]);
+                Step::Done(rep, None)
+            }
+            Step::Running if late => {
+                job.run.stop(crate::mcp::TOO_LATE);
+                Step::Running
+            }
+            step => step,
+        };
+        match step {
             Step::Running => {
                 if let Some(c) = ctx {
                     c.request_repaint();
@@ -1721,7 +1891,7 @@ impl crate::app::App {
                 let job = self.extra.script.take()?;
                 let rep = self.script_finish(&job, rep, after);
                 self.script_doc_after_run(&rep, &job.code);
-                if let Some((msg, tx)) = job.reply {
+                if let Some(ScriptReply { msg, tx, .. }) = job.reply {
                     if rep.applied {
                         self.note_changes("assistant");
                         self.status = format!("Assistant: script \"{}\"", rep.name);
@@ -1745,8 +1915,8 @@ impl crate::app::App {
         crate::console::log(crate::console::Level::Info, "script", &what);
     }
 
-    /// Apply a finished run: one undo step, unless it was a trial, changed nothing, or the
-    /// session changed while it ran (then it says so, and nothing is overwritten).
+    /// Apply a finished run: one undo step when it changed the session's content. A trial, a run
+    /// that changed nothing, and one the session changed under (it says so) apply nothing.
     fn script_finish(&mut self, job: &ScriptJob, mut rep: ScriptReport, after: Option<Box<Session>>) -> ScriptReport {
         let (Some(after), true, false) = (after, rep.ok, rep.trial) else { return rep };
         let Some(s) = self.session.as_mut() else { return rep };
@@ -1755,19 +1925,24 @@ impl crate::app::App {
             rep.output.push_str("(not applied: the session changed while the script ran; run it again)\n");
             return rep;
         }
-        let differs = after.hist_state() != s.hist_state() || after.cursor != s.cursor || after.selection != s.selection
-            || after.track_groups.iter().map(|g| g.folded).ne(s.track_groups.iter().map(|g| g.folded));
-        if !differs {
+        // against the session as it was when the script started: playback moves the playhead
+        // without a change of the revision (ISSUES #889)
+        let before = &job.run.before;
+        let edited = after.hist_state() != before.hist_state();
+        if !edited && after.cursor == before.cursor && after.selection == before.selection && folds(&after) == folds(before) {
             return rep;
         }
-        let order = |s: &Session| s.tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-        let moved = order(&after) != order(s);
-        apply(s, &after);
+        let moved = after.track_ids() != s.track_ids();
+        apply(s, before, &after, edited);
         if moved {
             self.forget_track_windows();
         }
-        self.session_push(&job.label);
+        if edited {
+            self.forget_picked_keys();
+            self.session_push(&job.label);
+        }
         rep.applied = true;
+        rep.undo_step = edited;
         rep
     }
 

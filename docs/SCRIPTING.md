@@ -7,10 +7,12 @@ AI assistant can write into the same window and run scripts too (over MCP).
 
 - A script works on a **copy** of the session. When it ends without an error, its changes go in at
   once as **one undo step** named after the script (Ctrl+Z takes the whole script back). An error,
-  Stop (Multitrack > Stop Script) or a limit changes nothing.
+  Stop (Multitrack > Stop Script) or a limit changes nothing. Moving only the playhead, the
+  selection or a group's folding is no undo step, as when you do it by hand.
 - A **trial run** runs the same script and changes nothing: it lists what would change.
 - If you edit the session while a script runs, its result is not applied over your edit: run it again.
-- Limits: 10 s of script time, 64 MB of memory, 64 KB of printed text, 200,000 edits.
+- Limits: 10 s of script time, 64 MB of memory (and as much again for the clips it copies or
+  splits), 64 KB of printed text, 200,000 edits, 256 KB of script.
 - Out of reach: files, the network, other programs, loading code, saving, exporting, opening,
   preferences, plug-in scans and the transport. The libraries are `math`, `string`, `table`,
   `utf8`, `bit32` and `buffer`; `os` has only `os.clock()`. `math.random` starts from the run's seed

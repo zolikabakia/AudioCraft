@@ -15,6 +15,8 @@ cpal = "0.18.2"
 midir = "0.11"
 # scripts (src/script.rs, issue #883): Luau, the sandboxed Lua, built from source by mlua (no system Lua)
 mlua = { version = "0.12.3", features = ["luau"] }
+# scripts' plain text searches in time that grows with the text alone (ISSUES #891); already vendored
+memchr = "2.8"
 eframe = { version = "0.37.0", features = ["glow"] }
 egui = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }

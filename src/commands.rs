@@ -2244,6 +2244,8 @@ impl App {
                 };
                 let n = ids.iter().filter(|id| s.tracks.iter().any(|t| t.id == **id)).count();
                 s.group_tracks(&ids).ok_or("Select a track first.")?;
+                // the grouped tracks came together: others stand at the picked places now
+                self.forget_track_picks();
                 self.session_push("Group Tracks");
                 self.status = format!("{n} track{} grouped", if n == 1 { "" } else { "s" });
             }

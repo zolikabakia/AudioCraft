@@ -1558,6 +1558,8 @@ impl App {
                     if t.clips.is_empty() {
                         return Err("The selected track has no clips.".into());
                     }
+                    // a group's mute and solo count no more than the tracks' own (ISSUES #914)
+                    copy.flatten_track_groups();
                     for (i, tr) in copy.tracks.iter_mut().enumerate() {
                         tr.solo = false;
                         tr.mute = i != ti;

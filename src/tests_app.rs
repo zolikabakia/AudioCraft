@@ -10240,3 +10240,45 @@ fn same_height_for_all_tracks_command() {
     h.app.exec("edit.redo", &ctx).expect("redo");
     assert_eq!(track_heights(&h), after);
 }
+
+/// ISSUES #913, #914: a muted group, or another group's solo, reaches neither the kept render of
+/// a pre-rendered track (it stayed silent after the group was unmuted) nor a bounced track.
+#[test]
+fn issue913_914_group_mutes_reach_no_kept_render_and_no_bounce() {
+    for solo_other in [false, true] {
+        let mut h = Harness::new(true, true);
+        h.frames(2);
+        let ctx = h.ctx.clone();
+        let tid = prerender_on(&mut h, 0);
+        let s = h.app.session.as_mut().unwrap();
+        let other = s.tracks[1].id;
+        let g = s.group_tracks(&[if solo_other { other } else { tid }]).unwrap();
+        let gm = s.track_group_mut(g).unwrap();
+        if solo_other { gm.solo = true } else { gm.mute = true }
+        s.selected_track = 0;
+        // rendered while the group silences the track, played once it no longer does
+        h.app.finish_prerenders();
+        assert!(h.app.prerender.contains_key(&tid));
+        if let Some(g) = h.app.session.as_mut().unwrap().track_group_mut(g) {
+            (g.mute, g.solo) = (false, false);
+        }
+        h.app.update_prerenders();
+        let s = h.app.session.as_ref().unwrap();
+        let (files, pre) = (&h.app.files, &h.app.prerender);
+        let mut mix = s.snapshot_with(&|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()), &|t| pre.get(&t).map(|c| c.range()));
+        mix.tracks.truncate(1);
+        assert!(mix.tracks[0].pre.is_some(), "the kept render plays");
+        let peak = |d: &crate::audio::AudioData| d.ch.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak(&crate::session::mixdown(&mix, s.rate, 0.0, 3.0)) > 0.01, "and it is no silence (another's solo: {solo_other})");
+        // the bounce
+        if let Some(g) = h.app.session.as_mut().unwrap().track_group_mut(g) {
+            (g.mute, g.solo) = (!solo_other, solo_other);
+        }
+        h.app.exec("multitrack.bounce_track", &ctx).expect("it starts");
+        wait_for(&mut h, &|h| h.app.extra.export_job.is_none());
+        let s = h.app.session.as_ref().unwrap();
+        let clip = &s.tracks.last().unwrap().clips[0];
+        let file = h.app.files.iter().find(|f| f.id == clip.file_id).expect("the bounce");
+        assert!(peak(&file.data) > 0.01, "the bounce is no silence (another's solo: {solo_other})");
+    }
+}
