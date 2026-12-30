@@ -1568,7 +1568,7 @@ impl Effect {
                 q,
                 gain_db,
             } => {
-                response_graph(ui, &Effect::Filter { kind: *kind, freq: *freq, q: *q, gain_db: *gain_db }, rate, 24.0);
+                response_graph(ui, &Effect::Filter { kind: *kind, freq: *freq, q: *q, gain_db: *gain_db }, rate, 24.0, false);
                 ui.horizontal(|ui| {
                     crate::fx_ui::label(ui, "Type");
                     ch |= crate::fx_ui::pick(ui, "Type", kind, FilterKind::ALL.iter().map(|k| craft_ui::contract::Entry::new(*k, k.name().to_string())).collect());
@@ -2289,7 +2289,7 @@ impl Effect {
                     16000.0,
                     -40.0,
                     0.0,
-                    |x| -24.0 * (-(x - fc).powi(2) / (2.0 * 2500.0f32.powi(2))).exp(),
+                    deesser_curve(fc, *reduction),
                     &ticks,
                     &yticks,
                     &[(fc, "Sibilance".into(), crate::theme::time_blue())],
@@ -2704,13 +2704,7 @@ impl Effect {
             }
             Effect::GraphicEq { gains, master_db } => {
                 let me = Effect::GraphicEq { gains: gains.clone(), master_db: *master_db };
-                if old {
-                    if let Some(r) = crate::fxextra::response(&me, rate) {
-                        crate::equi::response_view(ui, &r, rate, 24.0);
-                    }
-                } else {
-                    response_graph(ui, &me, rate, 24.0);
-                }
+                response_graph(ui, &me, rate, 24.0, old);
                 ui.horizontal(|ui| {
                     for n in [10usize, 20, 30] {
                         if crate::cw::selectable(ui, gains.len() == n, format!("{n} Bands"))
@@ -2756,7 +2750,7 @@ impl Effect {
                 ch |= slider(ui, "Range Gain", master_db, -20.0..=20.0, " dB", false);
             }
             Effect::NotchFilter { freqs, depth_db, q } => {
-                response_graph(ui, &Effect::NotchFilter { freqs: freqs.clone(), depth_db: *depth_db, q: *q }, rate, 48.0);
+                response_graph(ui, &Effect::NotchFilter { freqs: freqs.clone(), depth_db: *depth_db, q: *q }, rate, 48.0, false);
                 let mut remove = None;
                 for (i, f) in freqs.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
@@ -2794,7 +2788,7 @@ impl Effect {
                 f2,
                 gain_db,
             } => {
-                response_graph(ui, &Effect::ScientificFilter { kind: *kind, order: *order, f1: *f1, f2: *f2, gain_db: *gain_db }, rate, 48.0);
+                response_graph(ui, &Effect::ScientificFilter { kind: *kind, order: *order, f1: *f1, f2: *f2, gain_db: *gain_db }, rate, 48.0, false);
                 ch |= crate::fx_ui::choice(ui, "Filter type", kind, &[(0u8, "Low Pass"), (1, "High Pass"), (2, "Band Pass"), (3, "Band Stop")]);
                 ch |= crate::fx_ui::count_slider(ui, "Order (Butterworth)", order, 2, crate::fxcraft::top::SCIENTIFIC_ORDER, 2);
                 ch |= slider(
@@ -3620,7 +3614,14 @@ impl Effect {
 
     fn make_raw(&self, rate: f32) -> Box<dyn Processor> {
         #[cfg(test)]
-        MAKES.with(|m| m.set(m.get() + 1));
+        {
+            MAKES.with(|m| m.set(m.get() + 1));
+            ON_MAKE.with(|m| {
+                if let Some(f) = m.borrow().as_ref() {
+                    f(self);
+                }
+            });
+        }
         if matches!(self, Effect::Plugin { .. }) {
             // a new plug-in instance: open editors look again for the one that plays
             PLUGIN_ERA.fetch_add(1, Ordering::Relaxed);
@@ -3631,6 +3632,9 @@ impl Effect {
         }
         // the effects craft-libs has one of the same kind for play on it (1.5.0): the arms below
         // are the ones that stay AudioCraft's
+        if let Effect::Plugin { id, params, state, .. } = self {
+            return Box::new(crate::plugins::PluginProc::new(id, params, state.as_deref(), rate));
+        }
         if let Some(h) = crate::fxcraft::HumFilter::new(self, rate) {
             return Box::new(h);
         }
@@ -3642,14 +3646,6 @@ impl Effect {
             return p;
         }
         match self.clone() {
-            Effect::Plugin {
-                id, params, state, ..
-            } => Box::new(crate::plugins::PluginProc::new(
-                &id,
-                &params,
-                state.as_deref(),
-                rate,
-            )),
             Effect::Imported { .. } => Box::new(Gain { g: 1.0 }),
             Effect::Echo {
                 left_ms,
@@ -3754,10 +3750,17 @@ pub fn fit_phase_points(points: &mut [(f32, f32)], range360: bool) -> bool {
     moved
 }
 
-/// The response graph of a filter effect: the curve craft's effect plays with (`range_db` up and
-/// down).
-fn response_graph(ui: &mut egui::Ui, e: &Effect, rate: f32, range_db: f32) {
-    if let Some(r) = crate::fxcraft::response(e, rate) {
+/// The DeEsser's graph: at each frequency the most it takes away, down to its Max Reduction (it
+/// always drew 24 dB; ISSUES #928).
+pub(crate) fn deesser_curve(center: f32, reduction: f32) -> impl Fn(f32) -> f32 {
+    let most = if reduction.is_finite() { reduction.max(0.0) } else { 0.0 };
+    move |hz| -most * (-(hz - center).powi(2) / (2.0 * 2500.0f32.powi(2))).exp()
+}
+
+/// The response graph of a filter effect: the curve it plays with (`range_db` up and down;
+/// `classic`: as its Classic plays it).
+fn response_graph(ui: &mut egui::Ui, e: &Effect, rate: f32, range_db: f32, classic: bool) {
+    if let Some(r) = crate::fxcraft::response(e, rate, classic) {
         crate::equi::response_view(ui, &r, rate, range_db);
     }
 }
@@ -4433,6 +4436,8 @@ pub fn take_built_for(uid: u64, mut f: impl FnMut(BuildTag, Effect, Box<dyn Proc
 thread_local! {
     /// Processors built on this thread (the tests check the audio thread builds none).
     pub static MAKES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Called for each processor built on this thread (the tests look at the engine's lock then).
+    pub static ON_MAKE: std::cell::RefCell<Option<Box<dyn Fn(&Effect)>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A fresh `EffectSlot::uid`.
@@ -4465,6 +4470,58 @@ static PLUGIN_ERA: AtomicU64 = AtomicU64::new(0);
 /// See `PLUGIN_ERA`.
 pub fn plugin_era() -> u64 {
     PLUGIN_ERA.load(Ordering::Relaxed)
+}
+
+/// Processors for chains to swap in under the engine's lock, built before it is taken: a reverb's
+/// impulse or a filter's curve built under it kept the audio callback out, which then played
+/// silence (ISSUES #930). `Chain::wants` says which; a chain makes what is not here itself.
+#[derive(Default)]
+pub struct Ready {
+    made: Vec<(Want, Box<dyn Processor>)>,
+    /// What the chains let go of, freed with this, after the lock.
+    spent: Vec<Box<dyn Processor>>,
+    /// Nothing plays: a new processor takes its place whole, as there is no sound to fade from
+    /// (it waited for the next Play, which began with the old settings; ISSUES #934).
+    pub stopped: bool,
+    /// An offline render: waits for what a setting takes to work out (`Processor::update_here`).
+    offline: bool,
+}
+
+/// A processor a chain needs: its slot, settings and sample rate, and the channels it will play.
+pub struct Want {
+    uid: u64,
+    effect: Effect,
+    rate: f32,
+    channels: usize,
+}
+
+impl Ready {
+    /// Every processor `wants` names (never under the engine's lock).
+    pub fn make(wants: Vec<Want>) -> Ready {
+        let build = |w: Want| {
+            let mut p = w.effect.make(w.rate);
+            if w.channels > 2 {
+                p.prepare(w.channels);
+            }
+            (w, p)
+        };
+        Ready { made: wants.into_iter().map(build).collect(), ..Ready::default() }
+    }
+
+    /// `chain` is over: freed with this, after the lock.
+    pub fn free(&mut self, chain: Chain) {
+        self.spent.extend(chain.procs.into_iter().map(|p| p.0));
+    }
+
+    /// The processor made for slot `s` at `rate`, and whether its settings are the slot's now: a
+    /// lane may have moved one since it was asked for.
+    fn take(&mut self, s: &EffectSlot, rate: f32) -> Option<(Box<dyn Processor>, bool)> {
+        let of = |w: &Want| w.uid == s.uid && (w.rate - rate).abs() <= 0.5 && w.effect.same_kind(&s.effect);
+        let exact = self.made.iter().position(|(w, _)| of(w) && w.effect == s.effect);
+        let at = exact.or_else(|| self.made.iter().position(|(w, _)| of(w)))?;
+        let (w, p) = self.made.swap_remove(at);
+        Some((p, w.effect == s.effect))
+    }
 }
 
 /// A chain of processors built from slots.
@@ -4555,23 +4612,47 @@ impl Default for Chain {
 impl Chain {
     /// Build a chain. Call on the UI thread: hosted plug-ins must be created there.
     pub fn new(slots: &[EffectSlot], rate: f32) -> Self {
-        let mut c = Self::build(slots, rate);
-        c.fill_spares();
-        c.prepare_dry();
+        Self::new_with(slots, rate, &mut Ready::default())
+    }
+
+    /// `new` with the processors of `ready`.
+    pub fn new_with(slots: &[EffectSlot], rate: f32, ready: &mut Ready) -> Self {
+        let mut c = Chain { rate, ..Chain::default() };
+        c.update_with(slots, rate, ready);
         c
     }
 
-    fn build(slots: &[EffectSlot], rate: f32) -> Self {
-        let en: Vec<EffectSlot> = slots.iter().filter(|s| s.enabled).cloned().collect();
-        Chain {
-            procs: en
-                .iter()
-                .map(|s| (s.effect.make(rate), s.mix.clamp(0.0, 1.0)))
-                .collect(),
-            slots: en,
-            rate,
-            ..Chain::default()
+    /// The processors `update_with` will need for `slots` at `rate`, playing `channels` channels:
+    /// those of new effects, and of settings a running one can't take in place.
+    pub fn wants(&self, slots: &[EffectSlot], rate: f32, channels: usize) -> Vec<Want> {
+        let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
+        let kept = |j: Option<usize>, s: &EffectSlot| {
+            !self.other_rate(rate) && j.is_some_and(|j| self.slots[j] == *s || self.procs[j].0.takes(&s.effect))
+        };
+        let new = en.iter().zip(self.pair(&en)).filter(|(s, j)| !kept(*j, s));
+        new.map(|(s, _)| Want { uid: s.uid, effect: s.effect.clone(), rate, channels }).collect()
+    }
+
+    fn other_rate(&self, rate: f32) -> bool {
+        (rate - self.rate).abs() > 0.5
+    }
+
+    /// The running processor each of the slots `en` goes on with: every slot's own instance first
+    /// (by uid), then for the others one with the same settings, then one of the same kind. Looked
+    /// for slot by slot, a new effect in front took the running processor of the one after it
+    /// (ISSUES #918).
+    fn pair(&self, en: &[&EffectSlot]) -> Vec<Option<usize>> {
+        let mut taken: Vec<Option<usize>> = vec![None; en.len()];
+        for (k, s) in en.iter().enumerate() {
+            taken[k] = (0..self.slots.len()).find(|j| self.slots[*j].uid == s.uid && !taken.contains(&Some(*j)));
         }
+        for (k, s) in en.iter().enumerate() {
+            if taken[k].is_none() {
+                let free = (0..self.slots.len()).filter(|j| !taken.contains(&Some(*j)));
+                taken[k] = free.clone().find(|&j| self.slots[j] == **s).or_else(|| free.clone().find(|&j| self.slots[j].effect.same_kind(&s.effect)));
+            }
+        }
+        taken
     }
 
     /// The sample rate the chain was built for.
@@ -4593,6 +4674,13 @@ impl Chain {
     pub fn automate(&mut self, uid: u64, e: &Effect, path: &str, v: f32) -> Option<bool> {
         let i = self.slots.iter().position(|s| s.uid == uid)?;
         if self.procs[i].0.set_auto(e, path, v) || self.procs[i].0.update(e) {
+            // a build still out is of a value the lane has left again: its answer, taken, stayed
+            // while the lane held still (ISSUES #932)
+            for out in [&mut self.asked, &mut self.replaced] {
+                if let Some(a) = out.get_mut(i) {
+                    *a = 0;
+                }
+            }
             if !self.slots[i].effect.set_auto_param(path, v) {
                 self.slots[i].effect.clone_from(e);
             }
@@ -4719,19 +4807,22 @@ impl Chain {
     }
     /// Bring the chain in line with slots, keeping unchanged processors (and their state).
     pub fn update(&mut self, slots: &[EffectSlot], rate: f32) {
-        self.bring_in_line(slots, rate, false);
+        self.update_with(slots, rate, &mut Ready::default());
     }
 
     /// `update` for an offline render, which waits for whatever a setting takes to work out
     /// (`Processor::update_here`).
     pub fn update_offline(&mut self, slots: &[EffectSlot], rate: f32) {
-        self.bring_in_line(slots, rate, true);
+        self.update_with(slots, rate, &mut Ready { offline: true, ..Ready::default() });
     }
 
-    fn bring_in_line(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
-        self.update_keeping(slots, rate, offline);
+    /// `update` with the processors of `ready`. False when one of them has settings a lane has
+    /// moved on from since: the lanes are to be applied again.
+    pub fn update_with(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) -> bool {
+        let exact = self.update_keeping(slots, rate, ready);
         self.fill_spares();
         self.prepare_dry();
+        exact
     }
 
     /// The dry lines sized here, on the interface thread, with room for one more frame than
@@ -4789,9 +4880,25 @@ impl Chain {
         self.procs.iter_mut().map(|(p, _)| p)
     }
 
+    /// A processor for slot `s`: the one in `ready` (`exact`: false when its settings are not the
+    /// slot's any more), or one made here.
+    fn fresh(&self, s: &EffectSlot, ready: &mut Ready, exact: &mut bool) -> Box<dyn Processor> {
+        match ready.take(s, self.rate) {
+            Some((p, same)) => {
+                *exact &= same;
+                self.fitted(p)
+            }
+            None => self.make(&s.effect),
+        }
+    }
+
     /// A processor for `e`, ready for the chain's rate and channels.
     fn make(&self, e: &Effect) -> Box<dyn Processor> {
-        let mut p = e.make(self.rate);
+        self.fitted(e.make(self.rate))
+    }
+
+    /// `p` ready for the chain's channels.
+    fn fitted(&self, mut p: Box<dyn Processor>) -> Box<dyn Processor> {
         if !matches!(self.channels, 0 | 2) {
             p.prepare(self.channels);
         }
@@ -4929,19 +5036,20 @@ impl Chain {
         }
     }
 
-    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
+    fn update_keeping(&mut self, slots: &[EffectSlot], rate: f32, ready: &mut Ready) -> bool {
         // the lanes apply their values again on top of what the interface set
         self.auto_last.clear();
+        if self.other_rate(rate) {
+            // every processor is made for the new rate
+            ready.spent.extend(self.procs.drain(..).map(|p| p.0));
+            *self = Chain { rate, channels: self.channels, ..Chain::default() };
+        }
         // what each part-wet slot's dry line holds stays when the same instance with the same
         // latency is still at that place: clearing it gapped the dry sound by the latency on
         // every update (REVIEW item 23)
         let before: Vec<(u64, usize)> = self.slots.iter().zip(&self.procs).map(|(s, p)| (s.uid, p.0.latency())).collect();
         let held = std::mem::take(&mut self.dry_delay);
-        let rebuilt = (rate - self.rate).abs() > 0.5;
-        self.update_slots(slots, rate, offline);
-        if rebuilt {
-            return;
-        }
+        let exact = self.update_slots(slots, ready);
         self.dry_delay = held
             .into_iter()
             .enumerate()
@@ -4950,75 +5058,40 @@ impl Chain {
                 _ => Vec::new(),
             })
             .collect();
+        exact
     }
 
-    fn update_slots(&mut self, slots: &[EffectSlot], rate: f32, offline: bool) {
+    /// Whatever was added, removed, bypassed, moved or set: the running processors go on, each
+    /// with its own slot (a plug-in keeps its instance, sound and settings), and only what has
+    /// none is new.
+    fn update_slots(&mut self, slots: &[EffectSlot], ready: &mut Ready) -> bool {
         let en: Vec<&EffectSlot> = slots.iter().filter(|s| s.enabled).collect();
-        if (rate - self.rate).abs() > 0.5 {
-            let channels = self.channels;
-            *self = Chain::build(slots, rate);
-            if channels != 0 {
-                self.prepare(channels);
-            }
-            return;
-        }
-        // processor `p`, running `was`, with the settings of `now`: in place, or with those of a
-        // fresh one, or that fresh one itself
-        let follow = |c: &Chain, p: &mut Box<dyn Processor>, was: &Effect, now: &Effect| {
-            let same = was.same_kind(now);
-            if same && if offline { p.update_here(now) } else { p.update(now) } {
-                return;
-            }
-            let mut fresh = c.make(now);
-            if !(same && p.retune_mut(fresh.as_mut())) {
-                *p = fresh;
-            }
-        };
-        let moved = en.iter().zip(&self.slots).any(|(a, b)| a.uid != b.uid);
-        if en.len() != self.procs.len() || moved {
-            // an effect was added, removed, bypassed or moved: keep the running processors of
-            // the others, each with its own slot (a plug-in keeps its instance, sound and
-            // settings), build only new ones
-            let mut old: Vec<Option<(Box<dyn Processor>, f32)>> = std::mem::take(&mut self.procs).into_iter().map(Some).collect();
-            let old_slots = std::mem::take(&mut self.slots);
-            // every slot's own instance first (by uid), then for the others one with the same
-            // settings, then one of the same kind: looked for slot by slot, a new effect in front
-            // took the running processor of the one after it (ISSUES #918)
-            let own = |s: &EffectSlot| old_slots.iter().position(|o| o.uid == s.uid);
-            let mut taken: Vec<Option<usize>> = en.iter().map(|s| own(s)).collect();
-            for (k, s) in en.iter().enumerate() {
-                if taken[k].is_none() {
-                    let free = |j: &usize| !taken.contains(&Some(*j));
-                    taken[k] = (0..old_slots.len())
-                        .filter(free)
-                        .find(|&j| old_slots[j] == **s)
-                        .or_else(|| (0..old_slots.len()).filter(free).find(|&j| old_slots[j].effect.same_kind(&s.effect)));
-                }
-            }
-            for (s, j) in en.iter().zip(taken) {
-                let proc = match j.and_then(|j| old[j].take().map(|p| (j, p))) {
-                    Some((j, (mut p, _))) => {
-                        if old_slots[j] != **s {
-                            follow(self, &mut p, &old_slots[j].effect, &s.effect);
+        let pairs = self.pair(&en);
+        let mut old: Vec<Option<Box<dyn Processor>>> = std::mem::take(&mut self.procs).into_iter().map(|p| Some(p.0)).collect();
+        let old_slots = std::mem::take(&mut self.slots);
+        let mut exact = true;
+        for (s, j) in en.into_iter().zip(pairs) {
+            let proc = match j.and_then(|j| old[j].take().map(|p| (&old_slots[j], p))) {
+                None => self.fresh(s, ready, &mut exact),
+                Some((was, p)) if was == s => p,
+                Some((was, mut p)) => {
+                    // in place, or with the settings of a fresh one, or that fresh one itself
+                    let same = was.effect.same_kind(&s.effect);
+                    if !(same && if ready.offline { p.update_here(&s.effect) } else { p.update(&s.effect) }) {
+                        let mut fresh = self.fresh(s, ready, &mut exact);
+                        if ready.stopped || !same || !p.retune_mut(fresh.as_mut()) {
+                            std::mem::swap(&mut p, &mut fresh);
                         }
-                        p
+                        ready.spent.push(fresh);
                     }
-                    None => self.make(&s.effect),
-                };
-                self.procs.push((proc, s.mix.clamp(0.0, 1.0)));
-                self.slots.push((*s).clone());
-            }
-            return;
+                    p
+                }
+            };
+            self.procs.push((proc, s.mix.clamp(0.0, 1.0)));
+            self.slots.push(s.clone());
         }
-        for (i, s) in en.iter().enumerate() {
-            if self.slots[i] == **s {
-                continue;
-            }
-            let mut p = std::mem::replace(&mut self.procs[i].0, Box::new(Gain { g: 1.0 }));
-            follow(self, &mut p, &self.slots[i].effect, &s.effect);
-            self.procs[i] = (p, s.mix.clamp(0.0, 1.0));
-            self.slots[i] = (*s).clone();
-        }
+        ready.spent.extend(old.into_iter().flatten());
+        exact
     }
     /// Forget what the effects still hold (reverb and delay tails, filter memory), so audio
     /// from before a stop or a jump of the playhead can never be heard again. Built-in effects
@@ -5186,6 +5259,11 @@ pub trait Processor: Send + AsAny {
     /// How many frames late the output comes (look-ahead, FFT frames), for delay compensation.
     fn latency(&self) -> usize {
         0
+    }
+    /// Whether `update` would take these settings (nothing is set): what it won't is built before
+    /// the engine's lock is taken (`Ready`).
+    fn takes(&self, _e: &Effect) -> bool {
+        false
     }
     /// Take new settings without rebuilding (keeps tails and plug-in state). False = rebuild.
     fn update(&mut self, _e: &Effect) -> bool {

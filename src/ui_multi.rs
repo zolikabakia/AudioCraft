@@ -1100,7 +1100,7 @@ pub fn automation_combo(
 }
 
 /// The Track EQ's response, small, for the EQ header view.
-fn mini_eq(
+pub(crate) fn mini_eq(
     p: &egui::Painter,
     r: Rect,
     bands: &[crate::dsp::EqBand],
@@ -1110,7 +1110,7 @@ fn mini_eq(
 ) {
     // the curve the Track EQ plays with
     let eq = crate::dsp::Effect::ParametricEq { bands: bands.to_vec(), master_db: master };
-    let Some(response) = crate::fxcraft::response(&eq, rate) else {
+    let Some(response) = crate::fxcraft::response(&eq, rate, false) else {
         return;
     };
     let (lo, hi) = (20f32.ln(), (rate * 0.5).min(22000.0).ln());

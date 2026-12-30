@@ -960,6 +960,74 @@ fn issue897_the_allow_window_shows_what_runs() {
     assert_eq!(what.lines().count(), 1, "{what}");
 }
 
+/// ISSUES #936: a batch that runs a script (its own text, or the window's, by the tool or by the
+/// command) is refused before the person is asked: an earlier call of it could write another text
+/// into the window than the one shown. Alone, each still works.
+#[test]
+fn issue936_no_batch_runs_a_script() {
+    let call = |id: u32, tool: &str, args: serde_json::Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": tool, "arguments": args}});
+    for ask in [true, false] {
+        for run in [("run_command", json!({"id": "script.run"})), ("run_command", json!({"id": "script.trial"})), ("run_script", json!({})), ("run_script", json!({"code": "session.track(1):remove()"}))] {
+            let mut h = harness();
+            let w = Wire::new(&mut h, 2, ask);
+            h.app.extra.script_doc.text = "session.track(1).volume = -3".into();
+            let version = h.app.extra.script_doc.version;
+            let write = call(1, "write_script", json!({"text": "session.track(1):remove()", "version": version}));
+            let a = w.send_old(&mut h, json!([write, call(2, run.0, run.1.clone())]), Duration::ZERO);
+            assert!(h.app.mcp.pending.is_empty(), "{run:?}: the person is not asked");
+            finish(&mut h);
+            let got = a.try_recv().expect("answered at once").unwrap();
+            assert!(got.to_string().contains("alone, not in a batch"), "{run:?}: {got}");
+            assert_eq!(sess(&h).tracks.len(), 5, "{run:?}: nothing ran");
+            assert_eq!(h.app.extra.script_doc.text, "session.track(1).volume = -3", "and nothing was written");
+        }
+    }
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, true);
+    h.app.extra.script_doc.text = "session.track(1).volume = -3".into();
+    let _a = w.call(&mut h, "run_command", json!({"id": "script.run"}));
+    let ctx = h.ctx.clone();
+    h.app.mcp_decide(1, &ctx);
+    finish(&mut h);
+    assert_eq!(sess(&h).tracks[0].volume_db, -3.0, "alone it runs");
+}
+
+/// ISSUES #937, #938: names that came with a session, and every text and key inside a list or an
+/// object, show in the Allow window and in the log with what is invisible made visible, a call on
+/// one line.
+#[test]
+fn issue937_938_no_text_hides_in_the_allow_window() {
+    const ODD: &str = "A\u{202E}B\u{200B}";
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, true);
+    {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].name = ODD.into();
+        s.tracks[0].clips[0].name = format!("{ODD}\nx");
+        s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Plugin { id: "clap:x".into(), name: ODD.into(), params: vec![], state: None })];
+        h.app.extra.script_doc.name = ODD.into();
+        h.app.extra.script_doc.text = "print(1)".into();
+    }
+    for (tool, args, lines) in [
+        ("remove_track", json!({"track": 0}), 1),
+        ("set_clip", json!({"track": 0, "clip": 0, "gain_db": -3.0}), 1),
+        ("remove_effect", json!({"track": 0, "slot": 0}), 1),
+        ("run_script", json!({}), 2),
+        ("set_automation", json!({"track": 0, "param": "volume", "keyframes": [{"seconds": 0, "value": -60, ODD: 1}, {"seconds": 1, "value": 0, "x": [ODD]}]}), 1),
+        ("set_track", json!({"track": 0, ODD: 1}), 1),
+        ("run_command", json!({"id": "script.run"}), 3),
+    ] {
+        let _a = w.call(&mut h, tool, args.clone());
+        let what = h.app.mcp.pending.pop_front().unwrap_or_else(|| panic!("{tool}: asked")).what;
+        assert!(!what.chars().any(crate::script_panel::hidden), "{tool}: {what:?}");
+        assert!(what.contains("\\u{202E}"), "{tool}: shown as it is: {what:?}");
+        assert_eq!(what.lines().count(), lines, "{tool}: {what:?}");
+    }
+    let _a = w.call(&mut h, ODD, json!({}));
+    let log = h.app.mcp.log.iter().cloned().collect::<Vec<_>>().join("|");
+    assert!(log.contains("unknown tool A") && !log.chars().any(crate::script_panel::hidden), "{log:?}");
+}
+
 /// ISSUES #899: a group or a bus given as itself is that very one, whatever others are called.
 #[test]
 fn issue899_groups_and_busses_go_by_themselves() {

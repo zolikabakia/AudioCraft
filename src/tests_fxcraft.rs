@@ -48,37 +48,71 @@ fn level_after(e: &Effect, db: f32) -> f32 {
     rms_db(&out[0][24_000..]) + 3.01
 }
 
-/// ISSUES #911: no room of the Convolution Reverb is worked out by the block that plays: not the
-/// first one of a new processor, nor the one after the room changed while it plays.
+/// The processor time this thread has used, in its system's own unit: another program that takes
+/// the processor meanwhile doesn't count (ISSUES #939).
+fn thread_work() -> u64 {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetCurrentThread() -> isize;
+            fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
+        }
+        let mut n = 0;
+        // SAFETY: the calling thread's own handle, and a number to write to
+        let ok = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n) };
+        assert_ne!(ok, 0);
+        n
+    }
+    #[cfg(not(windows))]
+    {
+        unsafe extern "C" {
+            fn clock_gettime(clock: i32, time: *mut [i64; 2]) -> i32;
+        }
+        let mut t = [0i64; 2];
+        // SAFETY: seconds and nanoseconds, as 64-bit systems lay them out
+        let ok = unsafe { clock_gettime(if cfg!(target_os = "macos") { 16 } else { 3 }, &mut t) };
+        assert_eq!(ok, 0);
+        t[0] as u64 * 1_000_000_000 + t[1] as u64
+    }
+}
+
+/// The work `p` puts into the next 256 frames.
+fn block_work(p: &mut dyn Processor) -> u64 {
+    let mut b = sine(300.0, -12.0, 256);
+    let t = thread_work();
+    p.process(&mut b);
+    thread_work() - t
+}
+
+/// What a block of the room `e` may take: many times what one of its blocks does take here, and
+/// many times less than working its impulse out.
+fn most_work(e: &Effect) -> u64 {
+    let mut p = e.make(RATE);
+    let mut blocks: Vec<u64> = (0..41).map(|_| block_work(p.as_mut())).collect();
+    blocks.sort_unstable();
+    let steady = blocks[20];
+    let t = thread_work();
+    drop(e.make(RATE));
+    let build = thread_work() - t;
+    assert!(build > steady * 4, "(working a room out is no block's work: {build}, {steady})");
+    (steady + build) / 2
+}
+
+/// ISSUES #911, #939: no room of the Convolution Reverb is worked out by the block that plays: not
+/// the first one of a new processor, nor the one after the room changed while it plays.
 #[test]
 fn issue911_a_room_is_ready_before_it_plays() {
-    let block = || sine(300.0, -12.0, 256);
-    let first = |p: &mut dyn Processor| {
-        let mut b = block();
-        let t = std::time::Instant::now();
-        p.process(&mut b);
-        t.elapsed()
-    };
     for kind in 0..5u8 {
         let e = Effect::ConvolutionReverb { kind, mix: 0.5 };
-        // (the best of three: another program may take the processor for a moment)
-        let new = (0..3).map(|_| first(e.make(RATE).as_mut())).min().unwrap();
-        let changed = (0..3)
-            .map(|_| {
-                let mut p = Effect::ConvolutionReverb { kind: (kind + 1) % 5, mix: 0.5 }.make(RATE);
-                play(p.as_mut(), &sine(300.0, -12.0, 4096), 256);
-                assert!(!p.update(&e), "another room is not taken in place");
-                let mut fresh = e.make(RATE);
-                assert!(p.retune_mut(fresh.as_mut()), "it is faded in");
-                (0..24).map(|_| first(p.as_mut())).max().unwrap()
-            })
-            .min()
-            .unwrap();
-        // (against what a block of this room takes here; working a room out takes many times that)
-        let mut p = e.make(RATE);
-        let steady = (0..40).map(|_| first(p.as_mut())).min().unwrap();
-        let most = steady * 12 + std::time::Duration::from_micros(500);
-        assert!(new < most && changed < most, "room {kind}: a new one's first block {new:?}, after a change {changed:?}");
+        let most = most_work(&e);
+        let new = block_work(e.make(RATE).as_mut());
+        let mut p = Effect::ConvolutionReverb { kind: (kind + 1) % 5, mix: 0.5 }.make(RATE);
+        play(p.as_mut(), &sine(300.0, -12.0, 4096), 256);
+        assert!(!p.update(&e), "another room is not taken in place");
+        let mut fresh = e.make(RATE);
+        assert!(p.retune_mut(fresh.as_mut()), "it is faded in");
+        let changed = (0..24).map(|_| block_work(p.as_mut())).max().unwrap();
+        assert!(new < most && changed < most, "room {kind}: a new one's first block {new}, after a change {changed}, at most {most}");
     }
     // the new room is the one heard, without a jump, and the mix still follows
     let room = |kind| Effect::ConvolutionReverb { kind, mix: 1.0 };
@@ -137,7 +171,7 @@ fn issue912_a_level_cut_is_as_deep_as_asked() {
     }
     // the equalizer's graph shows it too
     let faded = with(&effect_named("Graphic Equalizer"), &[("master_db", -50.0)]);
-    let r = crate::fxcraft::response(&faded, RATE).unwrap();
+    let r = crate::fxcraft::response(&faded, RATE, false).unwrap();
     assert!((r(1000.0) + 50.0).abs() < 0.1, "{}", r(1000.0));
 }
 
@@ -387,10 +421,394 @@ fn issue925_926_an_old_bit_crushers_rate() {
     let shown = |p: &[(String, f32)]| crate::craftfx::saved_value(id, p, "rate_divide", 48_000.0);
     assert_eq!(shown(&old), Some(6.0));
     let mut set = old.clone();
-    crate::craftfx::save_value(&mut set, "rate_divide", 2.0);
-    assert_eq!(set, [("bits".to_string(), 6.0), ("rate_divide".to_string(), 2.0)]);
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0, 48_000.0);
+    assert_eq!(set, [("bits".to_string(), 6.0), ("sample_rate".to_string(), 24_000.0)], "one setting, in its place");
     assert_eq!((shown(&set), divide(&set, 48_000.0)), (Some(2.0), 2.0));
     // saved by 1.5.0 to 1.7.0, both in the list: the divide the person set
     let both = [old, vec![("rate_divide".to_string(), 2.0)]].concat();
     assert_eq!((shown(&both), divide(&both, 48_000.0), divide(&both, 96_000.0)), (Some(2.0), 2.0, 2.0));
+}
+
+/// Notes for each processor built on this thread whether `engine`'s lock was held meanwhile.
+fn watch_lock(engine: &crate::engine::Engine) -> std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>> {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let (shared, note) = (engine.shared_for_test(), seen.clone());
+    crate::dsp::ON_MAKE.with(|m| {
+        *m.borrow_mut() = Some(Box::new(move |e: &Effect| {
+            note.borrow_mut().push((e.name().to_string(), shared.try_lock().is_err()));
+        }));
+    });
+    seen
+}
+
+/// ISSUES #930: a room, a curve or a whole new effect is built while the engine's lock is free,
+/// everywhere one changes while it plays: the file's rack, an effect's dialog, and the tracks',
+/// clips' and Master's racks (the audio callback gives up on a lock it doesn't get in time and
+/// plays silence).
+#[test]
+fn issue930_nothing_is_built_under_the_engines_lock() {
+    use crate::tests_app::Harness;
+    let room = |kind| Effect::ConvolutionReverb { kind, mix: 0.5 };
+    let curve = |db: f32| Effect::FftFilter { points: vec![(20.0, 0.0), (1000.0, db), (20_000.0, 0.0)] };
+    let checked = |seen: &std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>>, want: usize, when: &str| {
+        let got = std::mem::take(&mut *seen.borrow_mut());
+        assert!(got.len() >= want, "{when}: built {got:?}");
+        assert!(got.iter().all(|g| !g.1), "{when}: built under the lock: {got:?}");
+    };
+    // the file's rack
+    let mut h = Harness::new(false, false);
+    h.tone_file(48_000, 2, 5.0);
+    h.app.cur_mut().unwrap().rack = vec![EffectSlot::new(room(0)), EffectSlot::new(curve(0.0))];
+    let seen = watch_lock(&h.app.engine);
+    h.app.play();
+    checked(&seen, 2, "Play");
+    let rack = |h: &mut Harness, k: usize, e: Effect| h.app.cur_mut().unwrap().rack[k].effect = e;
+    rack(&mut h, 0, room(4));
+    rack(&mut h, 1, curve(-20.0));
+    h.app.sync_engine();
+    checked(&seen, 2, "the file's rack changed");
+    h.app.cur_mut().unwrap().rack.push(EffectSlot::new(effect_named("Reverb")));
+    h.app.sync_engine();
+    checked(&seen, 1, "an effect added");
+    // (a device at another rate: every chain is made again)
+    h.app.engine.lock().reset_chains();
+    h.app.sync_engine();
+    checked(&seen, 3, "every chain made again");
+    // an effect's dialog
+    h.app.cur_mut().unwrap().rack.clear();
+    h.app.sync_engine();
+    for e in [room(1), room(3), curve(-10.0)] {
+        h.app.dialog = Some(crate::app::Dialog::Effect { effect: e, preview: false });
+        h.frames(2);
+        assert!(h.app.engine.lock().preview.is_some(), "(the dialog's effect plays)");
+        checked(&seen, 1, "an effect's dialog");
+    }
+    h.app.dialog = None;
+    h.app.stop();
+    // the session's racks
+    let mut h = Harness::new(true, true);
+    let seen = watch_lock(&h.app.engine);
+    h.app.play();
+    let s = h.app.session.as_mut().unwrap();
+    let (t, c) = s.tracks.iter().enumerate().find_map(|(i, t)| (!t.clips.is_empty()).then_some((i, 0))).unwrap();
+    s.tracks[t].rack = vec![EffectSlot::new(room(0))];
+    s.tracks[t].clips[c].rack = vec![EffectSlot::new(curve(0.0))];
+    s.master.rack = vec![EffectSlot::new(room(1))];
+    s.touch();
+    h.app.refresh_mix(false);
+    checked(&seen, 3, "effects added to the session");
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks[t].rack[0].effect = room(3);
+    s.tracks[t].clips[c].rack[0].effect = curve(-12.0);
+    s.master.rack[0].effect = room(4);
+    s.touch();
+    h.app.refresh_mix(false);
+    checked(&seen, 3, "and changed");
+    h.app.stop();
+    crate::dsp::ON_MAKE.with(|m| *m.borrow_mut() = None);
+}
+
+/// ISSUES #930: what is built before the lock is what `update` won't take: for every effect, at its
+/// own settings and at moved ones, `takes` says what `update` then does.
+#[test]
+fn issue930_takes_says_what_update_does() {
+    let mut all = Effect::all_defaults();
+    all.extend(crate::craftfx::list().map(|i| {
+        let params = i.params.iter().map(|p| (p.id.to_string(), p.default)).collect();
+        Effect::Plugin { id: i.id.into(), name: i.name.into(), params, state: None }
+    }));
+    for e in all {
+        let mut others = vec![e.clone()];
+        for (path, _, now, lo, hi) in e.auto_params() {
+            for v in [lo + (hi - lo) * 0.3, lo + (hi - lo) * 0.7] {
+                let mut o = e.clone();
+                if v != now && o.set_auto_param(&path, v) {
+                    others.push(o);
+                }
+            }
+        }
+        others.truncate(24);
+        let mut p = e.make(RATE);
+        for o in others {
+            let says = p.takes(&o);
+            assert_eq!(says, p.update(&o), "{}: {o:?}", e.name());
+        }
+    }
+}
+
+/// ISSUES #927: craft's Convolution Reverb and FFT Filter as rack plug-ins never work a room or a
+/// curve out in the block that plays, whichever of their settings moves; the new one is faded in.
+#[test]
+fn issue927_a_plugins_room_is_built_elsewhere() {
+    let e = |set: &[(&str, f32)]| Effect::Plugin {
+        id: "craft:convolution_reverb".into(),
+        name: "Convolution Reverb".into(),
+        params: [("impulse", 1.0f32), ("mix", 100.0), ("room_size", 100.0), ("damping_lf", 10.0), ("damping_hf", 20_000.0)]
+            .iter()
+            .map(|(k, v)| (k.to_string(), set.iter().find(|s| s.0 == *k).map_or(*v, |s| s.1)))
+            .collect(),
+        state: None,
+    };
+    let base = e(&[]);
+    let most = most_work(&base);
+    let mut p = base.make(RATE);
+    let mut heard = vec![block_work(p.as_mut())];
+    for set in [&[("room_size", 40.0)][..], &[("damping_hf", 3000.0)], &[("damping_lf", 300.0)], &[("impulse", 3.0)]] {
+        let new = e(set);
+        assert!(!p.update(&new), "{set:?}: not in place");
+        heard.extend((0..3).map(|_| block_work(p.as_mut())));
+        assert!(p.retune_mut(new.make(RATE).as_mut()), "{set:?}: faded in");
+        heard.extend((0..12).map(|_| block_work(p.as_mut())));
+    }
+    assert!(p.update(&e(&[("impulse", 3.0), ("mix", 50.0)])), "the mix is set in place");
+    let worst = heard.into_iter().max().unwrap();
+    assert!(worst < most, "a room was worked out in a block: {worst}, at most {most}");
+    // the last room is the one heard
+    let (src, silence) = (sine(300.0, -12.0, 48_000), vec![vec![0.0; 48_000]; 2]);
+    let tail = |p: &mut dyn Processor| {
+        play(p, &src, 256);
+        rms_db(&play(p, &silence, 256)[0][24_000..])
+    };
+    let (got, want) = (tail(p.as_mut()), tail(e(&[("impulse", 3.0), ("mix", 50.0)]).make(RATE).as_mut()));
+    assert!((got - want).abs() < 1.5, "the new room's tail: {got} dB, {want} dB from a fresh one");
+    // a file of more channels: the others wait for the two it plays
+    let mut six = base.make(RATE);
+    six.prepare(6);
+    let lat = six.latency();
+    let mut b = vec![vec![0.0f32; 4096]; 6];
+    b.iter_mut().for_each(|c| c[0] = 0.5);
+    let out = play(six.as_mut(), &b, 512);
+    assert!(lat > 0 && out[5][lat] == 0.5 && out[2].iter().filter(|v| **v != 0.0).count() == 1, "in step, {lat} frames late");
+}
+
+/// ISSUES #929: a Rate Divide turned on an old session's Bit Crusher leaves every setting in its
+/// place, so the slot's lanes (which name them by place) go on moving their own; every whole divide
+/// is that divide again at any rate.
+#[test]
+fn issue929_a_rate_divide_leaves_the_lanes_alone() {
+    let old = [("bits", 6.0f32), ("sample_rate", 8000.0), ("noise", 30.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    let mut set = old.clone();
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0, RATE);
+    assert!(set.iter().map(|p| &p.0).eq(old.iter().map(|p| &p.0)), "{set:?}");
+    let slot = |params: &[(String, f32)]| Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: params.to_vec(), state: None };
+    let plays = |e: &Effect| {
+        let p = e.make(RATE);
+        p.as_any().downcast_ref::<crate::plugins::PluginProc>().unwrap().param("rate_divide").unwrap()
+    };
+    let mut e = slot(&set);
+    assert_eq!(plays(&e), 2.0);
+    // the lane on noise, then the one on the old rate
+    assert!(e.set_auto_param("p.2", 77.0));
+    assert_eq!(plays(&e), 2.0, "the noise lane doesn't touch the divide");
+    assert!(e.set_auto_param("p.1", 16_000.0));
+    assert_eq!(plays(&e), 3.0, "the rate's lane still sets a rate in Hz");
+    for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        for d in 1..=50 {
+            let mut p = old.clone();
+            crate::craftfx::save_value(&mut p, "rate_divide", d as f32, rate);
+            assert_eq!(crate::craftfx::saved_value("lofi", &p, "rate_divide", rate), Some(d as f32), "at {rate}");
+        }
+    }
+}
+
+/// ISSUES #931: a ceiling or limit moving below craft's lowest, up or down, never makes quiet sound
+/// louder on the way: the gain in and the gain out take each other back at every frame.
+#[test]
+fn issue931_a_lowered_limit_bursts_nowhere() {
+    for (name, path, from, to) in [("Hard Limiter", "ceiling_db", -24.0, -60.0), ("Hard Limiter", "ceiling_db", -10.0, -45.0), ("Dynamics", "limit_db", -30.0, -50.0), ("Dynamics Processing", "ceiling_db", -30.0, -50.0)] {
+        // (nothing else of the effect at work: gate and expander far below, the ratio 1)
+        let set = |lim: f32| with(&effect_named(name), &[(path, lim), ("gate_db", -80.0), ("ratio", 1.0)].iter().copied().filter(|(p, _)| *p == path || name != "Hard Limiter").collect::<Vec<_>>());
+        for block in [64usize, 480] {
+            let mut p = set(from).make(RATE);
+            let src = |n| sine(1000.0, -66.0, n);
+            play(p.as_mut(), &src(48_000), block);
+            let steady = peak(&play(p.as_mut(), &src(4800), block));
+            // there and back at once, then in steps, as a lane gives them
+            let mut asked = vec![to, from];
+            asked.extend((1..=20).map(|k| from + (to - from) * k as f32 / 20.0));
+            asked.push(from);
+            let mut last = vec![];
+            for (k, lim) in asked.iter().enumerate() {
+                assert!(p.update(&set(*lim)), "taken in place");
+                let n = if (2..22).contains(&k) { block } else { 4800 };
+                last = play(p.as_mut(), &src(n), block);
+                let most = crate::audio::db(peak(&last) / steady);
+                assert!(most < 0.6, "{name} to {lim} dB in {block}s: {most:.1} dB louder on the way");
+            }
+            let end = crate::audio::db(peak(&[last[0][2400..].to_vec()]) / steady);
+            assert!(end.abs() < 0.1, "{name}: back where it was ({end:.2} dB)");
+        }
+    }
+}
+
+/// ISSUES #932: a lane that leaves a value and is back at it before the builder has answered stays
+/// on it: the answer for the value in between is not taken.
+#[test]
+fn issue932_a_late_curve_is_not_taken_back() {
+    crate::dsp::start_effect_builder();
+    crate::dsp::use_own_builder();
+    let curve = |db: f32| Effect::FftFilter { points: vec![(20.0, 0.0), (1000.0, db), (20_000.0, 0.0)] };
+    let slot = EffectSlot::new(curve(0.0));
+    let mut c = Chain::new(std::slice::from_ref(&slot), RATE);
+    let lane = |c: &mut Chain, db: f32| match c.automate(slot.uid, &curve(db), "points.1.1", db) {
+        Some(false) => c.request_rebuild(slot.uid, &curve(db), RATE),
+        got => got == Some(true),
+    };
+    crate::dsp::hold_builder(true);
+    assert!(lane(&mut c, -30.0), "asked for");
+    assert!(lane(&mut c, 0.0), "back in place");
+    crate::dsp::hold_builder(false);
+    let mut answers = 0;
+    for _ in 0..500 {
+        crate::dsp::take_built_for(slot.uid, |tag, e, p| {
+            answers += usize::from(tag.uid == slot.uid);
+            let _ = c.take_built(tag, e, p);
+        });
+        if answers > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(answers > 0, "(the builder answered)");
+    c.process(&mut sine(1000.0, -6.0, 24_000));
+    let mut b = sine(1000.0, -6.0, 24_000);
+    c.process(&mut b);
+    let got = rms_db(&b[0]) + 9.01;
+    assert!(got.abs() < 0.5, "the lane's 0 dB is heard: {got:.1} dB");
+}
+
+/// ISSUES #933: a new room not faded in yet is the one an effect made again for more channels plays.
+#[test]
+fn issue933_more_channels_keep_the_newest_room() {
+    let room = |kind| Effect::ConvolutionReverb { kind, mix: 0.5 };
+    let craft = |e: &Effect| crate::fxcraft::CraftFx::new(e, RATE).unwrap();
+    for changes in [&[3u8][..], &[1, 2, 4]] {
+        let mut c = craft(&room(0));
+        for k in changes {
+            assert!(c.retune_mut(&mut craft(&room(*k))));
+        }
+        c.prepare(6);
+        let last = craft(&room(*changes.last().unwrap()));
+        assert_eq!(c.param("impulse"), last.param("impulse"), "after {changes:?}");
+    }
+}
+
+/// ISSUES #934: what was set while nothing played is what the next Play starts with, whole, in the
+/// file's rack and in the session's.
+#[test]
+fn issue934_play_starts_with_what_was_set() {
+    let curve = |db: f32| Effect::FftFilter { points: vec![(20.0, 0.0), (1000.0, db), (20_000.0, 0.0)] };
+    let first = |s: &mut crate::engine::Shared| {
+        s.playing = true;
+        (0..12)
+            .flat_map(|_| {
+                s.render(512);
+                s.scratch[0].clone()
+            })
+            .collect::<Vec<f32>>()
+    };
+    let shared = |slots: &[EffectSlot]| {
+        let mut s = crate::engine::Shared::new();
+        s.out_rate = 48_000;
+        let d = crate::dsp::gen_tone(48_000, 2, 2.0, 1000.0, crate::dsp::Wave::Sine, -6.0);
+        s.end = 2.0;
+        s.source = crate::engine::Source::File(std::sync::Arc::new(d));
+        s.set_rack(slots, 0.0, 0.0, 1.0, true);
+        s
+    };
+    let slot = EffectSlot::new(curve(0.0));
+    let at = |db: f32| [EffectSlot { effect: curve(db), ..slot.clone() }];
+    let mut s = shared(&at(0.0));
+    for db in [-5.0, -15.0, -30.0] {
+        s.set_rack(&at(db), 0.0, 0.0, 1.0, true);
+    }
+    assert_eq!(first(&mut s), first(&mut shared(&at(-30.0))), "the file's rack");
+    // the session's
+    let data = std::sync::Arc::new(crate::dsp::gen_tone(48_000, 2, 2.0, 1000.0, crate::dsp::Wave::Sine, -6.0));
+    let mix = |db: f32| {
+        let mut s = crate::session::Session::new("s", 48_000, 1);
+        s.tracks[0].clips.push(crate::session::Clip::new(77, 1, "c".into(), 0.0, 2.0));
+        s.tracks[0].rack = at(db).to_vec();
+        crate::engine::Source::Mix(std::sync::Arc::new(s.snapshot(&|_| Some(data.clone()))))
+    };
+    let shared = |edits: &[f32]| {
+        let mut s = crate::engine::Shared::new();
+        (s.out_rate, s.end) = (48_000, 2.0);
+        for db in edits {
+            s.source = mix(*db);
+            s.sync_mix_chains();
+        }
+        s
+    };
+    assert_eq!(first(&mut shared(&[0.0, -5.0, -30.0])), first(&mut shared(&[-30.0])), "the session's");
+}
+
+/// ISSUES #935: a lane back at 50 Hz after a while elsewhere starts craft's notches empty: over
+/// silence nothing of the hum they last heard is left.
+#[test]
+fn issue935_no_old_hum_rings_out() {
+    let hum = |freq: f32| Effect::DeHum { freq, harmonics: 1, q: 30.0 };
+    let mut p = hum(50.0).make(RATE);
+    play(p.as_mut(), &sine(50.0, -3.0, 48_000), 512);
+    assert!(p.update(&hum(100.0)));
+    play(p.as_mut(), &vec![vec![0.0; 96_000]; 2], 512);
+    let (e, mut b) = (hum(50.0), vec![vec![0.0f32; 512]; 2]);
+    let ((), n) = crate::alloc_count::count(|| {
+        assert!(p.update(&e));
+        p.process(&mut b);
+    });
+    assert_eq!(n, 0, "nothing allocated");
+    let out = play(p.as_mut(), &vec![vec![0.0; 24_000]; 2], 512);
+    let left = crate::audio::db(peak(&out).max(peak(&b)));
+    assert!(left < -90.0, "{left:.1} dB of old hum");
+}
+
+/// The lines (paths) one frame of `draw` paints.
+fn lines(draw: impl FnMut(&mut egui::Ui)) -> Vec<Vec<egui::Pos2>> {
+    let mut draw = draw;
+    let ctx = egui::Context::default();
+    let mut out = vec![];
+    for _ in 0..2 {
+        let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))), ..Default::default() };
+        let mut o = ctx.run_ui(raw, |ui| draw(ui));
+        o.textures_delta.clear();
+        out = o.shapes;
+    }
+    let mut stack: Vec<egui::Shape> = out.into_iter().map(|c| c.shape).collect();
+    let mut found = vec![];
+    while let Some(s) = stack.pop() {
+        match s {
+            egui::Shape::Vec(v) => stack.extend(v),
+            egui::Shape::Path(p) => found.push(p.points),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// ISSUES #928: the DeEsser's graph goes down to its own Max Reduction.
+#[test]
+fn issue928_the_deessers_graph_follows_max_reduction() {
+    let deep = |db: f32| {
+        let mut e = with(&effect_named("DeEsser"), &[("reduction", db)]);
+        // (the curve: the line of the most points)
+        let curve = lines(|ui| { e.ui(ui, RATE); }).into_iter().max_by_key(|p| p.len()).unwrap();
+        let ys = curve.iter().map(|p| p.y);
+        ys.clone().fold(f32::MIN, f32::max) - ys.fold(f32::MAX, f32::min)
+    };
+    let (six, twelve, all) = (deep(6.0), deep(12.0), deep(24.0));
+    assert!(six > 1.0 && (twelve / six - 2.0).abs() < 0.1 && (all / six - 4.0).abs() < 0.2, "{six} {twelve} {all}");
+}
+
+/// ISSUES #949: a Track EQ craft's equalizer has no place for (two low shelves) shows its curve in
+/// the track's header too, as it plays.
+#[test]
+fn issue949_the_small_equalizer_draws_every_curve() {
+    let band = |kind, freq| crate::dsp::EqBand { kind, freq, gain_db: 9.0, q: 0.7, on: true };
+    for bands in [vec![band(FilterKind::LowShelf, 100.0)], vec![band(FilterKind::LowShelf, 100.0), band(FilterKind::LowShelf, 400.0)]] {
+        let r = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(200.0, 40.0));
+        let drawn = lines(|ui| crate::ui_multi::mini_eq(ui.painter(), r, &bands, 0.0, true, RATE));
+        let curve = drawn.iter().find(|l| l.len() > 100).unwrap_or_else(|| panic!("no curve for {} shelves", bands.len()));
+        assert!(curve[0].y < curve[curve.len() - 1].y - 5.0, "raised in the lows");
+    }
 }

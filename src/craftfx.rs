@@ -195,9 +195,11 @@ struct CraftPlugin {
     crush_to_hz: Option<f32>,
 }
 
-/// The Bit Crusher's rate divide for a target of `hz` at `rate`.
+/// The Bit Crusher's rate divide for a target of `hz` at `rate`. A hair
+/// off a whole divide is that divide: craft holds the next whole number of samples.
 fn rate_divide(rate: f32, hz: f32) -> f32 {
-    rate / hz.max(1.0)
+    let d = rate / hz.max(1.0);
+    if (d - d.round()).abs() < 1e-3 { d.round() } else { d }
 }
 
 /// The value the saved settings `params` of plug-in `id` play its parameter `param` with, for its
@@ -212,14 +214,14 @@ pub fn saved_value(id: &str, params: &[(String, f32)], param: &str, rate: f32) -
     })
 }
 
-/// Write `value` for `param` into the saved settings `params`: a Rate Divide replaces the old Bit
-/// Crusher's rate in Hz.
-pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32) {
-    if param == "rate_divide" {
-        params.retain(|(k, _)| k != OLD_CRUSH_RATE);
-    }
-    match params.iter_mut().find(|(k, _)| k == param) {
-        Some(p) => p.1 = value,
+/// Write `value` for `param` into the saved settings `params` (playing at `rate`). A Rate Divide
+/// goes into an old Bit Crusher's rate in Hz when that is all it has: a lane names its setting by
+/// its place in the list, so none may leave it (ISSUES #929).
+pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32, rate: f32) {
+    let has = |k: &str| params.iter().position(|(n, _)| n == k);
+    let old = || has(OLD_CRUSH_RATE).filter(|_| param == "rate_divide").map(|i| (i, rate / value.max(1.0)));
+    match has(param).map(|i| (i, value)).or_else(old) {
+        Some((i, v)) => params[i].1 = v,
         None => params.push((param.to_string(), value)),
     }
 }

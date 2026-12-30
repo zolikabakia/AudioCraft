@@ -1,7 +1,7 @@
 //! Real-time playback and recording through the system audio devices.
 
 use crate::audio::AudioData;
-use crate::dsp::{Chain, EffectSlot};
+use crate::dsp::{Chain, EffectSlot, Ready, Want};
 use crate::session::{ChainCache, Mix, render_mix, sample_at};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
@@ -122,6 +122,9 @@ pub struct Shared {
     pub(crate) part: Vec<Vec<f32>>,
 }
 
+/// The file rack's input and output gain (dB), mix (0..1) and power.
+pub type FileRackOpts = (f32, f32, f32, bool);
+
 impl Shared {
     pub(crate) fn new() -> Self {
         Shared {
@@ -206,22 +209,22 @@ impl Shared {
         }
     }
 
-    /// Set the file effects rack. UI thread only: hosted plug-ins are created here.
-    pub fn set_rack(
-        &mut self,
-        slots: &[EffectSlot],
-        in_db: f32,
-        out_db: f32,
-        mix: f32,
-        power: bool,
-    ) {
-        let rate = self.out_rate as f32;
+    /// `set_rack_with`, every processor made here (tests).
+    #[cfg(test)]
+    pub fn set_rack(&mut self, slots: &[EffectSlot], in_db: f32, out_db: f32, mix: f32, power: bool) {
+        self.set_rack_with(slots, (in_db, out_db, mix, power), &mut Ready::default());
+    }
+
+    /// Set the file effects rack: its slots, and its gains, mix and power (`set_rack_opts`), with
+    /// the processors `Engine::ready_rack` built. UI thread only.
+    pub fn set_rack_with(&mut self, slots: &[EffectSlot], opts: FileRackOpts, ready: &mut Ready) {
+        ready.stopped = !self.playing;
         if !crate::dsp::same_instances(&self.rack_slots, slots) {
-            self.rack.update(slots, rate);
+            self.rack.update_with(slots, self.out_rate as f32, ready);
             self.rack_slots = slots.to_vec();
             self.rack_gen += 1;
         }
-        self.set_rack_opts(in_db, out_db, mix, power);
+        self.set_rack_opts(opts);
         self.prepare_chains();
     }
 
@@ -245,7 +248,7 @@ impl Shared {
     }
 
     /// The file rack's gains, mix and power, its effects unchanged.
-    pub fn set_rack_opts(&mut self, in_db: f32, out_db: f32, mix: f32, power: bool) {
+    pub fn set_rack_opts(&mut self, (in_db, out_db, mix, power): FileRackOpts) {
         self.rack_in = crate::audio::undb(in_db);
         self.rack_out = crate::audio::undb(out_db);
         self.rack_mix = mix;
@@ -267,12 +270,13 @@ impl Shared {
         self.files_preview = None;
     }
 
-    /// The effect a dialog previews (`None`: no preview). UI thread only, as the racks are: the
-    /// chain is built here, and a changed setting updates the running effect in place (the
-    /// built-in effects, which run as plug-ins, can't be made on the audio thread), so the
-    /// preview follows every change while it plays.
-    pub fn set_preview(&mut self, slots: Option<Vec<EffectSlot>>) {
+    /// The effect a dialog previews (`None`: no preview), its processors made here when none are
+    /// ready (`Engine::preview` makes them before the lock). UI thread only, as the racks are: a
+    /// changed setting updates the running effect, so the preview follows every change while it
+    /// plays.
+    fn set_preview_with(&mut self, slots: Option<Vec<EffectSlot>>, ready: &mut Ready) {
         let rate = self.out_rate as f32;
+        ready.stopped = !self.playing;
         match slots {
             None => {
                 self.preview = None;
@@ -281,16 +285,22 @@ impl Shared {
             Some(p) => {
                 match self.preview_chain.as_mut() {
                     Some((held, ch)) if *held != p => {
-                        ch.update(&p, rate);
+                        ch.update_with(&p, rate, ready);
                         *held = p.clone();
                     }
                     Some(_) => {}
-                    None => self.preview_chain = Some((p.clone(), Chain::new(&p, rate))),
+                    None => self.preview_chain = Some((p.clone(), Chain::new_with(&p, rate, ready))),
                 }
                 self.preview = Some(p);
                 self.prepare_chains();
             }
         }
+    }
+
+    /// For tests: `set_preview_with`, every processor made here.
+    #[cfg(test)]
+    pub fn set_preview(&mut self, slots: Option<Vec<EffectSlot>>) {
+        self.set_preview_with(slots, &mut Ready::default());
     }
 
     /// Forget the built chains so the next sync rebuilds them (after the output rate changed).
@@ -327,23 +337,35 @@ impl Shared {
 
     /// Every live chain's empty rebuild reserves refilled, and what late workers kept off done
     /// (interface thread, each playing frame; ISSUES #781, #832).
-    pub fn top_up(&mut self) {
+    pub fn top_up(&mut self, ready: &mut Ready) {
         self.rack.top_up_reserves();
         self.cache.top_up_reserves();
-        self.catch_up_owed();
+        self.catch_up_owed(ready);
     }
 
     /// What late track workers kept off, done once they finish: the mix held for them let go, a
-    /// sync of the chains and a flush of the effects (interface thread, each frame). Never waits
-    /// for them (ISSUES #832, #838, #851).
-    pub fn catch_up_owed(&mut self) {
+    /// sync of the chains (with the processors of `ready`) and a flush of the effects (interface
+    /// thread, each frame). Never waits for them (ISSUES #832, #838, #851).
+    pub fn catch_up_owed(&mut self, ready: &mut Ready) {
         if !self.cache.free() {
             return;
         }
         if self.mix_sync_owed {
-            self.sync_mix_chains();
+            self.sync_mix_chains_with(ready);
         }
         self.catch_up_flush();
+    }
+
+    /// The processors `catch_up_owed` will need: none while nothing is owed or the workers are
+    /// still busy.
+    fn owed_wants(&mut self) -> Vec<Want> {
+        match &self.source {
+            Source::Mix(m) if self.mix_sync_owed => {
+                let m = m.clone();
+                self.cache.wants(&m, self.out_rate as f32)
+            }
+            _ => vec![],
+        }
     }
 
     /// The flush late track workers kept off (a seek or Play-from during a stall), made once they
@@ -369,13 +391,21 @@ impl Shared {
         self.mix_sync_owed
     }
 
-    /// Bring the per-track chains in line with the multitrack snapshot. UI thread only.
+    /// For tests: `sync_mix_chains_with`, every processor made here.
+    #[cfg(test)]
     pub fn sync_mix_chains(&mut self) {
+        self.sync_mix_chains_with(&mut Ready::default());
+    }
+
+    /// Bring the per-track chains in line with the multitrack snapshot, with the processors
+    /// `Engine::ready_mix` built. UI thread only.
+    pub fn sync_mix_chains_with(&mut self, ready: &mut Ready) {
         self.mix_sync_owed = false;
+        ready.stopped = !self.playing;
         if let Source::Mix(m) = &self.source {
             let m = m.clone();
             let rate = self.out_rate as f32;
-            self.mix_sync_owed = !self.cache.sync(&m, rate);
+            self.mix_sync_owed = !self.cache.sync_with(&m, rate, ready);
         }
     }
 
@@ -2146,13 +2176,61 @@ impl Engine {
     /// `Chain::top_up_reserves`). The copies are of the settings a slot holds with
     /// lists (an EQ's bands, a curve's points): small, made under the lock.
     pub fn top_up_reserves(&self) {
-        self.lock().top_up();
+        let mut ready = self.ready_owed();
+        self.lock().top_up(&mut ready);
     }
 
     /// What late track workers kept off, done once they finish (each frame; see
     /// `Shared::catch_up_owed`).
     pub fn catch_up_owed(&self) {
-        self.lock().catch_up_owed();
+        let mut ready = self.ready_owed();
+        self.lock().catch_up_owed(&mut ready);
+    }
+
+    /// The processors a sync late workers kept off needs, built outside the lock (`Ready`).
+    fn ready_owed(&self) -> Ready {
+        let wants = self.lock().owed_wants();
+        Ready::make(wants)
+    }
+
+    /// The processors `Shared::set_rack_with` needs for `slots`, playing `channels` channels,
+    /// built here, outside the lock: only the question which takes it (ISSUES #930).
+    pub fn ready_rack(&self, slots: &[EffectSlot], channels: usize) -> Ready {
+        let wants = {
+            let s = self.lock();
+            s.rack.wants(slots, s.out_rate as f32, channels)
+        };
+        Ready::make(wants)
+    }
+
+    /// The same for `Shared::sync_mix_chains_with` and the mix it is to play.
+    pub fn ready_mix(&self, mix: &crate::session::Mix) -> Ready {
+        let wants = {
+            let mut s = self.lock();
+            let rate = s.out_rate as f32;
+            s.cache.wants(mix, rate)
+        };
+        Ready::make(wants)
+    }
+
+    /// Play the file through `effect` (a dialog's; None: no longer). See
+    /// `Shared::set_preview_with`; what it needs is built outside the lock.
+    pub fn set_preview(&self, effect: Option<Vec<EffectSlot>>) {
+        let wants = {
+            let s = self.lock();
+            let channels = if let Source::File(d) = &s.source { d.channels() } else { 2 };
+            let none = Chain::default();
+            let chain = s.preview_chain.as_ref().map_or(&none, |c| &c.1);
+            effect.as_ref().map(|e| chain.wants(e, s.out_rate as f32, channels)).unwrap_or_default()
+        };
+        let mut ready = Ready::make(wants);
+        self.lock().set_preview_with(effect, &mut ready);
+    }
+
+    /// For tests: what the engine shares with the audio callback, to look at its lock.
+    #[cfg(test)]
+    pub(crate) fn shared_for_test(&self) -> Arc<Mutex<Shared>> {
+        self.shared.clone()
     }
 
     /// For tests: the session's live chains.

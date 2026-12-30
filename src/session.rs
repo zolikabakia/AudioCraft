@@ -2,7 +2,7 @@
 
 use crate::audio::{AudioData, undb};
 use crate::curves::{self, Handles};
-use crate::dsp::{Chain, EffectSlot, RackOpts};
+use crate::dsp::{Chain, EffectSlot, RackOpts, Ready, Want};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -2796,10 +2796,39 @@ impl ChainCache {
         want
     }
 
-    /// Bring the chains in line with `mix` (interface thread). False while late workers are busy
-    /// (see `free`): the caller asks again on a later frame (ISSUES #832, #838). A cache that is
-    /// not playing never is.
+    /// The processors `sync_with` will need for `mix` at `rate` (none while late workers are busy).
+    pub fn wants(&mut self, mix: &Mix, rate: f32) -> Vec<Want> {
+        if !self.free() {
+            return vec![];
+        }
+        let same_rate = (self.rate - rate).abs() <= 0.5;
+        let none = (vec![], Chain::default());
+        let mut out = vec![];
+        let mut ask = |held: Option<&(Vec<EffectSlot>, Chain)>, rack: &[EffectSlot], lanes: &[FxAuto]| {
+            let (had, chain) = held.filter(|_| same_rate).unwrap_or(&none);
+            if !crate::dsp::same_instances(had, rack) {
+                out.extend(chain.wants(&Self::with_lanes(rack, lanes, chain), rate, 2));
+            }
+        };
+        ask(Some(&self.master), &mix.master_rack, &[]);
+        for (i, t) in mix.tracks.iter().enumerate() {
+            ask(self.chains.get(i), &t.rack, &t.extra.fx);
+            for c in t.clips.iter().filter(|c| c.rack.iter().any(|s| s.enabled)) {
+                ask(self.clips.get(&c.id), &c.rack, &[]);
+            }
+        }
+        out
+    }
+
+    /// `sync_with`, every processor made here: a cache that isn't playing.
     pub fn sync(&mut self, mix: &Mix, rate: f32) -> bool {
+        self.sync_with(mix, rate, &mut Ready::default())
+    }
+
+    /// Bring the chains in line with `mix` (interface thread), with the processors of `ready`.
+    /// False while late workers are busy (see `free`): the caller asks again on a later frame
+    /// (ISSUES #832, #838). A cache that is not playing never is.
+    pub fn sync_with(&mut self, mix: &Mix, rate: f32, ready: &mut Ready) -> bool {
         if !self.free() {
             return false;
         }
@@ -2813,21 +2842,21 @@ impl ChainCache {
             self.pool = LivePool::new(crate::par::threads().saturating_sub(1).min(LivePool::MAX_WORKERS));
         }
         if (self.rate - rate).abs() > 0.5 {
-            self.chains.clear();
             // clip chains too: one kept with an unchanged rack played at the old rate (REVIEW 44)
-            self.clips.clear();
-            self.master = (vec![], Chain::default());
+            let master = std::mem::take(&mut self.master);
+            self.chains.drain(..).chain(self.clips.drain().map(|c| c.1)).chain([master]).for_each(|c| ready.free(c.1));
             self.rate = rate;
         }
         if !crate::dsp::same_instances(&self.master.0, &mix.master_rack) {
-            self.master.1.update(&mix.master_rack, rate);
+            self.master.1.update_with(&mix.master_rack, rate, ready);
             self.master.0 = mix.master_rack.clone();
         }
-        self.chains.truncate(mix.tracks.len());
+        let gone = mix.tracks.len().min(self.chains.len());
+        self.chains.drain(gone..).for_each(|c| ready.free(c.1));
         for (i, t) in mix.tracks.iter().enumerate() {
             if i >= self.chains.len() {
                 self.chains
-                    .push((t.rack.clone(), Chain::new(&t.rack, rate)));
+                    .push((t.rack.clone(), Chain::new_with(&t.rack, rate, ready)));
             } else if !crate::dsp::same_instances(&self.chains[i].0, &t.rack) {
                 // the lanes set the chain's own copy of the rack: compared with the rack as
                 // given, every edit elsewhere (a fader) looked like a rack change and put the
@@ -2837,9 +2866,10 @@ impl ChainCache {
                 let want = Self::with_lanes(&t.rack, &t.extra.fx, &self.chains[i].1);
                 if !crate::dsp::same_instances(&self.chains[i].0, &want) {
                     let keep = std::mem::take(&mut self.chains[i].1.auto_last);
-                    self.chains[i].1.update(&want, rate);
-                    // the values are on the new rack already: no lane is applied again
-                    if self.chains[i].1.auto_key == lanes_key(&t.extra.fx) {
+                    let exact = self.chains[i].1.update_with(&want, rate, ready);
+                    // the values are on the new rack already: no lane is applied again (unless
+                    // one moved on while its processor was built)
+                    if exact && self.chains[i].1.auto_key == lanes_key(&t.extra.fx) {
                         self.chains[i].1.auto_last = keep;
                     }
                     self.chains[i].0 = want;
@@ -2861,17 +2891,17 @@ impl ChainCache {
                 match self.clips.get_mut(&c.id) {
                     Some(e) if crate::dsp::same_instances(&e.0, &c.rack) => {}
                     Some(e) => {
-                        e.1.update(&c.rack, rate);
+                        e.1.update_with(&c.rack, rate, ready);
                         e.0 = c.rack.clone();
                     }
                     None => {
                         self.clips
-                            .insert(c.id, (c.rack.clone(), Chain::new(&c.rack, rate)));
+                            .insert(c.id, (c.rack.clone(), Chain::new_with(&c.rack, rate, ready)));
                     }
                 }
             }
         }
-        self.clips.retain(|id, _| live.contains(id));
+        self.clips.extract_if(|id, _| !live.contains(id)).for_each(|c| ready.free(c.1.1));
         // the delay lines a send needs, made here (never in the audio thread): room for the
         // delay now and half a second more, so a latency that grows while playing still fits
         let (own, _) = self.leads(mix);

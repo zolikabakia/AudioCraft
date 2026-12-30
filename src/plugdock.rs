@@ -234,14 +234,8 @@ impl App {
                 }
                 if sync {
                     let f = self.file(id)?;
-                    let (r, a, b, c, d) = (
-                        f.rack.clone(),
-                        f.rack_in_db,
-                        f.rack_out_db,
-                        f.rack_mix,
-                        f.rack_power,
-                    );
-                    self.engine.lock().set_rack(&r, a, b, c, d);
+                    let mut ready = self.engine.ready_rack(&f.rack, f.data.channels());
+                    self.engine.lock().set_rack_with(&f.rack, f.rack_opts(), &mut ready);
                 }
                 None
             }

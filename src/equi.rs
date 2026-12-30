@@ -503,12 +503,7 @@ pub fn parametric(
     }
     // response curve: the one the equalizer plays with
     let eq = crate::dsp::Effect::ParametricEq { bands: bands.clone(), master_db: *master_db };
-    let r: Option<Box<dyn Fn(f32) -> f32>> = if old || crate::fxcraft::kept_original(&eq).is_some() {
-        crate::fxextra::response(&eq, rate)
-    } else {
-        crate::fxcraft::response(&eq, rate).map(|r| Box::new(r) as Box<dyn Fn(f32) -> f32>)
-    };
-    if let Some(r) = r {
+    if let Some(r) = crate::fxcraft::response(&eq, rate, old) {
         p.add(egui::Shape::line(response_points(&ax, &r, rate), Stroke::new(2.0, curve_col())));
     }
     // band handles: squares on the curve's own band line, labelled above

@@ -498,6 +498,9 @@ pub const MAX_PLUGIN_LATENCY: usize = 384_000;
 /// are applied to this same instance, so a live edit never rebuilds it.
 pub struct PluginProc {
     plugin: Option<Box<dyn Plugin>>,
+    /// Craft's own effect in place of `plugin`, for one with settings never worked out on the
+    /// audio thread (ISSUES #927).
+    craft: Option<Box<crate::fxcraft::CraftFx>>,
     id: String,
     max_block: usize,
     /// The saved state last loaded into the instance.
@@ -516,18 +519,27 @@ impl PluginProc {
     #[cfg(test)]
     pub(crate) fn with_plugin(mut p: Box<dyn Plugin>, rate: f32) -> Self {
         p.prepare(rate, PLUGIN_BLOCK, 2);
-        PluginProc { plugin: Some(p), id: String::new(), max_block: PLUGIN_BLOCK, state: None, error: None, scratch: vec![], others: vec![] }
+        PluginProc { plugin: Some(p), craft: None, id: String::new(), max_block: PLUGIN_BLOCK, state: None, error: None, scratch: vec![], others: vec![] }
     }
 
     /// For tests: the value the plug-in plays parameter `id` with.
     #[cfg(test)]
     pub(crate) fn param(&self, id: &str) -> Option<f32> {
-        self.plugin.as_ref()?.param(id)
+        match &self.craft {
+            Some(c) => c.param(id),
+            None => self.plugin.as_ref()?.param(id),
+        }
     }
 
     pub fn new(id: &str, params: &[(String, f32)], state: Option<&[u8]>, rate: f32) -> Self {
-        let (plugin, error) = match create(id) {
-            Ok(mut p) => {
+        let craft = crate::fxcraft::heavy_plugin(id).and_then(|_| {
+            let e = Effect::Plugin { id: id.into(), name: String::new(), params: params.to_vec(), state: None };
+            crate::fxcraft::CraftFx::new(&e, rate).map(Box::new)
+        });
+        let made = if craft.is_some() { Ok(None) } else { create(id).map(Some) };
+        let (plugin, error) = match made {
+            Ok(None) => (None, None),
+            Ok(Some(mut p)) => {
                 if let Some(s) = state {
                     p.load_state(s);
                 }
@@ -541,6 +553,7 @@ impl PluginProc {
         };
         PluginProc {
             plugin,
+            craft,
             id: id.to_string(),
             max_block: PLUGIN_BLOCK,
             state: state.map(|s| s.to_vec()),
@@ -555,7 +568,8 @@ impl Processor for PluginProc {
     fn latency(&self) -> usize {
         // a latency past two seconds at 192 kHz is a plug-in not ready yet or broken (some
         // report u32::MAX): taken as none, since it sizes buffers on the audio thread (REVIEW 187)
-        self.plugin.as_ref().map(|p| p.latency()).filter(|&l| l <= MAX_PLUGIN_LATENCY).unwrap_or(0)
+        let own = self.craft.as_ref().map(|c| c.latency());
+        own.or_else(|| self.plugin.as_ref().map(|p| p.latency())).filter(|&l| l <= MAX_PLUGIN_LATENCY).unwrap_or(0)
     }
     fn prepare(&mut self, channels: usize) {
         // the lines made here, on the interface thread (the audio thread only rotates them)
@@ -566,9 +580,9 @@ impl Processor for PluginProc {
 
     fn process(&mut self, buf: &mut [Vec<f32>]) {
         let lat = self.latency();
-        let Some(p) = self.plugin.as_mut() else {
+        if self.plugin.is_none() && self.craft.is_none() {
             return;
-        };
+        }
         let n = buf.first().map(|c| c.len()).unwrap_or(0);
         if n == 0 {
             return;
@@ -597,9 +611,12 @@ impl Processor for PluginProc {
                 *x = out;
             }
         }
+        if let Some(c) = self.craft.as_mut() {
+            c.process(buf);
+        }
         // feed in chunks no larger than the prepared block size
         let mut pos = 0;
-        while pos < n {
+        while let Some(p) = self.plugin.as_mut().filter(|_| pos < n) {
             let len = (n - pos).min(self.max_block);
             if pos == 0 && len == n {
                 p.process(buf, n);
@@ -625,6 +642,10 @@ impl Processor for PluginProc {
         }
     }
 
+    fn takes(&self, e: &Effect) -> bool {
+        matches!(e, Effect::Plugin { id, .. } if *id == self.id) && self.craft.as_ref().is_none_or(|c| c.takes(e))
+    }
+
     /// Live changes (UI thread): a new saved state is loaded into the running instance and the
     /// settings are handed over, without rebuilding it (which would cut the sound and make a
     /// turned knob unheard until playback stops).
@@ -637,6 +658,9 @@ impl Processor for PluginProc {
         };
         if *id != self.id {
             return false;
+        }
+        if let Some(c) = self.craft.as_mut() {
+            return c.update(e);
         }
         if let Some(p) = self.plugin.as_mut() {
             if state.is_some() && *state != self.state {
@@ -652,11 +676,21 @@ impl Processor for PluginProc {
         true
     }
 
+    /// A new curve or room, built off the audio thread: faded in (`CraftFx`).
+    fn retune_mut(&mut self, fresh: &mut dyn Processor) -> bool {
+        let f = fresh.as_any_mut().downcast_mut::<PluginProc>().and_then(|f| f.craft.as_mut());
+        match (&mut self.craft, f) {
+            (Some(c), Some(f)) => c.retune_mut(f.as_mut()),
+            _ => false,
+        }
+    }
+
     fn set_auto(&mut self, e: &Effect, path: &str, v: f32) -> bool {
         let Effect::Plugin { id, params, .. } = e else {
             return false;
         };
-        if *id != self.id || !v.is_finite() {
+        // (craft's own takes the whole of `e`, in `update`)
+        if self.craft.is_some() || *id != self.id || !v.is_finite() {
             return false;
         }
         let Some(key) = path.strip_prefix("p.").and_then(|s| s.parse::<usize>().ok()).and_then(|i| params.get(i)).map(|(k, _)| k) else {
@@ -679,7 +713,10 @@ impl Processor for PluginProc {
     }
 
     fn tail(&self) -> usize {
-        self.plugin.as_ref().map(|p| p.tail_samples()).unwrap_or(0)
+        match &self.craft {
+            Some(c) => c.tail(),
+            None => self.plugin.as_ref().map(|p| p.tail_samples()).unwrap_or(0),
+        }
     }
 }
 
@@ -711,7 +748,7 @@ pub fn params_ui(ui: &mut egui::Ui, id: &str, params: &mut Vec<(String, f32)>, r
                 // control's normalized form and came back a hair off, marking the session
                 // changed (ISSUES #531)
                 if r.changed() && (v - cur).abs() > f32::EPSILON {
-                    crate::craftfx::save_value(params, pi.id, v);
+                    crate::craftfx::save_value(params, pi.id, v, rate);
                     changed = true;
                 }
             }

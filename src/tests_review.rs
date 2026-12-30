@@ -11343,7 +11343,7 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
     late_engine_block(&mut s, held_ms);
     let (_, took) = timed(|| s.sync_mix_chains());
     let owed = s.mix_sync_owed();
-    let (_, top_up_took) = timed(|| s.top_up());
+    let (_, top_up_took) = timed(|| s.top_up(&mut Default::default()));
     let still_owed = s.mix_sync_owed();
     let (settled, settle_took) = timed(|| s.cache_mut().settle());
     hold(s.cache_mut(), 0);
@@ -11353,7 +11353,7 @@ fn issue832_a_worker_that_does_not_return_freezes_nothing() {
     assert!(top_up_took < share && still_owed, "the frame's top-up waits for no worker ({top_up_took:?})");
     let limit = crate::session::LivePool::SETTLE_LIMIT;
     assert!(!settled && settle_took >= limit.mul_f64(0.9) && settle_took < limit.mul_f64(2.5), "settle gives up after its limit ({limit:?}): {settle_took:?}");
-    s.top_up();
+    s.top_up(&mut Default::default());
     assert!(!s.mix_sync_owed(), "the first frame after they finish syncs");
 }
 
@@ -12091,7 +12091,7 @@ fn issue851_a_mix_held_after_playback_ends_goes_once_the_workers_finish() {
     s.source = crate::engine::Source::None;
     hold(s.cache_mut(), 0);
     workers_finish(s.cache_mut());
-    s.catch_up_owed();
+    s.catch_up_owed(&mut Default::default());
     assert!(let_go(&weak_a), "the held mix goes");
 }
 

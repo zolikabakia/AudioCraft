@@ -394,6 +394,11 @@ thread_local! {
 }
 
 impl AudioFile {
+    /// Its rack's gains, mix and power, as the engine takes them.
+    pub fn rack_opts(&self) -> crate::engine::FileRackOpts {
+        (self.rack_in_db, self.rack_out_db, self.rack_mix, self.rack_power)
+    }
+
     /// Keep the markers in the undo history: a change since the current step (a marker added,
     /// moved, renamed or removed) becomes a step of its own once no mouse button is held, or
     /// part of an edit made in the same frame (REVIEW item 138).
@@ -3870,7 +3875,7 @@ impl App {
     /// An effect dialog's preview ends: playback it started stops, and its loop with it.
     pub(crate) fn end_effect_preview(&mut self) {
         let was = self.engine.lock().preview.is_some();
-        self.engine.lock().set_preview(None);
+        self.engine.set_preview(None);
         if was {
             self.stop();
             self.engine.lock().looping = false;
@@ -3917,17 +3922,11 @@ impl App {
                     }
                 };
                 let data = f.data.clone();
-                let rack = (
-                    f.rack.clone(),
-                    f.rack_in_db,
-                    f.rack_out_db,
-                    f.rack_mix,
-                    f.rack_power,
-                );
+                let mut ready = self.engine.ready_rack(&f.rack, data.channels());
                 let far = {
                     let mut s = self.engine.lock();
                     s.source = Source::File(data);
-                    s.set_rack(&rack.0, rack.1, rack.2, rack.3, rack.4);
+                    s.set_rack_with(&f.rack, f.rack_opts(), &mut ready);
                     (s.pos - start).abs() > 0.01
                 };
                 // the new start set under the lock that puts the flushed chains back (#341)
@@ -4472,12 +4471,14 @@ The take is still open; save it with File > Save As."
             &|id| files.iter().find(|f| f.id == id).map(|f| f.data.clone()),
             &|tid| pre.get(&tid).map(|p| p.range()).filter(|r| !r.chunks.is_empty()),
         );
+        // (dropped after the lock: what the chains let go of is freed then)
+        let mut ready = self.engine.ready_mix(&mix);
         let mut sh = self.engine.lock();
         if sh.playing && sh.end < 1e8 && !sh.looping && !sh.hold_end {
             sh.end = sh.end.max(mix.length);
         }
         sh.source = Source::Mix(Arc::new(mix));
-        sh.sync_mix_chains();
+        sh.sync_mix_chains_with(&mut ready);
     }
 
     /// The content hash a pre-render belongs to: the track as played (minus fader, pan, mute
@@ -5011,8 +5012,10 @@ The take is still open; save it with File > Save As."
                     // plug-ins with large states were copied every frame (REVIEW item 147)
                     let fid = f.id;
                     let ui_same = self.extra.synced_rack.as_ref().is_some_and(|(id, _, r)| *id == fid && crate::dsp::same_instances(r, &f.rack));
-                    let fresh = (!ui_same).then(|| f.rack.clone());
-                    let opts = (f.rack_in_db, f.rack_out_db, f.rack_mix, f.rack_power);
+                    let rack_gen = self.engine.lock().rack_gen;
+                    let in_step = ui_same && self.extra.synced_rack.as_ref().is_some_and(|(_, g, _)| *g == rack_gen);
+                    let fresh = (!in_step).then(|| (f.rack.clone(), self.engine.ready_rack(&f.rack, data.channels())));
+                    let opts = f.rack_opts();
                     let mut s = self.engine.lock();
                     let same = matches!(&s.source, Source::File(d) if Arc::ptr_eq(d, &data));
                     if !same {
@@ -5027,18 +5030,14 @@ The take is still open; save it with File > Save As."
                         self.meter_clip = [false; 2];
                         crate::fx3::reset_loudness();
                     }
-                    let in_step = ui_same && self.extra.synced_rack.as_ref().is_some_and(|(_, g, _)| *g == s.rack_gen);
-                    if in_step {
-                        s.set_rack_opts(opts.0, opts.1, opts.2, opts.3);
-                    } else {
-                        let slots = match fresh {
-                            Some(v) => v,
-                            None => self.extra.synced_rack.take().map(|c| c.2).unwrap_or_default(),
-                        };
-                        s.set_rack(&slots, opts.0, opts.1, opts.2, opts.3);
-                        let rack_gen = s.rack_gen;
-                        drop(s);
-                        self.extra.synced_rack = Some((fid, rack_gen, slots));
+                    match fresh {
+                        None => s.set_rack_opts(opts),
+                        Some((slots, mut ready)) => {
+                            s.set_rack_with(&slots, opts, &mut ready);
+                            let rack_gen = s.rack_gen;
+                            drop(s);
+                            self.extra.synced_rack = Some((fid, rack_gen, slots));
+                        }
                     }
                 }
             }

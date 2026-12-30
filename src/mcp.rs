@@ -1135,6 +1135,11 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         for req in ready {
+            // (refused at once: the person is never asked about it)
+            if batch_runs_script(&req.msg) {
+                self.mcp_answer(req, ctx);
+                continue;
+            }
             match self.mcp_waits_for_person(&req.msg) {
                 Some(what) => {
                     self.mcp_log(format!("waiting for you: {what}"));
@@ -1169,6 +1174,8 @@ impl App {
     }
 
     fn mcp_log(&mut self, s: String) {
+        // (an error may quote the assistant's own text)
+        let s = crate::script_panel::sanitize(&s);
         crate::console::log(crate::console::Level::Info, "assistant", &s);
         let t = utc_clock_now();
         self.mcp.log.push_back(format!("{t}  {s}"));
@@ -1347,16 +1354,14 @@ impl App {
     }
 
     /// Answer a request: at once, or (run_script) when its script has run, a slice a frame,
-    /// so the window never waits for it. A run_script inside a batch is refused (it would hold the
-    /// window up).
+    /// so the window never waits for it (`batch_runs_script`: refused).
     fn mcp_answer(&mut self, req: McpRequest, ctx: &egui::Context) {
         let McpRequest { msg, reply, arrived } = req;
-        let script = |m: &Value| m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && tool_call(m).is_some_and(|(n, _)| n == "run_script");
-        if msg.is_array() && each_request(&msg).iter().any(script) {
-            let _ = reply.send(refuse(&msg, "run_script runs on its own: send it alone, not in a batch"));
+        if batch_runs_script(&msg) {
+            let _ = reply.send(refuse(&msg, "a script runs on its own: send run_script (or script.run) alone, not in a batch"));
             return;
         }
-        if !script(&msg) {
+        if msg.is_array() || !calls_tool(&msg, |n, _| n == "run_script") {
             let a = self.mcp_handle(&msg, ctx);
             let _ = reply.send(a);
             return;
@@ -1449,7 +1454,7 @@ impl App {
                 // a tool that does not exist is a protocol error (the assistant asked wrongly),
                 // not a tool that failed
                 if !TOOL_NAMES.contains(&name.as_str()) {
-                    self.mcp_log(format!("unknown tool {name}"));
+                    self.mcp_log(format!("unknown tool {}", one_line(&name)));
                     return Some(rpc_error(&id, -32602, &format!("unknown tool: {name}")));
                 }
                 let args = match call_args(given) {
@@ -1515,11 +1520,11 @@ impl App {
         if let (Some(i), Some(s)) = (args.get("track").and_then(|v| v.as_u64()), self.session.as_ref())
             && let Some(t) = s.tracks.get(i as usize)
         {
-            d.push_str(&format!(" (track {i}: \"{}\")", t.name));
+            d.push_str(&format!(" (track {i}: \"{}\")", one_line(&t.name)));
             // the very clip, effect and keyframe, as they are now: compared again on Allow, an
             // index that came to mean another one is refused (ISSUES.md #386)
             if let Some(c) = args.get("clip").and_then(|v| v.as_u64()).and_then(|c| t.clips.get(c as usize)) {
-                d.push_str(&format!(" (clip \"{}\", id {})", c.name, c.id));
+                d.push_str(&format!(" (clip \"{}\", id {})", one_line(&c.name), c.id));
             }
         }
         if let Some(k) = args.get("slot").and_then(|v| v.as_u64())
@@ -1527,7 +1532,7 @@ impl App {
             && let Some((_, slots, _)) = self.rack_get(target)
             && let Some(e) = slots.get(k as usize)
         {
-            d.push_str(&format!(" (effect \"{}\", id {})", e.effect.name(), e.uid));
+            d.push_str(&format!(" (effect \"{}\", id {})", one_line(e.effect.name()), e.uid));
         }
         if name == "set_curve"
             && let (Some(k), Some(param)) = (args.get("keyframe").and_then(|v| v.as_u64()), args.get("param").and_then(|v| v.as_str()))
@@ -1546,7 +1551,7 @@ impl App {
         };
         if window {
             let doc = &self.extra.script_doc;
-            d.push_str(&format!(" \"{}\" ({} lines):\n{}\n", doc.name, doc.text.lines().count(), crate::script_panel::sanitize(&doc.text)));
+            d.push_str(&format!(" \"{}\" ({} lines):\n{}\n", one_line(&doc.name), doc.text.lines().count(), crate::script_panel::sanitize(&doc.text)));
         }
         // a command acts on the selection and the playhead as they are when it runs: they are
         // part of what is allowed (ISSUES.md #387)
@@ -3312,6 +3317,25 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
     Some(t["inputSchema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
 }
 
+/// Text from an assistant or a file (a name) as one line of the Allow window or the log: what is
+/// invisible or turns the reading direction is made visible (ISSUES #897, #937).
+fn one_line(text: &str) -> String {
+    crate::script_panel::sanitize(text).replace('\n', "\\n")
+}
+
+/// Whether `m` is a call of a tool `which` picks (by name and arguments).
+fn calls_tool(m: &Value, which: impl Fn(&str, &Value) -> bool) -> bool {
+    m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && tool_call(m).is_some_and(|(n, a)| which(&n, &call_args(a).unwrap_or_default()))
+}
+
+/// Whether `msg` is a batch that runs a script, by the tool or by its command. It runs over many
+/// frames, and an earlier call of the batch may write another text into the Script window than the
+/// one the person was shown (ISSUES #936).
+fn batch_runs_script(msg: &Value) -> bool {
+    let runs = |n: &str, a: &Value| n == "run_script" || n == "run_command" && matches!(a["id"].as_str(), Some("script.run" | "script.trial"));
+    msg.is_array() && each_request(msg).iter().any(|m| calls_tool(m, runs))
+}
+
 /// A short readable description of a tool call for the Allow window. Text from the assistant shows
 /// as it will run: what is invisible is made visible first (ISSUES #897).
 fn describe_call(name: &str, args: &Value) -> String {
@@ -3340,7 +3364,7 @@ fn describe_call(name: &str, args: &Value) -> String {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("?");
             match crate::commands::find(id) {
                 Some(c) => format!("run \"{}\" ({id})", c.title),
-                None => format!("run {id}"),
+                None => format!("run {}", one_line(id)),
             }
         }
         // every argument, each in full: cut at 80 characters, a long first one hid the others
@@ -3348,7 +3372,7 @@ fn describe_call(name: &str, args: &Value) -> String {
         _ => {
             let parts: Vec<String> = args
                 .as_object()
-                .map(|o| o.iter().map(|(k, v)| format!("{k} = {}", shown_value(v))).collect())
+                .map(|o| o.iter().map(|(k, v)| format!("{} = {}", one_line(k), shown_value(v))).collect())
                 .unwrap_or_default();
             if parts.is_empty() { name.to_string() } else { format!("{name}: {}", parts.join(", ")) }
         }
@@ -3365,8 +3389,9 @@ fn describe_briefly(name: &str, args: &Value) -> String {
 /// length (only that value is shortened, never another argument).
 fn shown_value(v: &Value) -> String {
     let t = match v {
-        Value::String(s) => format!("\"{}\"", crate::script_panel::sanitize(s).replace('\n', "\\n")),
-        _ => v.to_string(),
+        Value::String(s) => format!("\"{}\"", one_line(s)),
+        // (a list's or an object's own texts and keys too; ISSUES #938)
+        _ => one_line(&v.to_string()),
     };
     let n = t.chars().count();
     if n > 300 {

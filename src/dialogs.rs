@@ -1463,7 +1463,7 @@ impl App {
                     *preview = self.is_playing();
                     // every change is heard at once, also while a slider is still moving
                     if *preview {
-                        self.engine.lock().set_preview(Some(vec![EffectSlot::new(effect.clone())]));
+                        self.engine.set_preview(Some(vec![EffectSlot::new(effect.clone())]));
                     }
                 }
                 Dialog::Normalize { db } => {

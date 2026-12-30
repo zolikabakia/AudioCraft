@@ -617,6 +617,9 @@ impl Processor for ExtraProc {
     fn latency(&self) -> usize {
         self.0.latency()
     }
+    fn takes(&self, e: &Effect) -> bool {
+        matches!(e, Effect::Extra(inner) if self.0.takes(inner))
+    }
     fn update(&mut self, e: &Effect) -> bool {
         match e {
             Effect::Extra(inner) => self.0.update(inner),
@@ -2340,6 +2343,9 @@ impl Processor for Convolver {
                 self.tail_q.push(q);
             }
         }
+    }
+    fn takes(&self, e: &crate::dsp::Effect) -> bool {
+        matches!(e, crate::dsp::Effect::ConvolutionReverb { kind, .. } if Some(*kind) == self.kind)
     }
     fn update(&mut self, e: &crate::dsp::Effect) -> bool {
         // a new mix keeps the room and its tail; another room is built anew

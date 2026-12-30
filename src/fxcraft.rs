@@ -16,6 +16,9 @@ const BEFORE: &str = "+before";
 const AFTER: &str = "+after";
 /// The Dynamics' limit as heard after `AFTER` (craft's limiter works before it).
 const LIMIT: &str = "+limit";
+/// How much louder the sound goes in and quieter it comes out again (a ceiling below craft's
+/// lowest): the two always cancel, also while it changes (`Rest`).
+const LIFT: &str = "+lift";
 
 /// The highest level a knob or a lane of an effect gives.
 const LEVEL_TOP: f32 = 24.0;
@@ -156,9 +159,8 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("release", *release_ms);
             // craft's ceiling goes down to -24 dB and its input gain to 0: below them the sound
             // goes in that much louder and comes out that much quieter, or goes in quieter
-            let below = (-24.0 - level(*ceiling_db, 0.0)).max(0.0);
-            set(BEFORE, level(*input_boost, LEVEL_TOP).min(0.0) + below);
-            set(AFTER, -below);
+            set(LIFT, (-24.0 - level(*ceiling_db, 0.0)).max(0.0));
+            set(BEFORE, level(*input_boost, LEVEL_TOP).min(0.0));
             "limiter"
         }
         Effect::NoiseGate { threshold, attack_ms, release_ms, floor_db } => {
@@ -425,8 +427,24 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             set("threshold", 100.0 - 99.0 * sensitivity);
             "click_remover"
         }
+        // a rack plug-in of craft's with `heavy` settings (`heavy_plugin`): its own parameters
+        Effect::Plugin { id, params, .. } => {
+            let info = heavy_plugin(id)?;
+            for p in info.params {
+                let stored = params.iter().find(|(k, _)| k == p.id);
+                set(p.id, stored.map_or(p.default, |(_, v)| p.sanitize(*v)));
+            }
+            info.id
+        }
         _ => return None,
     })
+}
+
+/// Craft's effect behind the rack plug-in `id`, when some of its settings are `heavy`: it plays as
+/// a `CraftFx`, which never works them out on the audio thread (ISSUES #927).
+pub fn heavy_plugin(id: &str) -> Option<&'static craft_audio_dsp::EffectInfo> {
+    let id = id.strip_prefix(crate::craftfx::PREFIX)?;
+    craft_audio_dsp::effect_info(id).filter(|i| has_heavy(i.id))
 }
 
 /// Why AudioCraft's original effect plays these settings and not craft's of the same kind: craft's
@@ -636,7 +654,7 @@ fn curve_db(points: &[(f32, f32)], f: f32) -> f32 {
     below.map_or(0.0, |b| b.1)
 }
 
-/// A gain moving to a new value in a straight line over `GLIDE_MS`.
+/// A value moving to a new one in a straight line over `GLIDE_MS`.
 #[derive(Clone, Copy)]
 struct Glide {
     now: f32,
@@ -677,22 +695,87 @@ impl Glide {
     fn most(&self, n: usize) -> f32 {
         if self.step > 0.0 { (self.now + self.step * n as f32).min(self.to) } else { self.now }
     }
+}
 
-    fn apply(&mut self, buf: &mut [Vec<f32>], frames: std::ops::Range<usize>) {
+/// Every channel's `frames` of `buf` times `gain` (in dB) at each frame.
+fn times(buf: &mut [Vec<f32>], frames: std::ops::Range<usize>, mut gain: impl FnMut() -> f32) {
+    for i in frames {
+        let g = crate::audio::undb(gain());
+        for c in buf.iter_mut() {
+            c[i] *= g;
+        }
+    }
+}
+
+/// `times` with a gain that holds still.
+fn times_steady(buf: &mut [Vec<f32>], frames: std::ops::Range<usize>, db: f32) {
+    let g = crate::audio::undb(db);
+    if g != 1.0 {
+        for c in buf.iter_mut() {
+            c[frames.clone()].iter_mut().for_each(|x| *x *= g);
+        }
+    }
+}
+
+/// What craft's ranges can't hold (`BEFORE`, `AFTER`, `LIFT`), in dB. They glide in dB, as craft's
+/// make-up does, so gains that take each other back do at every moment of a glide too; `lift`
+/// comes off again as late as the effect's own delay (its look-ahead) brings the sound out.
+/// Gliding apart in a straight line, a ceiling jumping from -24 to -60 dB burst about 24 dB louder
+/// for 20 ms (ISSUES #931).
+struct Rest {
+    before: Glide,
+    after: Glide,
+    lift: Glide,
+    /// `lift` as it was on the way in for the last frames, the oldest first (as many as the effect
+    /// is late; nothing for an effect without a lift).
+    behind: std::collections::VecDeque<f32>,
+    /// Frames until all of `behind` is what `lift` is now.
+    lag: usize,
+}
+
+impl Rest {
+    fn new() -> Rest {
+        let still = Glide::at(0.0);
+        Rest { before: still, after: still, lift: still, behind: Default::default(), lag: 0 }
+    }
+
+    fn toward(&mut self, before: f32, after: f32, lift: f32, rate: f32) {
+        self.before.toward(before, rate);
+        self.after.toward(after, rate);
+        self.lift.toward(lift, rate);
+    }
+
+    /// Where it is heading at once, for an effect `latency` frames late.
+    fn settle(&mut self, latency: usize) {
+        for g in [&mut self.before, &mut self.after, &mut self.lift] {
+            *g = Glide::at(g.to);
+        }
+        self.behind = std::collections::VecDeque::with_capacity(latency + LIMIT_STEP);
+        self.behind.resize(latency, self.lift.to);
+        self.lag = 0;
+    }
+
+    /// Something moves: `LIMIT_STEP` frames at once then (the room `behind` has).
+    fn moving(&self) -> bool {
+        self.before.moving() || self.after.moving() || self.lift.moving() || self.lag > 0
+    }
+
+    /// `effect` on `frames` of `buf`, the gains around it.
+    fn around(&mut self, buf: &mut [Vec<f32>], frames: std::ops::Range<usize>, effect: impl FnOnce(&mut [Vec<f32>])) {
         if !self.moving() {
-            if self.to != 1.0 {
-                for c in buf.iter_mut() {
-                    c[frames.clone()].iter_mut().for_each(|x| *x *= self.to);
-                }
-            }
+            times_steady(buf, frames.clone(), self.before.to + self.lift.to);
+            effect(buf);
+            times_steady(buf, frames, self.after.to - self.lift.to);
             return;
         }
-        for i in frames {
-            let g = self.next();
-            for c in buf.iter_mut() {
-                c[i] *= g;
-            }
-        }
+        self.lag = if self.lift.moving() { self.behind.len() } else { self.lag.saturating_sub(frames.len()) };
+        times(buf, frames.clone(), || {
+            let lift = self.lift.next();
+            self.behind.push_back(lift);
+            self.before.next() + lift
+        });
+        effect(buf);
+        times(buf, frames, || self.after.next() - self.behind.pop_front().unwrap_or(0.0));
     }
 }
 
@@ -740,9 +823,18 @@ impl AudioEffect for Gone {
 /// Parameters craft works out so much for that they are never set on the audio thread: the FFT
 /// Filter's curve (every point for each of thousands of bins, for each point moved) and the
 /// Convolution Reverb's room (its whole impulse, in the next block played). A processor with the
-/// new value is built off the audio thread and faded in (ISSUES #911, #916).
+/// new value is built off the audio thread and faded in (ISSUES #911, #916, #927).
 fn heavy(id: &str, param: &str) -> bool {
-    id == "fft_filter" || id == "convolution_reverb" && param == "impulse"
+    match id {
+        "fft_filter" => true,
+        "convolution_reverb" => matches!(param, "impulse" | "room_size" | "damping_lf" | "damping_hf"),
+        _ => false,
+    }
+}
+
+/// Whether craft's effect `id` has a `heavy` setting.
+fn has_heavy(id: &str) -> bool {
+    heavy(id, "impulse")
 }
 
 /// The frames handled at once while two effects play, and while a limit follows a gain.
@@ -761,9 +853,7 @@ pub struct CraftFx {
     /// What `settings` handed over last, in its order: only a value that changed is set again
     /// (automation hands every setting over each block; a lookup by name each cost time).
     sent: Vec<(&'static str, f32)>,
-    /// What craft's ranges can't hold (`BEFORE`, `AFTER`).
-    before: Glide,
-    after: Glide,
+    rest: Rest,
     /// The Dynamics' limit as heard, and craft's threshold set for it last.
     limit: Option<f32>,
     threshold: f32,
@@ -792,8 +882,7 @@ impl CraftFx {
             rate,
             channels: 2,
             sent: Vec::with_capacity(64),
-            before: Glide::at(1.0),
-            after: Glide::at(1.0),
+            rest: Rest::new(),
             limit: None,
             threshold: f32::NAN,
             next: None,
@@ -808,11 +897,11 @@ impl CraftFx {
 
     /// Start afresh with the settings as they are, everything they need worked out here.
     fn settle(&mut self) {
-        (self.before, self.after) = (Glide::at(self.before.to), Glide::at(self.after.to));
+        self.rest.settle(if self.id == "limiter" { self.fx.latency() } else { 0 });
         self.follow_limit(0);
         crate::craftfx::settle(self.fx.as_mut(), self.channels);
         (self.next, self.waiting) = (None, None);
-        if heavy(self.id, "impulse") {
+        if has_heavy(self.id) {
             self.scratch = vec![vec![0.0; PIECE]; self.channels];
         }
     }
@@ -823,13 +912,14 @@ impl CraftFx {
         if kept_original(e).is_some() {
             return false;
         }
-        let CraftFx { id, fx, rate, sent, before, after, limit, next, waiting, .. } = self;
+        let CraftFx { id, fx, rate, sent, rest, limit, next, waiting, .. } = self;
         let (mut i, mut refused) = (0, false);
-        let (mut pre, mut post) = (0.0, 0.0);
+        let (mut before, mut after, mut lift) = (0.0, 0.0, 0.0);
         let now = settings(e, &mut |k, v| {
             match k {
-                BEFORE => return pre = v,
-                AFTER => return post = v,
+                BEFORE => return before = v,
+                AFTER => return after = v,
+                LIFT => return lift = v,
                 LIMIT => return *limit = Some(v),
                 _ => {}
             }
@@ -850,17 +940,30 @@ impl CraftFx {
         // a shorter list sends less: what is past it is no longer what the effect holds, and the
         // next longer one sends it again (ISSUES #917)
         sent.truncate(i);
-        before.toward(crate::audio::undb(pre), *rate);
-        after.toward(crate::audio::undb(post), *rate);
+        rest.toward(before, after, lift, *rate);
         now == Some(*id) && !refused
     }
 
-    /// Make the effect again for `channels` channels, with the settings it has.
+    /// Whether `update` takes `e`'s settings in place (nothing is set).
+    fn takes_settings(&self, e: &Effect) -> bool {
+        let (mut sent, mut light) = (self.sent.iter(), true);
+        let id = settings(e, &mut |k, v| {
+            if !k.starts_with('+') {
+                let known = sent.next().is_some_and(|s| s.0 == k && s.1 == v);
+                light &= known || !heavy(self.id, k);
+            }
+        });
+        id == Some(self.id) && light && kept_original(e).is_none()
+    }
+
+    /// Make the effect again for `channels` channels, with the settings it has: those of the
+    /// newest one built, which may not play yet (ISSUES #933).
     fn remake(&mut self, channels: usize) {
         let Some(mut fx) = craft_audio_dsp::create_effect(self.id, self.rate, channels) else {
             return;
         };
-        copy_params(self.fx.as_ref(), fx.as_mut());
+        let newest = self.waiting.as_ref().or(self.next.as_ref().map(|n| &n.0)).unwrap_or(&self.fx);
+        copy_params(newest.as_ref(), fx.as_mut());
         self.fx = fx;
         self.channels = channels;
         self.settle();
@@ -870,7 +973,7 @@ impl CraftFx {
     /// threshold for the next `frames` frames.
     fn follow_limit(&mut self, frames: usize) {
         if let Some(limit) = self.limit {
-            let t = (limit - crate::audio::db(self.after.most(frames))).min(0.0);
+            let t = (limit - self.rest.after.most(frames)).min(0.0);
             if t != self.threshold {
                 self.threshold = t;
                 self.fx.set_param("lim_threshold", t);
@@ -897,8 +1000,8 @@ impl CraftFx {
                 f.set_param(k, *v);
             }
         }
-        self.before.toward(other.before.to, self.rate);
-        self.after.toward(other.after.to, self.rate);
+        let to = &other.rest;
+        self.rest.toward(to.before.to, to.after.to, to.lift.to, self.rate);
         self.limit = other.limit;
         // what it was handed is what this one holds now
         self.sent.clone_from(&other.sent);
@@ -956,25 +1059,28 @@ impl Processor for CraftFx {
             let left = frames - at;
             let n = if self.next.is_some() {
                 left.min(PIECE)
-            } else if self.limit.is_some() && self.after.moving() {
+            } else if self.rest.moving() {
                 left.min(LIMIT_STEP)
             } else {
                 left
             };
             let piece = at..at + n;
-            self.follow_limit(n);
-            self.before.apply(buf, piece.clone());
-            if self.next.is_some() {
-                self.hand_over(buf, piece.clone());
-            } else {
-                run(self.fx.as_mut(), buf, piece.clone());
-            }
-            self.after.apply(buf, piece);
             at += n;
+            if self.next.is_some() {
+                // (an effect with `heavy` settings has nothing in `rest`)
+                self.hand_over(buf, piece);
+                continue;
+            }
+            self.follow_limit(n);
+            let fx = self.fx.as_mut();
+            self.rest.around(buf, piece.clone(), |buf| run(fx, buf, piece));
         }
     }
     fn latency(&self) -> usize {
         self.fx.latency()
+    }
+    fn takes(&self, e: &Effect) -> bool {
+        self.takes_settings(e)
     }
     fn update(&mut self, e: &Effect) -> bool {
         self.take(e, false)
@@ -1080,12 +1186,20 @@ impl Processor for HumFilter {
             fade_to(buf, at, own, n, |_| self.share.next());
         }
     }
+    fn takes(&self, e: &Effect) -> bool {
+        matches!(e, Effect::DeHum { freq, .. } if !on_mains(*freq) || self.craft.takes_settings(e))
+    }
     fn update(&mut self, e: &Effect) -> bool {
         let Effect::DeHum { freq, harmonics, q } = *e else { return false };
         self.set = (freq, harmonics, q);
         if on_mains(freq) {
+            let taken = self.craft.take(e, false);
+            if self.share.now == 1.0 && self.share.to == 1.0 {
+                // (as below: hum from the last time rang on in its notches; ISSUES #935)
+                self.craft.fx.reset();
+            }
             self.share.toward(0.0, self.craft.rate);
-            return self.craft.take(e, false);
+            return taken;
         }
         if self.share.now == 0.0 {
             // (old sound in its filters from the last time)
@@ -1113,13 +1227,17 @@ impl Processor for HumFilter {
     }
 }
 
-/// The response (dB at a frequency, output gain included) craft's effect has for `e`'s settings,
-/// for the equalizer and filter graphs, so they draw what plays. None for an effect without one.
-pub fn response(e: &Effect, rate: f32) -> Option<impl Fn(f32) -> f32> {
+/// The response (dB at a frequency, output gain included) `e` plays with, for the equalizer and
+/// filter graphs: craft's effect's, or AudioCraft's original's for a Classic (`classic`) and for
+/// the bands craft's has no place for (`kept_original`). None for an effect without one.
+pub fn response(e: &Effect, rate: f32, classic: bool) -> Option<Box<dyn Fn(f32) -> f32>> {
+    if classic || kept_original(e).is_some() {
+        return crate::fxextra::response(e, rate);
+    }
     let c = CraftFx::new(e, rate)?;
     c.fx.response_db(1000.0)?;
-    let own = crate::audio::db(c.before.to * c.after.to);
-    Some(move |f: f32| c.fx.response_db(f64::from(f)).unwrap_or(0.0) as f32 + own)
+    let own = c.rest.before.to + c.rest.after.to;
+    Some(Box::new(move |f| c.fx.response_db(f64::from(f)).unwrap_or(0.0) as f32 + own))
 }
 
 #[cfg(test)]
@@ -1210,7 +1328,7 @@ mod tests {
             let Some(id) = settings(&e, &mut |k, _| ids.push(k)) else { continue };
             let info = craft_audio_dsp::effect_info(id).unwrap_or_else(|| panic!("{}: no craft effect {id}", e.name()));
             // (`CraftFx` plays the gains and the limit itself)
-            for k in ids.into_iter().filter(|k| ![BEFORE, AFTER, LIMIT].contains(k)) {
+            for k in ids.into_iter().filter(|k| ![BEFORE, AFTER, LIMIT, LIFT].contains(k)) {
                 assert!(info.params.iter().any(|p| p.id == k), "{}: {id} has no `{k}`", e.name());
             }
         }
