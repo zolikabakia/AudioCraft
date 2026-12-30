@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(63).md](ISSUES(63).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(65).md](ISSUES(65).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -193,7 +193,7 @@ Finishing run, 2026-12-24 (the person: finish up the issues left): fix run 1.0.4
 
 Last small run, 2026-12-24: fix run 1.0.5 (`c4e65a13`) fixed #879's rest, #880 and #881. CI green on all jobs (the macOS open-files step now fails on a miss and passed on both Macs); v1.0.5 released with all four builds. Validated at `c4e65a13`: #879 and #880 moved to FIXED.md; #881 fixed in part (the Finder-launch timing needs a real Mac, #882). What stays open needs a real Mac or hardware, is #380/#667, or is the unreproduced rare failures.
 
-Three cycles from 2026-12-30 (the person: at most two medium reviews at once, then the builder through the fix list). Cycle 1: medium reviews of the diff `c4e65a13..4f34854b` (1.0.6 to 1.7.0), scripts and MCP (#885-#910) and effects and audio (#911-#926): 42 new, 6 High. 63 open. Track groups and the interface follow in cycle 2.
+One cycle, 2026-12-30 (three were asked for first; the person then stopped it after one). Medium reviews of the diff `c4e65a13..4f34854b` (1.0.6 to 1.7.0), scripts and MCP (#885-#910) and effects and audio (#911-#926): 42 new, 6 High. Fix run 1.7.1 (`b591905c`): 41 set to Fixed (all six High), not validated yet; #893 did not reproduce and stays open for a check; two leftovers filed as #927 and #928. Windows 1252 passed (the loopback tests the firewall blocks were skipped), Linux 1273 passed. Not reviewed: track groups and the interface part of 1.0.6 to 1.7.0, and the 1.7.1 fixes. 65 on the list, 43 of them fixed and waiting for validation.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

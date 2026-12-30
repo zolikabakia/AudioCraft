@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 63 open issues** (6 High, 32 Medium, 25 Low; 8 open, 12 fixed in part, 43 fixed and not verified yet).
+**On 2026-12-30: 65 open issues** (6 High, 33 Medium, 26 Low; 10 open, 12 fixed in part, 43 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -51,6 +51,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 924 | Effects and plug-ins | Medium | An FFT Filter curve with more than eight points loses its detail | Fixed | 2026-12-30 | 2026-12-30 |
 | 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Fixed | 2026-12-30 | 2026-12-30 |
 | 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Fixed | 2026-12-30 | 2026-12-30 |
+| 927 | Effects and plug-ins | Medium | The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) | Open | 2026-12-30 |  |
+| 928 | Effects and plug-ins | Low | The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) | Open | 2026-12-30 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -421,7 +423,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (16: 2 High, 11 Medium, 3 Low)
+## Effects and plug-ins (18: 2 High, 12 Medium, 4 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -645,6 +647,30 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 **Failure:** A pre-1.5.0 session has a lane on the Bit Crusher's sample rate: the lane moves but the sound stays. With 8 kHz stored, going from 48 to 96 kHz output keeps divide 6 and plays at 16 kHz.
 
 **Fix:** Remember the prepared rate, convert at once, and keep the Hz value for the next `prepare`. **Test:** the failure above, failing without the fix.
+
+### - [ ] 927. The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/craftfx.rs` (`craft:convolution_reverb`): #911 fixed the effect in `src/fxcraft.rs`; the rack plug-in version still rebuilds its impulse in the callback.
+
+**Failure:** the plug-in's room, size or damping is moved during playback: the impulse and its FFTs are made in the callback, and the sound can drop out.
+
+**Fix:** Use #911's way here too: build the new processor off the audio thread and fade it in. **Test:** a room change while processing makes no impulse in the callback.
+
+### - [ ] 928. The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
+- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs` (the DeEsser's window): the curve is drawn at a fixed -24 dB, since the first version.
+
+**Failure:** Max Reduction is set to 6 dB: the curve still shows 24 dB.
+
+**Fix:** Draw the curve to the set Max Reduction. **Test:** the curve's depth follows the setting.
 
 ## Interface (8: 5 Medium, 3 Low)
 
