@@ -9,6 +9,8 @@ local files only. It follows the ArtCraft guidelines (a familiar professional la
 shortcuts, every feature a documented command), is MIT licensed, and was built clean-room from
 public knowledge only.
 
+If AudioCraft is useful to you, you can [buy me a coffee](https://buymeacoffee.com/BKSN).
+
 ## Highlights
 
 - **Waveform editor:** opens WAV, MP3, FLAC, OGG, M4A and AIFF; cut, copy, paste, crop, fades,
