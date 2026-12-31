@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.4 (2026-12-31)
+
+Fixes for what the review of 1.7.3 found: files put into a session land at once and never get lost, and
+automation stays right in a few rare moments.
+
+### Fixed: files put into the session
+- Several files put on new tracks land as soon as each is read, still in the order you gave: a long
+  one holds up no other. Those still being read stay with their session when you switch to another
+  one, and Close Unused Media leaves them open (#957, #961).
+- A file that was missing (*Offline*) and is back is read again when you drop or insert it. If it is
+  still missing, the status bar says so, where nothing happened before (#960).
+- Nothing is put into a session while the Save Changes question about it is up (#962).
+
+### Fixed: effects and scripts
+- Playing on from another place right after an effect was changed never starts with the old effect
+  (#956, #965).
+- A value an automation lane has already left is not played later, when another lane of the effect
+  moves or its rack is changed (#953, #966).
+- Automation in Hz of an older session's Bit Crusher works all the way down to 0 Hz after Rate Divide
+  is set (#955, #967).
+- A held Ctrl+Enter is one press also when the window is slow (#958, #963).
+
+### Code removed
+- The second waiting list for files with another sample rate, and the rule that a new track waits for
+  the files before it.
+- The rule that a Bit Crusher value over 50 means Hz.
+- Copies merged into one: finding or opening a file for the session, reading an effect lane's place
+  from its name, a file's rate and bit depth, adding a track between others, and when a flush of the
+  effects may be made (the waker's own check and the Script editor's look at held keys are gone).
+- The sound of every effect was compared before and after: the same to the bit.
+
+### Tests
+- Held keys on another shortcut, a key let go over another window, and a session opened with a slow
+  and a fast file are tested now (#964).
+- The test of the late block count no longer depends on how busy the computer is (#968).
+
 ## 1.7.3 (2026-12-30)
 
 Fixes for what the review of 1.7.2 found: automation of a reverb's room or a filter's curve is heard

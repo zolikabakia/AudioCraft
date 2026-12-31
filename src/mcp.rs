@@ -1795,6 +1795,9 @@ impl App {
                 if self.imports.is_pending(id) || self.extra.session_media.contains(&id) {
                     return Err(format!("{want} is still loading; try again in a moment."));
                 }
+                if self.offline.contains_key(&id) {
+                    return Err(format!("{want} is offline: ask the person to relink it (Relink Media)."));
+                }
                 // a file at another rate would play fast or slow: the person decides (the Sample
                 // Rate Mismatch question), never the assistant (REVIEW item 83)
                 let (fr, sr) = (

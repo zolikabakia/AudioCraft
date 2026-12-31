@@ -1117,9 +1117,9 @@ fn clip_names(h: &Harness) -> Vec<Vec<String>> {
     sess(h).tracks.iter().map(|t| t.clips.iter().map(|c| c.name.clone()).collect()).collect()
 }
 
-/// ISSUES #957: files put on new tracks (Insert Files, or dropped below the last track) are on them
-/// in the order given, whichever is read first: one still being read, one already open and one that
-/// waits for the Sample Rate Mismatch question hold back the ones after them.
+/// ISSUES #957, #961: files put on new tracks (Insert Files, or dropped below the last track) are on
+/// them in the order given, whichever is read first, and none waits for another: one still being
+/// read and one that waits for the Sample Rate Mismatch question go between the others later.
 #[test]
 fn issue957_new_tracks_are_in_the_order_of_the_files() {
     use crate::app::Dialog;
@@ -1154,11 +1154,11 @@ fn issue957_new_tracks_are_in_the_order_of_the_files() {
         let second = h.app.file_at(&paths[4]).expect("being read");
         crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(second));
         h.frames(3);
-        assert_eq!(clip_names(&h), before, "dropped {dropped}: they wait for the first");
+        assert_eq!(clip_names(&h)[2..], [["1"], ["2"], ["4"]], "dropped {dropped}: the ready ones are in at once");
+        assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "one asks its question");
         go.send(()).unwrap();
-        crate::tests_app::frames_until(&mut h, 0, |h| matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })));
-        h.frames(3);
-        assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"]], "dropped {dropped}: the one after the question waits for it");
+        crate::tests_app::frames_until(&mut h, 0, |h| clip_names(h).len() == 6);
+        assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"], ["4"]], "dropped {dropped}: the slow one comes before them");
         let keep = crate::tests_app::find_all_named(&mut h, "Keep it as it is (plays faster / slower)").into_iter().next().expect("the button");
         h.click(keep.center());
         crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
@@ -1202,4 +1202,275 @@ fn issue959_insert_files_skips_the_tracks_off_screen() {
         assert_eq!(clip_counts(&h), want, "from track {current}: {}", h.app.status);
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// File `p` opened, then read again until the sender returned says go: a file slow to read.
+fn slow_file(h: &mut Harness, p: &std::path::Path) -> (u64, std::sync::mpsc::Sender<()>) {
+    h.app.open_path(p);
+    crate::tests_app::frames_until(h, 0, |h| h.app.imports.is_empty());
+    let id = h.app.file_at(p).expect("open");
+    let (go, gate) = std::sync::mpsc::channel();
+    h.app.imports.start_after(id, p.to_path_buf(), gate);
+    h.app.mode = crate::app::Mode::Multitrack;
+    (id, go)
+}
+
+/// Frames until nothing is read or waits any more.
+fn all_in(h: &mut Harness) {
+    assert!(crate::tests_app::frames_until(h, 0, |h| h.app.imports.is_empty() && h.app.pending_placements.is_empty()), "{:?}", h.app.pending_placements);
+}
+
+/// ISSUES #960: a file AudioCraft holds as an Offline placeholder goes into the session when it is
+/// back, whichever way it is put there; one still missing says so and nothing waits; one relinked to
+/// an open file meanwhile goes in as that file.
+#[test]
+fn issue960_an_offline_file_put_into_the_session() {
+    use crate::app::Dialog;
+    let d = temp("offline960");
+    for way in ["Insert Files", "dropped", "with a session"] {
+        for back in [true, false] {
+            let (mut h, _) = grouped(2, &[0], |s| s.selected_track = 1);
+            let rate = sess(&h).rate;
+            let p = wav_files(&h, &d, 1, &|_| rate).remove(0);
+            let id = h.app.add_offline(p.clone(), rate);
+            if !back {
+                std::fs::remove_file(&p).unwrap();
+            }
+            match way {
+                "Insert Files" => insert_files(&mut h, vec![p.clone()]),
+                "dropped" => {
+                    h.app.files_drop_rects.clear();
+                    let on = pos2(geo(&h).1.left() + 300.0, track_row(&h, 1).center().y);
+                    h.frames_with_drop(on, vec![p.clone()]);
+                }
+                _ => h.app.add_into_session(vec![p.clone()]),
+            }
+            all_in(&mut h);
+            let clips: Vec<&Clip> = sess(&h).tracks.iter().flat_map(|t| &t.clips).collect();
+            if back {
+                assert_eq!(clips.iter().map(|c| c.file_id).collect::<Vec<_>>(), [id], "{way}: {}", h.app.status);
+                assert!((clips[0].len - 0.5).abs() < 1e-6 && !h.app.offline.contains_key(&id), "{way}: all of it, read");
+            } else {
+                assert!(clips.is_empty() && h.app.offline.contains_key(&id), "{way}: nothing goes in");
+                assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t == "Could not open file"), "{way}: it says why");
+                assert!(h.app.status.contains("offline: not inserted"), "{way}: {}", h.app.status);
+            }
+        }
+    }
+    // from the Files panel: nothing is read there (Relink Media does it), and it says so
+    let (mut h, _) = grouped(1, &[0], |_| ());
+    let id = h.app.add_offline(d.join("gone.wav"), sess(&h).rate);
+    for k in 0..3 {
+        h.app.status.clear();
+        match k {
+            0 => h.app.place_file(id, 0, 0.0),
+            1 => h.app.insert_into_multitrack(id),
+            _ => h.app.insert_into_session_now(id, false),
+        }
+        assert_eq!(clip_counts(&h), [0], "way {k}");
+        assert!(h.app.status.contains("offline: not inserted") && h.app.pending_placements.is_empty(), "way {k}: {}", h.app.status);
+    }
+    // nor does an assistant put its silence in
+    h.app.prefs.mcp_level = 2;
+    let ctx = h.ctx.clone();
+    let said = h.app.mcp_call("add_clip", &serde_json::json!({"file": "gone.wav", "track": 0, "start": 0.0}), &ctx).unwrap_err();
+    assert!(said.contains("offline"), "{said}");
+    // relinked to a file that is open, while it was read
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 2, &|_| rate);
+    let (other, _) = slow_file(&mut h, &paths[1]);
+    let id = h.app.add_offline(paths[0].clone(), rate);
+    let (_go, gate) = std::sync::mpsc::channel();
+    h.app.imports.start_after(id, paths[0].clone(), gate);
+    h.app.place_file(id, 0, 0.0);
+    h.app.relink_file(id, &paths[1], false).expect("relinked");
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+    assert_eq!(sess(&h).tracks[0].clips.iter().map(|c| c.file_id).collect::<Vec<_>>(), [other]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #961: a file that waits (still being read, or for its question) keeps its place in its own
+/// session: another one shown meanwhile does not get it, it goes in when its session comes back, and
+/// Close Unused Media leaves it open.
+#[test]
+fn issue961_waiting_files_stay_with_their_session() {
+    use crate::app::Dialog;
+    use crate::filecmds::CloseAfter;
+    let d = temp("wait961");
+    let (mut h, _) = grouped(1, &[0], |s| s.tracks[0].hidden = true);
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 4, &|i| if i == 3 { rate / 2 } else { rate });
+    let (slow, go) = slow_file(&mut h, &paths[0]);
+    h.app.open_relink("");
+    insert_files(&mut h, paths.clone());
+    crate::tests_app::frames_until(&mut h, 0, |h| clip_names(h).len() == 3 && !h.app.file(h.app.pending_placements[1].file).unwrap().importing);
+    assert_eq!(clip_names(&h)[1..], [["1"], ["2"]], "the ready ones are in at once");
+    let asks = h.app.pending_placements[1].file;
+    let open = |h: &Harness| h.app.file(slow).is_some() && h.app.file(asks).is_some();
+    h.app.finish_close_after(CloseAfter::Unused);
+    assert!(open(&h), "the two that wait stay open");
+    // another session meanwhile; its own Close Unused Media leaves them too
+    let uid = sess(&h).uid;
+    h.app.insert_into_session_now(h.app.files[0].id, true);
+    assert_ne!(sess(&h).uid, uid);
+    let there = clip_counts(&h);
+    go.send(()).unwrap();
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+    h.frames(3);
+    h.app.finish_close_after(CloseAfter::Unused);
+    assert!(open(&h), "they are the other session's");
+    assert_eq!(clip_counts(&h), there, "nothing of them lands here");
+    assert!(h.app.dialog.is_none(), "nor is anything asked");
+    assert!(h.app.switch_session(uid));
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.dialog.is_some());
+    assert_eq!(clip_names(&h)[1..], [["0"], ["1"], ["2"]], "back: the slow one is in its place");
+    // the question shown goes with its session, and is asked again when that is back
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == asks));
+    let second = h.app.extra.parked[0].session.uid;
+    assert!(h.app.switch_session(second));
+    h.frames(3);
+    assert!(h.app.dialog.is_none());
+    assert!(h.app.switch_session(uid));
+    h.frames(3);
+    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == asks));
+    // cancelled: that file is left out, and not asked about again
+    h.app.cancel_dialog();
+    h.frames(3);
+    assert!(h.app.dialog.is_none() && h.app.pending_placements.is_empty());
+    assert_eq!(clip_names(&h).len(), 4);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #961: a new track put between others joins the group it lands in, never breaks one up;
+/// goes to the end when the track it belongs before is gone or out of sight; and waits for the end
+/// of a drag, which knows the tracks by place. A track deleted meanwhile gives its file a new one.
+#[test]
+fn issue961_a_late_files_new_track_goes_where_it_can() {
+    let d = temp("late961");
+    for case in ["between", "in a group", "folded", "deleted", "dragging", "its track deleted"] {
+        let (mut h, g) = grouped(2, &[0], |s| s.tracks[1].hidden = true);
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 3, &|_| rate);
+        let (slow, go) = slow_file(&mut h, &paths[0]);
+        if case == "its track deleted" {
+            h.app.place_file(slow, 0, 0.0);
+            h.app.session.as_mut().unwrap().delete_track(0);
+        } else {
+            h.app.session.as_mut().unwrap().selected_track = 1;
+            insert_files(&mut h, paths.clone());
+            crate::tests_app::frames_until(&mut h, 0, |h| clip_names(h).len() == 4);
+        }
+        let s = h.app.session.as_mut().unwrap();
+        let one = s.tracks[s.tracks.len().saturating_sub(2)].id;
+        match case {
+            // the slow file's track belongs before file 1's: put file 1 in the middle of a group
+            "in a group" => {
+                let t = s.tracks.pop().unwrap();
+                s.tracks.insert(2, t);
+                s.tracks[2].group = Some(g);
+                s.tracks[3].group = Some(g);
+                s.tracks.swap(0, 1);
+                s.tracks[1].group = Some(g);
+            }
+            "folded" => {
+                s.tracks.iter_mut().for_each(|t| t.group = None);
+                s.tracks[2].group = Some(g);
+                s.set_group_folded(g, true);
+            }
+            "deleted" => {
+                let i = s.tracks.iter().position(|t| t.id == one).unwrap();
+                s.delete_track(i);
+            }
+            _ => {}
+        }
+        // (effects picked in the rack of a track, by its place)
+        h.app.extra.rack_picked = (Some(crate::rack::RackTarget::Track(3)), vec![0]);
+        go.send(()).unwrap();
+        if case == "dragging" {
+            while h.app.imports.is_pending(slow) {
+                h.app.multi_drag.drag = crate::ui_multi::MDrag::LaneH { ti: 3, start_h: 80.0, start_y: 0.0 };
+                h.app.tick_imports(&h.ctx.clone());
+            }
+            assert_eq!(clip_names(&h).len(), 4, "a drag on the tracks is on");
+            h.app.multi_drag.drag = Default::default();
+        }
+        all_in(&mut h);
+        let s = sess(&h);
+        let at = s.tracks.iter().position(|t| t.clips.iter().any(|c| c.file_id == slow)).expect("in");
+        match case {
+            "between" | "dragging" => {
+                assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"]], "{case}");
+                assert!(h.app.extra.rack_picked.1.is_empty(), "{case}: picks by the tracks' old places are let go");
+            }
+            "in a group" => {
+                assert_eq!(s.tracks[at + 1].id, one, "{case}: before file 1's");
+                assert_eq!(s.tracks.iter().map(|t| t.group == Some(g)).collect::<Vec<_>>(), [false, true, true, true, true], "{case}: the group stays in one piece");
+            }
+            _ => assert_eq!(at, s.tracks.len() - 1, "{case}: at the end"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #962: nothing goes into the session while the Save Changes question about it is up: with
+/// Cancel the file lands then, with Don't Save it goes nowhere.
+#[test]
+fn issue962_no_file_lands_behind_the_save_question() {
+    let d = temp("question962");
+    for stays in [true, false] {
+        let (mut h, _) = grouped(1, &[0], |_| ());
+        h.app.screenshot = None;
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 2, &|_| rate);
+        let (slow, go) = slow_file(&mut h, &paths[0]);
+        h.app.place_file(slow, 0, 0.0);
+        put_clip(h.app.session.as_mut().unwrap(), 0, 20.0);
+        h.app.session_push("A Change");
+        h.app.close_with_prompt(crate::filecmds::CloseAfter::SessionAndMedia);
+        h.frames(2);
+        assert!(h.app.question_up(), "(the question is up)");
+        let before = hist_labels(&h);
+        go.send(()).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        h.frames(3);
+        assert_eq!((clip_counts(&h), hist_labels(&h)), (vec![1], before.clone()), "nothing lands behind the question");
+        if stays {
+            press_keys(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.frames(3);
+            assert!(!h.app.question_up());
+            assert_eq!((clip_counts(&h), hist_labels(&h).len()), (vec![2], before.len() + 1), "Cancel: it lands now");
+        } else {
+            let no = crate::tests_app::find_all_named(&mut h, "Don't Save").into_iter().next().expect("the button");
+            h.click(no.center());
+            h.frames(3);
+            assert!(h.app.session.is_none() && h.app.pending_placements.is_empty(), "closed, and the file went nowhere");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #964 (of #957): audio opened together with a session goes on new tracks after its own, in
+/// the order given, the first one slow to read.
+#[test]
+fn issue964_a_sessions_files_are_in_their_order() {
+    let d = temp("with964");
+    let path = d.join("s.acsession");
+    let (h, _) = grouped(2, &[0], |_| ());
+    saved(sess(&h).clone(), &path);
+    let mut h = Harness::new(false, false);
+    let rate = crate::audio::AudioData { rate: 48_000, ch: vec![] }.rate;
+    let make = |i: usize| {
+        let p = d.join(format!("{i}.wav"));
+        crate::audio::save_wav(&p, &crate::audio::AudioData { rate, ch: vec![vec![0.1; 24_000]; 2] }, 32, true).unwrap();
+        p
+    };
+    let paths = vec![make(0), make(1)];
+    let (_, go) = slow_file(&mut h, &paths[0]);
+    h.app.open_session_with(&path, paths.clone());
+    crate::tests_app::frames_until(&mut h, 0, |h| clip_names(h).len() == 3);
+    assert_eq!(clip_names(&h)[2..], [["1"]], "{}", h.app.status);
+    go.send(()).unwrap();
+    all_in(&mut h);
+    assert_eq!(clip_names(&h)[2..], [["0"], ["1"]]);
+    let _ = std::fs::remove_dir_all(&d);
 }

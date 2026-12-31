@@ -200,14 +200,6 @@ struct CraftPlugin {
 const RATE_DIVIDE: &str = "rate_divide";
 const OLD_CRUSH_RATE: &str = "sample_rate";
 
-/// The rate in Hz that setting `param` of the Bit Crusher gives with `value`: the old setting, or
-/// what a lane made for it writes into the Rate Divide in its place (a lane names a setting by its
-/// place in the list), past every divide. None: something else.
-fn crush_hz(param: &str, value: f32, divide: &craft_audio_dsp::ParamSpec) -> Option<f32> {
-    let hz = param == OLD_CRUSH_RATE || param == RATE_DIVIDE && value > divide.max;
-    (hz && value.is_finite()).then_some(value)
-}
-
 /// The Bit Crusher's rate divide for a target of `hz` at `rate`. A hair off a whole divide is that
 /// divide: craft holds the next whole number of samples.
 fn rate_divide(rate: f32, hz: f32, divide: &craft_audio_dsp::ParamSpec) -> f32 {
@@ -225,8 +217,7 @@ pub fn saved_value(id: &str, params: &[(String, f32)], param: &str, rate: f32) -
     }
     let spec = find(migrate(id).unwrap_or(id))?.0.params.iter().find(|p| p.id == param)?;
     let of = |k: &str| of(k).filter(|v| v.is_finite());
-    let (name, v) = of(param).map(|v| (param, v)).or_else(|| of(OLD_CRUSH_RATE).map(|v| (OLD_CRUSH_RATE, v)))?;
-    Some(crush_hz(name, v, spec).map_or(v, |hz| rate_divide(rate, hz, spec)))
+    of(param).or_else(|| of(OLD_CRUSH_RATE).map(|hz| rate_divide(rate, hz, spec)))
 }
 
 /// Write `value` for `param` into the saved settings `params`. A Rate Divide takes the place of an
@@ -238,6 +229,19 @@ pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32) {
     match has(param).or_else(|| has(OLD_CRUSH_RATE).filter(|_| param == RATE_DIVIDE)) {
         Some(i) => params[i] = (param.to_string(), value),
         None => params.push((param.to_string(), value)),
+    }
+}
+
+/// In the settings `params` as they play: where a lane named `label`, on the setting at `path`, was
+/// drawn for the old rate in Hz and a Rate Divide has taken that setting's place since
+/// (`save_value`), the old one is back, at `hz`. What the lane says stays what it was, down to 0 Hz
+/// (ISSUES #967).
+pub fn follow_old_rate(params: &mut [(String, f32)], path: &str, label: &str, hz: f32) {
+    let place = path.strip_prefix("p.").and_then(|i| i.parse::<usize>().ok());
+    if label.ends_with(OLD_CRUSH_RATE)
+        && let Some(p) = place.and_then(|i| params.get_mut(i)).filter(|p| p.0 == RATE_DIVIDE)
+    {
+        *p = (OLD_CRUSH_RATE.to_string(), hz);
     }
 }
 
@@ -276,11 +280,12 @@ impl Plugin for CraftPlugin {
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
         // a rate in Hz, heard at once: a lane may move it (ISSUES #926)
-        if let Some(divide) = self.entry.params.iter().find(|p| p.id == RATE_DIVIDE)
-            && let Some(hz) = crush_hz(id, value, divide)
+        if id == OLD_CRUSH_RATE
+            && value.is_finite()
+            && let Some(divide) = self.entry.params.iter().find(|p| p.id == RATE_DIVIDE)
         {
-            self.set_param(RATE_DIVIDE, rate_divide(self.rate, hz, divide));
-            self.crush_to_hz = Some(hz);
+            self.set_param(RATE_DIVIDE, rate_divide(self.rate, value, divide));
+            self.crush_to_hz = Some(value);
             return true;
         }
         let Some(spec) = self.entry.params.iter().find(|p| p.id == id) else {

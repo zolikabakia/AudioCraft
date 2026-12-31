@@ -1354,8 +1354,8 @@ impl App {
                     });
                     });
                 }
-                Dialog::RateMismatch { file_id, choice, .. } => {
-                    let (fname, frate, fbits) = self.file(*file_id).map(|f| (f.name.clone(), f.data.rate, if f.float { 32 } else { f.bits })).unwrap_or_default();
+                Dialog::RateMismatch { file_id, choice } => {
+                    let (fname, (frate, fbits)) = self.file(*file_id).map(|f| (f.name.clone(), f.format())).unwrap_or_default();
                     let (srate, sbits) = self.session.as_ref().map(|s| (s.rate, s.bits)).unwrap_or((48000, 32));
                     let bt = |b: u16| if b == 32 { "32-bit (float)".to_string() } else { format!("{b}-bit") };
                     let empty = self.session.as_ref().map(|s| s.tracks.iter().all(|t| t.clips.is_empty())).unwrap_or(true);
@@ -2492,12 +2492,7 @@ impl App {
                 self.forget_track_picks();
                 self.session_push("Delete Group");
             }
-            Dialog::RateMismatch {
-                file_id,
-                track,
-                at,
-                choice,
-            } => {
+            Dialog::RateMismatch { file_id, choice } => {
                 let srate = self.session.as_ref().map(|s| s.rate).unwrap_or(48000);
                 match choice {
                     1 => {
@@ -2510,19 +2505,19 @@ impl App {
                             }
                             f.choose_format(sbits, sbits == 32);
                         }
-                        self.add_clip_at(*file_id, *track, *at);
+                        self.land_asked();
                     }
                     2 => {
                         let (frate, fbits) = self
                             .file(*file_id)
-                            .map(|f| (f.data.rate, if f.float { 32 } else { f.bits }))
+                            .map(|f| f.format())
                             .unwrap_or((srate, 32));
                         if let Some(s) = self.session.as_mut() {
                             s.rate = frate;
                             s.bits = fbits;
                             s.touch();
                         }
-                        self.add_clip_at(*file_id, *track, *at);
+                        self.land_asked();
                         self.status = format!("The session is now {frate} Hz, {fbits}-bit");
                     }
                     3 if self
@@ -2530,12 +2525,12 @@ impl App {
                         .map(|f| f.data.rate == srate)
                         .unwrap_or(true) =>
                     {
-                        self.add_clip_at(*file_id, *track, *at);
+                        self.land_asked();
                     }
                     3 => {
                         let frate =
                             self.file(*file_id).map(|f| f.data.rate).unwrap_or(srate) as f64;
-                        self.add_clip_at(*file_id, *track, *at);
+                        self.land_asked();
                         // the file's samples played at the session's rate: faster or slower
                         if let Some(s) = self.session.as_mut()
                             && let Some(id) = s.selected_clip

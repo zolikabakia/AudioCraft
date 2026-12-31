@@ -263,8 +263,6 @@ pub struct Extras {
     /// The Save Changes question has begun: a dialog the person had open, Preferences and the
     /// command palette were closed then (see `close_guard`).
     pub prompt_up: bool,
-    /// Sample Rate Mismatch questions waiting for the one on screen: (file, track, time).
-    pub mismatch_queue: std::collections::VecDeque<(u64, usize, f64)>,
     /// Messages waiting for the question on screen to be answered: (title, text).
     pub dialog_queue: std::collections::VecDeque<crate::app::Dialog>,
     /// The Save Changes prompt's answer is being carried out (its queue is taken meanwhile).
@@ -293,7 +291,7 @@ pub struct Extras {
     pub escape_pressed: bool,
     /// A colour-space warning already shown for this video.
     pub color_asked: Option<PathBuf>,
-    /// Space and Enter presses `claim_button_keys` took: only their releases are taken too.
+    /// Space and Enter presses `claim_button_keys` took: the keys' repeats and releases go too.
     pub claimed_keys: Vec<egui::Key>,
     /// The Generate Speech preview is playing (on the separate preview player).
     pub speech_previewing: bool,
@@ -361,7 +359,6 @@ impl Default for Extras {
             save_note: None,
             close_also: vec![],
             prompt_up: false,
-            mismatch_queue: Default::default(),
             dialog_queue: Default::default(),
             answering_close: false,
 

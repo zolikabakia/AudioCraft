@@ -51,9 +51,8 @@ pub fn static_value(tr: &Track, key: &str) -> Option<f32> {
                     .find(|p| p.0 == path)
                     .map(|p| p.2);
             }
-            let rest = k.strip_prefix("fx.")?;
-            let (slot, path) = rest.split_once('.')?;
-            let s = tr.rack.get(slot.parse::<usize>().ok()?)?;
+            let (slot, path) = crate::session::fx_place(k)?;
+            let s = tr.rack.get(slot)?;
             s.effect
                 .auto_params()
                 .into_iter()
@@ -73,10 +72,10 @@ pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
             if k.starts_with("eq.") {
                 return static_value(tr, k).is_none().then_some("the Track EQ has no such setting");
             }
-            let Some((slot, path)) = k.strip_prefix("fx.").and_then(|r| r.split_once('.')) else {
+            let Some((slot, path)) = crate::session::fx_place(k) else {
                 return Some("unknown setting");
             };
-            let Some(s) = slot.parse::<usize>().ok().and_then(|i| tr.rack.get(i)) else {
+            let Some(s) = tr.rack.get(slot) else {
                 return Some("its effect was removed");
             };
             if s.effect.name() != p.fx_name {

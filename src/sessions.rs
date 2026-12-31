@@ -17,6 +17,8 @@ pub struct ParkedSession {
     pub prerender_keys: Option<PrerenderKeys>,
     /// The video that was open with it (shown again when it comes back).
     pub video: crate::video::VideoState,
+    /// The files on their way into it: they land when it comes back (ISSUES #961).
+    pub waiting: Vec<crate::app::Waiting>,
 }
 
 /// One row of the Files panel's session list.
@@ -52,6 +54,8 @@ impl App {
         let Some(session) = self.session.take() else {
             return false;
         };
+        let mut waiting = std::mem::take(&mut self.pending_placements);
+        waiting.iter_mut().for_each(|w| w.asked = false);
         self.forget_session_work();
         self.close_session_windows();
         let video = self.take_session_video();
@@ -64,6 +68,7 @@ impl App {
             prerender: std::mem::take(&mut self.prerender),
             prerender_keys: self.prerender_keys.take(),
             video,
+            waiting,
         });
         self.prerender_pushed = None;
         if !self.extra.session_order.contains(&uid) {
@@ -128,6 +133,7 @@ impl App {
         self.prerender_keys = p.prerender_keys;
         self.prerender_pushed = None;
         self.put_session_video(p.video);
+        self.pending_placements = p.waiting;
         if !self.extra.session_order.contains(&uid) {
             self.extra.session_order.push(uid);
         }

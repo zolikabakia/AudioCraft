@@ -1087,11 +1087,11 @@ impl App {
         let mut run = None;
         let mut enter = false;
         if focused {
-            // (a key still held from its press, here or before the editor had the keys, runs nothing)
-            let held = self.extra.claimed_keys.contains(&Key::Enter)
-                || ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Enter, repeat: true, .. })));
+            // (the repeats of a key held run nothing; those of a press from before the editor had
+            // the keys never come here: `claim_button_keys`)
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Enter, repeat: true, modifiers, .. } if modifiers.command)));
             for (m, trial) in [(Modifiers::COMMAND | Modifiers::SHIFT, true), (Modifiers::COMMAND, false)] {
-                if ui.input_mut(|i| i.consume_key(m, Key::Enter)) && !held {
+                if ui.input_mut(|i| i.consume_key(m, Key::Enter)) {
                     run = Some(trial);
                 }
             }

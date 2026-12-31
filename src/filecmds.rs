@@ -992,7 +992,8 @@ impl App {
             .unwrap_or_default();
         // what the other open sessions play (or an undo step of theirs) stays open, except
         // when everything closes
-        let parked = |id: &u64| self.parked_uses(*id);
+        // (a file on its way into one of them too: ISSUES #961)
+        let parked = |id: &u64| self.parked_uses(*id) || self.extra.parked.iter().any(|p| p.waiting.iter().any(|w| w.file == *id));
         match after {
             CloseAfter::All => (true, self.files.iter().map(|f| f.id).collect()),
             CloseAfter::SessionAndMedia => (
@@ -1006,14 +1007,16 @@ impl App {
             CloseAfter::Unused => {
                 // a file an undo step's clips still play is not unused: closing it left Undo
                 // bringing back clips that played silence (ISSUES.md #521)
-                // a copied clip's file too: its paste would play silence (ISSUES #602)
-                let in_history = self.files_in_history();
+                // a copied clip's file too: its paste would play silence (ISSUES #602); and one on
+                // its way into the session (ISSUES #961)
+                let mut in_use = self.files_in_history();
+                in_use.extend(self.pending_placements.iter().map(|w| w.file));
                 (
                     false,
                     self.files
                         .iter()
                         .map(|f| f.id)
-                        .filter(|id| !used.contains(id) && !in_history.contains(id) && !parked(id))
+                        .filter(|id| !used.contains(id) && !in_use.contains(id) && !parked(id))
                         .collect(),
                 )
             }

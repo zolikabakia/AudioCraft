@@ -10820,8 +10820,13 @@ fn issue823_the_engine_counts_late_blocks() {
     }
     s.late_blocks = 0;
     hold(s.cache_mut(), 40);
-    for _ in 0..4 {
+    // on a busy computer this thread may have done every track before a worker wakes: such a
+    // block is not late, so more are played until one is (ISSUES #968)
+    for _ in 0..400 {
         s.render(256);
+        if s.late_blocks > 0 {
+            break;
+        }
     }
     release(s.cache_mut());
     assert!(s.late_blocks > 0, "the late blocks reach the engine's count");
@@ -12740,4 +12745,52 @@ fn issue956_a_sync_that_could_not_ask_waits() {
     ON_MAKE.with(|m| *m.borrow_mut() = None);
     assert_eq!(*seen.borrow(), [false], "the next frame builds it, outside the lock");
     assert!(!e.lock().mix_sync_owed() && e.with_cache(|c| !c.chains[3].1.is_empty()), "and brings it in");
+}
+
+/// ISSUES #965: a flush owed together with a sync of the chains is made after it, never before: a
+/// seek while a track worker is late, or while the sync is still owed, plays nothing at the new
+/// place through the effects from before an edit; the frame that makes the sync lets it go on.
+#[test]
+fn issue965_a_flush_waits_for_the_sync_owed_with_it() {
+    use crate::dsp::{Effect, EffectSlot, Ready};
+    for late_at_the_seek in [true, false] {
+        let e = stalled_engine();
+        // an edit asked about while the workers are busy
+        let new = tone_session(16, crate::dsp::Wave::Sawtooth, |t, tr| {
+            tr.clips[0].pan_env = vec![(0.0, -0.5), (2.0, 0.5)];
+            if t == 3 {
+                tr.rack = vec![EffectSlot::new(Effect::Amplify { gain_db: -20.0 })];
+            }
+        })
+        .0;
+        let mut ready = e.ready_mix(&new);
+        if late_at_the_seek {
+            e.flush_effects_then(|s| s.pos = 1.0);
+        }
+        hold(e.lock().cache_mut(), 0);
+        workers_finish(e.lock().cache_mut());
+        {
+            let mut s = e.lock();
+            s.source = crate::engine::Source::Mix(std::sync::Arc::new(new));
+            s.sync_mix_chains_with(&mut ready);
+        }
+        if !late_at_the_seek {
+            e.flush_effects_then(|s| s.pos = 1.0);
+        }
+        assert!(e.lock().mix_sync_owed() && e.lock().flush_owed(), "(both owed, late {late_at_the_seek})");
+        // a frame that found them busy when it asked, and the waker
+        e.lock().catch_up_owed(&mut Ready::make(None));
+        waker_step_of(&e);
+        let block = || {
+            let mut s = e.lock();
+            s.render(256);
+            (s.scratch.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs())), s.pos, s.flush_owed())
+        };
+        assert_eq!(block(), (0.0, 1.0, true), "late {late_at_the_seek}: silent at the new place until the sync is made");
+        e.catch_up_owed();
+        assert!(!e.lock().mix_sync_owed() && !e.lock().flush_owed(), "the next frame makes both");
+        assert!(e.with_cache(|c| c.chains[3].0.len() == 1), "with the edit");
+        let (loud, pos, _) = block();
+        assert!(loud > 0.0 && pos > 1.0, "and playback goes on");
+    }
 }

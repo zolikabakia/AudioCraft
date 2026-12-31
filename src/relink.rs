@@ -311,6 +311,10 @@ impl App {
             if let Some(c) = self.clip_clipboard.as_mut().filter(|c| c.file_id == id) {
                 c.file_id = other;
             }
+            // and so does one on its way into the session (ISSUES #960)
+            for w in self.pending_placements.iter_mut().filter(|w| w.file == id) {
+                w.file = other;
+            }
             self.offline.remove(&id);
             self.close_file(id);
             self.mix_key.0 = u64::MAX;

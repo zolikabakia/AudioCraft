@@ -183,6 +183,12 @@ impl AutoParam {
     }
 }
 
+/// The rack slot and the setting (its automation path) an effect's lane is for, by its key.
+pub fn fx_place(key: &str) -> Option<(usize, &str)> {
+    let (slot, path) = key.strip_prefix("fx.")?.split_once('.')?;
+    Some((slot.parse().ok()?, path))
+}
+
 impl TrackAuto {
     /// The parameter with this key, made (with its range and label) when it isn't there yet.
     pub fn param_mut(
@@ -676,9 +682,7 @@ impl Track {
     /// the effect's new slot, or `None` when it is gone (its automation goes with it).
     pub fn remap_fx_automation(&mut self, map: impl Fn(usize) -> Option<usize>) {
         let rekey = |key: &str| -> Option<Option<String>> {
-            let rest = key.strip_prefix("fx.")?;
-            let (slot, path) = rest.split_once('.')?;
-            let slot: usize = slot.parse().ok()?;
+            let (slot, path) = fx_place(key)?;
             Some(map(slot).map(|n| format!("fx.{n}.{path}")))
         };
         let sel = self.auto.sel.clone();
@@ -703,6 +707,18 @@ impl Track {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The lanes without keyframes yet take the name and range their setting has now: a Rate
+    /// Divide in the place of an old rate in Hz is drawn as one (ISSUES #967).
+    pub fn refit_empty_lanes(&mut self) {
+        for p in self.auto.params.iter_mut().filter(|p| p.env.is_empty()) {
+            let Some((slot, path)) = fx_place(&p.key) else { continue };
+            let Some(e) = self.rack.get(slot).map(|s| &s.effect).filter(|e| e.name() == p.fx_name) else { continue };
+            if let Some((_, label, _, lo, hi)) = e.auto_params().into_iter().find(|q| q.0 == path) {
+                (p.label, p.min, p.max) = (format!("{}: {label}", p.fx_name), lo, hi);
+            }
         }
     }
 
@@ -1341,11 +1357,24 @@ impl Session {
 
     /// A fresh stereo track right below track `i` (REVIEW item 152); its index.
     pub fn add_track_below(&mut self, i: usize) -> usize {
-        let at = self.add_track(true);
-        let mut t = self.tracks.remove(at);
-        let to = (i + 1).min(self.tracks.len());
         // below a group's member: it joins that group
-        t.group = self.tracks.get(i).and_then(|o| o.group);
+        let group = self.tracks.get(i).and_then(|o| o.group);
+        self.add_track_at(i + 1, true, group)
+    }
+
+    /// A fresh track right before track `i` (after the last one past the end); its index.
+    pub fn add_track_before(&mut self, i: usize, stereo: bool) -> usize {
+        // between two members of a group: it joins them, as a group's tracks stay together
+        let of = |i: usize| self.tracks.get(i).and_then(|t| t.group);
+        let group = i.checked_sub(1).and_then(of).filter(|g| of(i) == Some(*g));
+        self.add_track_at(i, stereo, group)
+    }
+
+    fn add_track_at(&mut self, i: usize, stereo: bool, group: Option<u64>) -> usize {
+        let at = self.add_track(stereo);
+        let mut t = self.tracks.remove(at);
+        t.group = group;
+        let to = i.min(at);
         self.tracks.insert(to, t);
         self.touch();
         to
@@ -1747,7 +1776,7 @@ impl Session {
                                 })
                             })
                             .collect();
-                        (clips, t.rack.clone(), t.fx.clone())
+                        (clips, played_rack(t), t.fx.clone())
                     }
                 };
                 let polarity = if t.io.invert { -1.0 } else { 1.0 };
@@ -1846,6 +1875,22 @@ fn hold_steps(env: &[(f64, f32)], hs: &[curves::Handles]) -> Vec<(f64, f32)> {
     out
 }
 
+/// The track's rack as it plays. A lane drawn on an old Bit Crusher's rate in Hz goes on in Hz
+/// after a Rate Divide took that setting's place: it drives the old setting (ISSUES #929, #967).
+fn played_rack(t: &Track) -> Vec<EffectSlot> {
+    let mut rack = t.rack.clone();
+    if t.io.automation != 0 {
+        for p in t.auto.params.iter().filter(|p| !p.env.is_empty()) {
+            if let Some((slot, path)) = fx_place(&p.key)
+                && let Some(crate::dsp::Effect::Plugin { params, .. }) = rack.get_mut(slot).map(|s| &mut s.effect).filter(|e| e.name() == p.fx_name)
+            {
+                crate::craftfx::follow_old_rate(params, path, &p.label, p.env[0].1);
+            }
+        }
+    }
+    rack
+}
+
 /// The parameter automation a track plays (nothing while its automation mode is Off). `eq_slot`
 /// is where the Track EQ sits in the played rack (after the track's own effects).
 fn track_mix_auto(t: &Track, eq_slot: usize) -> MixAuto {
@@ -1882,11 +1927,9 @@ fn track_mix_auto(t: &Track, eq_slot: usize) -> MixAuto {
                             env,
                         ));
                     }
-                } else if let Some(rest) = k.strip_prefix("fx.")
-                    && let Some((slot, path)) = rest.split_once('.')
-                        && let Ok(slot) = slot.parse::<usize>() {
-                            m.fx.push((slot, p.fx_name.clone(), path.to_string(), env));
-                        }
+                } else if let Some((slot, path)) = fx_place(k) {
+                    m.fx.push((slot, p.fx_name.clone(), path.to_string(), env));
+                }
             }
         }
     }
@@ -4393,6 +4436,7 @@ fn track_signal(
                 let Some(s) = entry.0.get_mut(*slot).filter(|s| s.effect.name() == name.as_str()) else {
                     continue;
                 };
+                let was = s.effect.num_mut(path).map(|x| *x);
                 if !s.effect.set_auto_param(path, v) {
                     continue;
                 }
@@ -4404,9 +4448,13 @@ fn track_signal(
                         true
                     }
                 };
-                // asked again next block when the builder was busy
                 if applied {
                     entry.1.auto_last[k] = v;
+                } else if let (Some(x), Some(was)) = (s.effect.num_mut(path), was) {
+                    // asked again next block, if the lane is still there: until then the copy holds
+                    // what was asked for or plays, as another lane of the slot or a change of the
+                    // rack sends the whole of it (ISSUES #966)
+                    *x = was;
                 }
             }
             // offline renders (export, mixdown) may build in place

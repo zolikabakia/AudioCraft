@@ -698,3 +698,91 @@ fn issue958_a_held_key_is_one_press() {
         }
     }
 }
+
+/// ISSUES #963: Ctrl+Enter still held from the press that only showed the Script window runs nothing
+/// in the editor either, however its repeat and its release come together in one frame; a real press
+/// in that frame does.
+#[test]
+fn issue963_a_repeat_and_the_release_in_one_frame() {
+    use crate::workspace::PanelId::Script;
+    let (down, up) = (logical_key(Key::Enter, ctrl(), true), logical_key(Key::Enter, ctrl(), false));
+    for in_editor in [true, false] {
+        let mut h = harness();
+        h.app.extra.script_doc.text = "print('ran')".into();
+        h.app.ws.layout.remove(Script);
+        h.frames(2);
+        h.frames_with(1, vec![egui::Event::ModifiersChanged(ctrl()), down.clone()]);
+        assert!(h.app.ws.layout.shows(Script), "the press shows it");
+        h.frames(1);
+        if in_editor {
+            h.ctx.memory_mut(|x| x.request_focus(editor_id()));
+            h.frames(1);
+            assert!(focused(&h));
+        }
+        h.frames_with(1, vec![down.clone(), up.clone()]);
+        assert!(h.app.extra.script.is_none() && h.app.extra.script_last.is_none(), "a repeat ran a script just shown (editor {in_editor})");
+        // held again, its repeat, let go and pressed anew, all at once
+        h.frames_with(1, vec![down.clone()]);
+        until_done(&mut h);
+        assert!(h.app.extra.script_last.take().is_some(), "a press runs it (editor {in_editor}): {}", h.app.status);
+        h.frames_with(1, vec![down.clone(), up.clone(), down.clone()]);
+        until_done(&mut h);
+        assert!(h.app.extra.script_last.take().is_some(), "and so does the next one (editor {in_editor})");
+        // the modifier let go first: what is left of the press is nothing to the editor or a button
+        let plain = logical_key(Key::Enter, Modifiers::NONE, true);
+        let text = doc(&h).text.clone();
+        h.frames_with(1, vec![egui::Event::ModifiersChanged(Modifiers::NONE), plain]);
+        if !in_editor {
+            assert!(h.app.extra.script.is_none() && h.app.extra.script_last.is_none());
+            assert_eq!(doc(&h).text, text);
+        }
+        h.frames_with(1, vec![up.clone()]);
+    }
+}
+
+/// ISSUES #964 (of #958): the same with the script run by another key, which the keymap takes from
+/// egui's own input: held, it runs a script once and never one it only showed.
+#[test]
+fn issue964_another_key_held_is_one_press() {
+    use crate::workspace::PanelId::Script;
+    let saved = crate::shortcuts::config();
+    let _keys = crate::tests::OnDrop(move || crate::shortcuts::configure(saved.clone()));
+    let mut h = harness();
+    h.app.set_shortcut("script.run", Some("F5".into()));
+    h.app.extra.script_doc.text = "print('ran')".into();
+    h.app.ws.layout.remove(Script);
+    h.frames(2);
+    let key = |h: &mut Harness, down: bool| h.frames_with(1, vec![logical_key(Key::F5, Modifiers::NONE, down)]);
+    let idle = |h: &Harness| h.app.extra.script.is_none() && h.app.extra.script_last.is_none();
+    key(&mut h, true);
+    assert!(h.app.ws.layout.shows(Script), "the press shows it");
+    for k in 0..4 {
+        key(&mut h, true);
+        assert!(idle(&h), "repeat {k} ran a script just shown");
+    }
+    key(&mut h, false);
+    key(&mut h, true);
+    until_done(&mut h);
+    assert!(h.app.extra.script_last.take().is_some(), "the next press runs it: {}", h.app.status);
+    for k in 0..4 {
+        key(&mut h, true);
+        assert!(idle(&h), "repeat {k} ran it again");
+    }
+}
+
+/// ISSUES #964 (of #958): Ctrl+Enter let go while another window has the keyboard is never heard of:
+/// back in AudioCraft the next press is a press.
+#[test]
+fn issue964_a_key_let_go_elsewhere_is_let_go() {
+    let mut h = harness();
+    h.app.extra.script_doc.text = "print('ran')".into();
+    let down = |h: &mut Harness| h.frames_with(1, vec![egui::Event::ModifiersChanged(ctrl()), logical_key(Key::Enter, ctrl(), true)]);
+    down(&mut h);
+    until_done(&mut h);
+    assert!(h.app.extra.script_last.take().is_some(), "(the first press runs it)");
+    h.frames_with(1, vec![egui::Event::WindowFocused(false)]);
+    h.frames_with(1, vec![egui::Event::WindowFocused(true)]);
+    down(&mut h);
+    until_done(&mut h);
+    assert!(h.app.extra.script_last.is_some(), "pressed anew: {}", h.app.status);
+}

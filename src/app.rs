@@ -769,6 +769,11 @@ impl AudioFile {
         self.fmt_hist.push((self.bits, self.float));
     }
 
+    /// Its sample rate and bit depth (32 for float), as a session has them.
+    pub fn format(&self) -> (u32, u16) {
+        (self.data.rate, if self.float { 32 } else { self.bits })
+    }
+
     /// A save format chosen without an edit step of its own (Properties' Save Format, a file
     /// taken into a session's format): it holds for the steps since the last Convert Sample
     /// Type, so Undo and Redo keep it (they brought back the format before the choice and Save
@@ -928,8 +933,6 @@ pub enum Dialog {
     /// wrong speed).
     RateMismatch {
         file_id: u64,
-        track: usize,
-        at: f64,
         choice: u8,
     },
     NewFile {
@@ -1325,9 +1328,9 @@ pub struct App {
     pub closing: bool,
     /// Audio decoding and peak building for ordinary files, off the interface thread.
     pub imports: crate::imports::ImportQueue,
-    /// Files waiting to be put into the session (file, track or `NEW_TRACK`, time), in the order
-    /// they were given (`place_waiting`).
-    pub pending_placements: Vec<(u64, usize, f64)>,
+    /// Files on their way into the session being edited, in the order they were given
+    /// (`place_waiting`).
+    pub pending_placements: Vec<Waiting>,
     /// The imported video's frames and import state (empty until a video is opened).
     pub video: crate::video::VideoState,
     pub video_queue: crate::video::VideoQueue,
@@ -2329,16 +2332,7 @@ impl App {
                 self.open_path(&p);
                 continue;
             }
-            let known = self.file_at(&p);
-            let id = match known {
-                Some(id) => Some(id),
-                None => {
-                    let before = self.files.len();
-                    self.import_path_into_browser(&p);
-                    if self.files.len() > before { self.files.last().map(|f| f.id) } else { None }
-                }
-            };
-            let Some(id) = id else { continue };
+            let Some(id) = self.file_to_place(&p, false) else { continue };
             if !used.insert(id) {
                 // already in the session, or met earlier in this same open
                 continue;
@@ -2346,10 +2340,9 @@ impl App {
             // a new track after the last, made when the clip lands: a file that fails to decode
             // leaves no empty track
             if self.imports.is_pending(id) || self.file(id).is_some_and(|f| f.data.frames() > 0) {
-                self.pending_placements.push((id, NEW_TRACK, 0.0));
+                self.place_file(id, NEW_TRACK, 0.0);
             }
         }
-        self.place_waiting();
     }
 
     /// Folders become the media inside them (sub-folders too, sorted by path); files stay as
@@ -2643,7 +2636,6 @@ impl App {
                         self.selected_file = self.current;
                     }
                     self.files_sel.retain(|id| *id != event.id);
-                    self.pending_placements.retain(|(id, _, _)| *id != event.id);
                     self.status = format!("Could not open {name}");
                     self.message(
                         "Could not open file",
@@ -5684,10 +5676,10 @@ The take is still open; save it with File > Save As."
         (n > 0).then(|| format!("{n} of this session's media file(s) are still loading. Try again when they have arrived."))
     }
 
-    /// The session is being replaced or closed: clips still decoding for it, Sample Rate
-    /// Mismatch questions waiting about it (and the one on screen) go with it, so none lands in
-    /// the next session. Called only once the replacement is really made (a session that fails
-    /// to open leaves the open one's work as it was).
+    /// The session is being replaced or closed: the files on their way into it and the Sample
+    /// Rate Mismatch question on screen go with it, so none lands in the next session. Called only
+    /// once the replacement is really made (a session that fails to open leaves the open one's
+    /// work as it was).
     pub fn forget_session_work(&mut self) {
         self.pending_placements.clear();
         // what was selected or open in the old session never acts on the new one: its keyframe
@@ -5697,7 +5689,6 @@ The take is still open; save it with File > Save As."
         // Relink Media belongs to the session it was opened for
         self.relink = None;
         self.extra.relinks.clear();
-        self.extra.mismatch_queue.clear();
         if matches!(self.dialog, Some(Dialog::RateMismatch { .. })) {
             self.dialog = None;
         }
@@ -5937,10 +5928,13 @@ The take is still open; save it with File > Save As."
         let Some(f) = self.file(file_id) else { return };
         let len = f.data.duration();
         let name = crate::library::stem_or(std::path::Path::new(&f.name), "");
+        if self.offline.contains_key(&file_id) && !self.being_read(file_id) {
+            self.status = format!("{name}{OFFLINE_NOT_INSERTED}");
+            return;
+        }
         let stereo = f.data.channels() > 1;
-        let rate = f.data.rate;
-        let bits = if f.float { 32 } else { f.bits };
-        let importing = len <= 0.0 && f.path.is_some();
+        let (rate, bits) = f.format();
+        let importing = self.being_read(file_id);
         // No session yet: make one now, with the file's own sample rate and bit depth, before
         // any clip is placed. Switching the view alone never creates a session, so the old
         // `unwrap()` here panicked when a file was inserted from an empty Files panel.
@@ -5953,7 +5947,7 @@ The take is still open; save it with File > Save As."
         // worker's completion place it, instead of adding a zero-length clip that never plays.
         if importing {
             let track = self.session.as_ref().map(|s| s.on_screen_from(s.selected_track)).unwrap_or(0);
-            self.pending_placements.push((file_id, track, 0.0));
+            self.place_file(file_id, track, 0.0);
             self.stop();
             self.mode = Mode::Multitrack;
             self.status = format!("Queued {name} for insertion when decoding finishes");
@@ -6021,7 +6015,11 @@ The take is still open; save it with File > Save As."
             .as_ref()
             .map(|s| (s.on_screen_from(s.selected_track), s.cursor))
             .unwrap_or((0, 0.0));
-        self.add_clip_at(fid, track, at);
+        if self.offline.contains_key(&fid) || self.being_read(fid) {
+            self.place_file(fid, track, at);
+        } else {
+            self.add_clip_at(fid, track, at);
+        }
         self.switch_mode(Mode::Multitrack);
     }
 
@@ -6053,69 +6051,115 @@ The take is still open; save it with File > Save As."
     /// Open the audio file `p` (or take the one already open) and put it into the session at
     /// (track, time). The track for the next file: the next one on screen, or a new one.
     pub fn insert_path(&mut self, p: &std::path::Path, track: usize, at: f64) -> usize {
-        let id = self.file_at(p).or_else(|| {
-            let before = self.files.len();
-            self.open_path(p);
-            self.files.get(before..).and_then(|new| new.last()).map(|f| f.id)
-        });
+        let id = self.file_to_place(p, true);
         // opening must not leave Multitrack
         self.mode = Mode::Multitrack;
         let Some(id) = id else { return track };
-        self.pending_placements.push((id, track, at));
-        self.place_waiting();
+        self.place_file(id, track, at);
         self.session.as_ref().map_or(track, |s| s.on_screen_from(track.saturating_add(1)))
     }
 
-    /// Put the waiting files that are ready into the session. A file still being read waits, as its
-    /// clip would be zero frames long (REVIEW item 228); one for a new track also waits for those
-    /// given before it and for their Sample Rate Mismatch question, so the new tracks are in the
-    /// order of the files and not in the order they were read (ISSUES #957). Each frame.
+    /// The file `p` as it goes into the session: the one open already, or opened now (`activate`:
+    /// as File > Open does). One held as an Offline placeholder is read again: it may be back
+    /// (ISSUES #960).
+    fn file_to_place(&mut self, p: &std::path::Path, activate: bool) -> Option<u64> {
+        let known = self.file_at(p);
+        let before = self.files.len();
+        if known.is_none_or(|id| self.offline.contains_key(&id) && !self.being_read(id)) {
+            self.open_path_impl(p, activate);
+        }
+        known.or_else(|| self.files.get(before..)?.last().map(|f| f.id))
+    }
+
+    /// File `id`'s audio is on its way: imported, or the sound of the video being opened.
+    fn being_read(&self, id: u64) -> bool {
+        self.imports.is_pending(id)
+            || self.video.is_loading()
+                && self.offline.contains_key(&id)
+                && self.file(id).and_then(|f| f.path.as_deref()).zip(self.video.path()).is_some_and(|(a, b)| crate::library::same_path(a, b))
+    }
+
+    /// Put a file into the session at (track, time), now or as soon as it can be (`place_waiting`).
+    pub fn place_file(&mut self, file: u64, track: usize, at: f64) {
+        let on = self.session.as_ref().and_then(|s| s.tracks.get(track)).map(|t| t.id);
+        let to = on.map_or(Place::New { before: None }, Place::On);
+        self.pending_placements.push(Waiting { file, to, at, asked: false });
+        self.place_waiting();
+    }
+
+    /// Put the waiting files that can be into the session, each as soon as it is ready (each
+    /// frame). A file still being read waits, as its clip would be zero frames long (REVIEW item
+    /// 228); one with another sample rate or bit depth first asks whether to convert it, change
+    /// the session, or keep it as it is, one question at a time.
     fn place_waiting(&mut self) {
+        // never into the session the Save Changes question is about (ISSUES #962)
+        if self.question_up() {
+            return;
+        }
+        // a question closed with no answer: its file is left out
+        let asking = matches!(self.dialog, Some(Dialog::RateMismatch { .. }));
+        self.pending_placements.retain(|w| asking || !w.asked);
         let mut k = 0;
-        while let Some(&(id, track, at)) = self.pending_placements.get(k) {
-            let reading = |id: u64| self.imports.is_pending(id) || self.offline.contains_key(&id);
-            let turn = track != NEW_TRACK
-                || !(self.pending_placements[..k].iter().any(|p| p.1 == NEW_TRACK && self.imports.is_pending(p.0))
-                    || self.extra.mismatch_queue.iter().any(|q| q.1 == NEW_TRACK)
-                    || matches!(self.dialog, Some(Dialog::RateMismatch { track: NEW_TRACK, .. })));
-            if reading(id) || !turn {
-                k += 1;
+        while let Some(&w) = self.pending_placements.get(k) {
+            let Some(f) = self.file(w.file) else {
+                // it could not be read, or was closed meanwhile
+                self.pending_placements.remove(k);
                 continue;
+            };
+            // a new track between others waits for the drag on them to end: it knows them by place
+            let dragging = matches!(w.to, Place::New { before: Some(_) }) && self.multi_drag.drag != crate::ui_multi::MDrag::None;
+            if w.asked || dragging || self.being_read(w.file) {
+                k += 1;
+            } else if self.offline.contains_key(&w.file) {
+                self.status = format!("{}{OFFLINE_NOT_INSERTED}", f.name);
+                self.pending_placements.remove(k);
+            } else if self.session.as_ref().is_none_or(|s| (s.rate, s.bits) == f.format()) {
+                self.land(k);
+            } else {
+                if !self.screen_busy() && self.extra.dialog_queue.is_empty() {
+                    self.pending_placements[k].asked = true;
+                    self.dialog = Some(Dialog::RateMismatch { file_id: w.file, choice: 0 });
+                }
+                k += 1;
             }
-            self.pending_placements.remove(k);
-            self.place_file(id, track, at);
         }
     }
 
-    /// Put a file into the session at (track, time). A file with another sample rate first asks
-    /// whether to convert it, change the session, or keep it as it is.
-    pub fn place_file(&mut self, file_id: u64, track: usize, at: f64) {
-        let (frate, fbits) = match self.file(file_id) {
-            Some(f) => (f.data.rate, if f.float { 32 } else { f.bits }),
-            None => return,
-        };
-        let (srate, sbits) = self
-            .session
-            .as_ref()
-            .map(|s| (s.rate, s.bits))
-            .unwrap_or((frate, fbits));
-        if frate != srate || fbits != sbits {
-            // another question is up (a mismatch for an earlier file of the same drop, say):
-            // this one waits its turn, never replacing it
-            if self.screen_busy() {
-                self.extra.mismatch_queue.push_back((file_id, track, at));
-                return;
-            }
-            // ask: convert the file, change the session, or keep it as it is
-            self.dialog = Some(Dialog::RateMismatch {
-                file_id,
-                track,
-                at,
-                choice: 0,
-            });
-            return;
+    /// The file asked about (Sample Rate Mismatch) goes into the session, the question answered.
+    pub fn land_asked(&mut self) {
+        if let Some(k) = self.pending_placements.iter().position(|w| w.asked) {
+            self.land(k);
         }
-        self.add_clip_at(file_id, track, at);
+    }
+
+    /// Waiting file `k` goes into the session. New tracks are in the order the files were given,
+    /// whichever is read first (ISSUES #957): the files given earlier that still wait remember to go
+    /// before this one's, and none waits for another (ISSUES #961).
+    fn land(&mut self, k: usize) {
+        let w = self.pending_placements.remove(k);
+        let stereo = self.file(w.file).is_some_and(|f| f.data.channels() >= 2);
+        let Some(s) = self.session.as_mut() else { return };
+        let place = |id: u64| s.tracks.iter().position(|t| t.id == id);
+        let before = match w.to {
+            Place::On(id) => match place(id) {
+                Some(track) => return self.add_clip_at(w.file, track, w.at),
+                // that track was removed meanwhile
+                None => None,
+            },
+            Place::New { before } => before,
+        };
+        let at = before.and_then(place).filter(|&i| s.on_screen(i)).unwrap_or(s.tracks.len());
+        let track = s.add_track_before(at, stereo);
+        let made = s.tracks[track].id;
+        if track + 1 < s.tracks.len() {
+            self.forget_track_picks();
+        }
+        for e in self.pending_placements[..k].iter_mut() {
+            if e.to == (Place::New { before }) {
+                e.to = Place::New { before: Some(made) };
+            }
+        }
+        self.add_clip_at(w.file, track, w.at);
     }
 
     pub fn add_clip_at(&mut self, file_id: u64, track: usize, at: f64) {
@@ -6687,6 +6731,29 @@ impl PreCache {
 
 /// A track number meaning "a new track after the last", chosen when the clip lands.
 pub const NEW_TRACK: usize = usize::MAX;
+
+/// A file on its way into the session (`App::place_waiting`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Waiting {
+    pub file: u64,
+    pub to: Place,
+    /// Its time in the session.
+    pub at: f64,
+    /// The Sample Rate Mismatch question on screen is about it.
+    pub asked: bool,
+}
+
+/// Where a waiting file goes: tracks by id, as their places change meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    On(u64),
+    /// A track of its own, before the track given (the one of a file given later that was ready
+    /// first), or after the last.
+    New { before: Option<u64> },
+}
+
+/// Said after the name of a file that is not there to be put into the session.
+const OFFLINE_NOT_INSERTED: &str = " is offline: not inserted (Relink Media finds it again)";
 
 /// The pre-render gauge's state (like a video editor's render bar).
 #[derive(Clone, Debug, PartialEq)]

@@ -568,15 +568,10 @@ impl eframe::App for App {
         // a video being written with the mix
         self.poll_video_export(&ctx);
         self.converter_window(&ctx);
-        // the next Sample Rate Mismatch question once the one before is answered
-        // (a message waiting first; neither ever opens over the Save Changes prompt)
+        // the next message waiting (a Sample Rate Mismatch question comes after them:
+        // `place_waiting`)
         if self.dialog.is_none() {
-            if let Some(d) = self.extra.dialog_queue.pop_front() {
-                self.dialog = Some(d);
-            } else if !self.screen_busy()
-                && let Some((id, track, at)) = self.extra.mismatch_queue.pop_front() {
-                    self.place_file(id, track, at);
-                }
+            self.dialog = self.extra.dialog_queue.pop_front();
         }
         // files double-clicked while AudioCraft runs, and those the system hands over (Finder on
         // macOS): opened here, and the window comes forward
@@ -622,47 +617,40 @@ impl App {
             || self.extra.key_recording.is_some()
             || crate::cw::popup_or_modal_open(ctx);
         let claimed = &mut self.extra.claimed_keys;
-        if raw.events.contains(&egui::Event::WindowFocused(false)) {
-            // (a key let go over another window is never heard of)
-            claimed.clear();
-        }
-        if typing || busy {
-            claimed.retain(|k| !raw.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: false, .. } if key == k)));
-            return;
-        }
         let mut taken = Vec::new();
         let mut took_space = false;
+        // in the order they came: one frame may bring a repeat, the release and a new press
         raw.events.retain(|e| {
+            if *e == egui::Event::WindowFocused(false) {
+                // (a key let go over another window is never heard of)
+                claimed.clear();
+            }
             let egui::Event::Key { key, pressed, .. } = e else { return true };
             if !matches!(key, egui::Key::Space | egui::Key::Enter) {
                 return true;
             }
-            if *pressed {
-                if crate::shortcuts::action_of_press(e, ctx).is_none() {
-                    return true;
-                }
-                took_space |= *key == egui::Key::Space;
-                // egui tells a held key's repeats from its press, but not of one taken here
-                let held = claimed.contains(key);
-                let mut e = e.clone();
-                if let egui::Event::Key { repeat, .. } = &mut e {
-                    *repeat = held;
-                }
-                taken.push(e);
-                if !held {
-                    claimed.push(*key);
-                }
-                return false;
+            // the rest of a press taken goes with it, also while the person types meanwhile: its
+            // release (a button presses on the release of Space; one whose press passed through
+            // stays, ISSUES #454), and its repeats, which egui, never told of the press, would
+            // take for new ones (ISSUES #958, #963)
+            let held = claimed.contains(key);
+            if !*pressed {
+                claimed.retain(|k| k != key);
+                return !held;
             }
-            // the release of a press taken goes too (a button presses on the release of
-            // Space); one whose press passed through stays (ISSUES #454)
-            match claimed.iter().position(|k| k == key) {
-                Some(i) => {
-                    claimed.remove(i);
-                    false
-                }
-                None => true,
+            if typing || busy || !held && crate::shortcuts::action_of_press(e, ctx).is_none() {
+                return !held;
             }
+            took_space |= *key == egui::Key::Space;
+            let mut e = e.clone();
+            if let egui::Event::Key { repeat, .. } = &mut e {
+                *repeat = held;
+            }
+            taken.push(e);
+            if !held {
+                claimed.push(*key);
+            }
+            false
         });
         if took_space {
             raw.events.retain(|e| !matches!(e, egui::Event::Text(t) if t == " "));

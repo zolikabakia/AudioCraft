@@ -632,6 +632,7 @@ impl App {
                             tr.remap_fx_automation(|k| lane_target(&old, &new, &old_kinds, &new_kinds, k));
                         }
                         tr.rack = slots;
+                        tr.refit_empty_lanes();
                         s.touch();
                     }
                 }

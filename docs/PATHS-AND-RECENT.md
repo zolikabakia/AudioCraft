@@ -115,6 +115,8 @@ person is told.
 - An arriving result is used only if it is the path asked for **last**, for the session
   **still open**. An older import or relink for that file is dropped, and so is a normal
   import for a file that has since been pointed at another path.
+- An offline file dropped on the session or inserted again is read again: it may be back. If it
+  is not, it is left out and the status bar says so (`App::file_to_place`, ISSUES #960).
 - Only an **offline** file, or one with **no unsaved changes**, can be relinked; an edited
   file is refused with a message, so no work is lost.
 - The window belongs to the session it was opened for: opening or making another session

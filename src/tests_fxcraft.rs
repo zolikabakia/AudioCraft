@@ -583,8 +583,8 @@ fn issue927_a_plugins_room_is_built_elsewhere() {
 
 /// ISSUES #929, #955: a Rate Divide turned on an old session's Bit Crusher is that divide at every
 /// device rate, whatever rate the dialog had, and leaves every setting in its place, so the slot's
-/// lanes (which name them by place) go on moving their own: the old rate's lane in Hz, in the live
-/// path too, and those on the settings after it.
+/// lanes (which name them by place) go on moving their own: the old rate's lane in Hz and those on
+/// the settings after it.
 #[test]
 fn issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone() {
     let slot = |params: &[(String, f32)]| Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: params.to_vec(), state: None };
@@ -609,12 +609,11 @@ fn issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone() {
     let mut e = slot(&set);
     assert!(e.set_auto_param("p.3", 40.0));
     assert_eq!(plays(&e, 44_100.0), (2.0, 40.0), "the lane after it moves its own setting");
-    assert!(e.set_auto_param("p.1", 16_000.0));
-    assert_eq!((plays(&e, 48_000.0).0, plays(&e, 96_000.0).0), (3.0, 6.0), "the rate's lane still sets a rate in Hz");
     assert!(e.set_auto_param("p.1", 7.0));
     assert_eq!(plays(&e, 48_000.0).0, 7.0, "one made since, a divide");
     // both lanes while it plays, at a device rate that is not the session's
     let (mut s, data) = lane_session(&slot(&set), "p.1", &[(0.0, 8000.0), (0.5, 8000.0), (0.501, 24_000.0)]);
+    s.tracks[0].auto.params[0].label = "Bit Crusher: sample_rate".into();
     let i = s.tracks[0].auto.param_mut("fx.0.p.3", "mix", "Bit Crusher", 0.0, 100.0);
     s.tracks[0].auto.params[i].env = vec![(0.0, 25.0)];
     let mut l = LiveLane::new(&s, &data);
@@ -1050,5 +1049,126 @@ fn issue954_a_fader_builds_nothing_while_a_lane_moves() {
         crate::dsp::hold_builder(false);
         h.app.stop();
         crate::dsp::ON_MAKE.with(|m| *m.borrow_mut() = None);
+    }
+}
+
+/// ISSUES #966: a value a lane left again before it could be asked for is never played: not when
+/// another lane of its slot moves later, nor when the rack is changed.
+#[test]
+fn issue966_a_refused_value_is_not_sent_later() {
+    let e = rack_plugin("craft:convolution_reverb", &[("mix", 100.0), ("room_size", 100.0)]);
+    let (room, wet) = (path_of(&e, "room_size"), path_of(&e, "mix"));
+    let at = |k: usize| k as f64 * LiveLane::BLOCK as f64 / f64::from(RATE);
+    // 100, 20 (asked for), 100 (in place), 20 (refused: that build is still out), 100 from there on
+    let mut lane = vec![(0.0, 100.0)];
+    for k in [30, 34] {
+        lane.extend([(at(k) - 1e-6, 100.0), (at(k), 20.0), (at(k + 2) - 1e-6, 20.0), (at(k + 2), 100.0)]);
+    }
+    for (what, second_lane) in [("another lane", true), ("a change of the rack", false)] {
+        let (mut s, data) = lane_session(&e, &room, &lane);
+        if second_lane {
+            let i = s.tracks[0].auto.param_mut(&format!("fx.0.{wet}"), "mix", e.name(), 0.0, 100.0);
+            s.tracks[0].auto.params[i].env = vec![(0.0, 100.0), (at(80) - 1e-6, 100.0), (at(80), 60.0)];
+        }
+        let mut l = LiveLane::new(&s, &data);
+        crate::dsp::LOST_AFTER_TEST.with(|c| c.set(Some(std::time::Duration::from_secs(60))));
+        crate::dsp::hold_builder(true);
+        let before = crate::dsp::builder_counts().0;
+        for k in 0..60 {
+            let (_, n) = l.block();
+            assert!(k < 10 || n == 0, "{what}: block {k}: {n} allocations on the audio thread");
+        }
+        assert_eq!(crate::dsp::builder_counts().0 - before, 1, "{what}: (asked for once, then refused)");
+        crate::dsp::hold_builder(false);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        if !second_lane {
+            s.tracks[0].rack.push(EffectSlot::new(Effect::Amplify { gain_db: 0.0 }));
+            l.mix = s.snapshot(&|_| Some(data.clone()));
+            assert!(l.cache.sync(&l.mix, RATE));
+        }
+        for k in 60..180 {
+            l.block();
+            assert_eq!(l.plays(&room), 100.0, "{what}: block {k} plays a room the lane has left");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        crate::dsp::LOST_AFTER_TEST.with(|c| c.set(None));
+        assert_eq!(crate::dsp::builder_counts().0 - before, 1, "{what}: no build for it either");
+        assert_eq!(l.plays(&wet), if second_lane { 60.0 } else { 100.0 }, "{what}: the other setting moved");
+    }
+}
+
+/// ISSUES #967: a lane drawn for an old Bit Crusher's rate in Hz sounds the same, to the bit, after
+/// a Rate Divide took the setting's place, down to 0 Hz and at any device rate; a lane drawn since
+/// is one of divides, as is one that had no keyframes when the setting changed.
+#[test]
+fn issue967_an_old_rates_lane_stays_in_hz() {
+    let old = [("bits", 6.0f32), ("sample_rate", 8000.0), ("mix", 100.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    let slot = |params: &[(String, f32)]| Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: params.to_vec(), state: None };
+    let mut set = old.clone();
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0);
+    let session = |params: &[(String, f32)], label: &str, lane: &[(f64, f32)]| {
+        let (mut s, data) = lane_session(&slot(params), "p.1", lane);
+        s.tracks[0].auto.params[0].label = format!("Bit Crusher: {label}");
+        (s, data)
+    };
+    let export = |params: &[(String, f32)], label: &str, lane: &[(f64, f32)], rate: u32| {
+        let (s, data) = session(params, label, lane);
+        crate::session::mixdown(&s.snapshot(&|_| Some(data.clone())), rate, 0.0, 3.0).ch
+    };
+    for lane in [vec![(0.2, 8000.0), (2.0, 0.0)], vec![(0.0, 0.0), (2.0, 40.0)]] {
+        for rate in [44_100, 48_000, 96_000] {
+            let was = export(&old, "sample_rate", &lane, rate);
+            assert!(was == export(&set, "sample_rate", &lane, rate), "{lane:?} at {rate}: the lane sounds as before");
+            assert!(was != export(&set, "rate_divide", &lane, rate), "(the two units differ)");
+        }
+    }
+    // what plays, block by block
+    let divide = |l: &mut LiveLane| {
+        let p = l.cache.chains[0].1.processors().next().unwrap().as_any().downcast_ref::<crate::plugins::PluginProc>().unwrap();
+        p.param("rate_divide").unwrap()
+    };
+    for (label, lane, want) in [("sample_rate", [(0.0, 8000.0), (0.5, 0.0)], 50.0), ("rate_divide", [(0.0, 20.0), (0.5, 7.0)], 7.0)] {
+        let (s, data) = session(&set, label, &lane);
+        let mut l = LiveLane::new(&s, &data);
+        for k in 0..60 {
+            let (_, n) = l.block();
+            assert!(k < 10 || n == 0, "{label}: nothing allocated");
+        }
+        assert_eq!(divide(&mut l), want, "{label}: the lane's last value");
+    }
+    // switched off, the setting itself plays
+    let (mut s, data) = session(&set, "sample_rate", &[(0.0, 8000.0), (0.5, 0.0)]);
+    s.tracks[0].io.automation = 0;
+    let mut l = LiveLane::new(&s, &data);
+    l.block();
+    assert_eq!(divide(&mut l), 2.0, "with the automation off");
+    // the dialog's change, with a lane shown but not drawn yet and one drawn; and Undo
+    for drawn in [false, true] {
+        let mut h = crate::tests_app::Harness::new(true, true);
+        let t = &mut h.app.session.as_mut().unwrap().tracks[0];
+        t.rack = vec![EffectSlot::new(slot(&old))];
+        let (_, label, _, lo, hi) = t.rack[0].effect.auto_params()[1].clone();
+        let i = t.auto.param_mut("fx.0.p.1", &format!("Bit Crusher: {label}"), "Bit Crusher", lo, hi);
+        if drawn {
+            t.auto.params[i].env = vec![(0.0, 8000.0), (1.0, 0.0)];
+        }
+        h.app.session_push("Before");
+        let lane = |h: &crate::tests_app::Harness| {
+            let p = &h.app.session.as_ref().unwrap().tracks[0].auto.params[i];
+            (p.label.clone(), p.min, p.max, p.env.clone())
+        };
+        let before = lane(&h);
+        let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
+        let Effect::Plugin { params, .. } = &mut slots[0].effect else { unreachable!() };
+        crate::craftfx::save_value(params, "rate_divide", 2.0);
+        h.app.rack_set(crate::rack::RackTarget::Track(0), slots, Some("Rate Divide"));
+        if drawn {
+            assert_eq!(lane(&h), before, "a lane with keyframes stays as it is");
+        } else {
+            assert_eq!(lane(&h), ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![]), "an empty one is of divides now");
+        }
+        h.app.undo();
+        assert_eq!(lane(&h), before, "drawn {drawn}: Undo puts it back");
+        assert_eq!(h.app.session.as_ref().unwrap().tracks[0].rack[0].effect, slot(&old));
     }
 }

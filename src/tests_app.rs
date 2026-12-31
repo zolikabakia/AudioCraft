@@ -475,7 +475,7 @@ fn multitrack_placement_waits_for_the_real_clip_length() {
     }
     h.app.open_path(&path);
     let id = h.app.cur().expect("placeholder").id;
-    h.app.pending_placements.push((id, 0, 0.0));
+    h.app.place_file(id, 0, 0.0);
     assert!(
         h.app
             .session
@@ -723,7 +723,7 @@ fn dropping_a_sound_on_the_timeline_still_inserts_a_clip() {
         .app
         .pending_placements
         .first()
-        .map(|(_, _, at)| *at)
+        .map(|w| w.at)
         .unwrap_or(cursor);
 
     // (up to the shared deadline, not a fixed count: a loaded machine took longer; ISSUES #464)
@@ -6688,13 +6688,14 @@ fn project_folders_mismatches_and_answered_closes() {
     h.app.place_file(ids[0], crate::app::NEW_TRACK, 0.0);
     h.app.place_file(ids[1], crate::app::NEW_TRACK, 0.0);
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[0]));
-    assert_eq!(h.app.extra.mismatch_queue.len(), 1, "the second waits");
+    assert_eq!(h.app.pending_placements.iter().map(|w| (w.file, w.asked)).collect::<Vec<_>>(), [(ids[0], true), (ids[1], false)], "the second waits");
     h.app.dialog = None;
     h.frames(1);
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[1]), "then the second is asked");
     h.app.dialog = None;
     // clips still decoding for this session never land in the next one
-    h.app.pending_placements.push((ids[0], 0, 0.0));
+    h.app.place_file(ids[0], 0, 0.0);
+    assert_eq!(h.app.pending_placements.len(), 1, "(it waits for its question)");
     h.app.load_session(&sess);
     assert!(h.app.pending_placements.is_empty());
     // a Ctrl+W close answered, then Cancel on a later question: the answered file stays closed
@@ -6743,23 +6744,23 @@ fn queued_work_follows_its_session() {
     // a corrupt session fails to open: the open session's queued work stays
     let bad = dir.join("bad.acsession");
     std::fs::write(&bad, b"{ not json").unwrap();
-    h.app.pending_placements.push((fid, 0, 0.0));
-    h.app.extra.mismatch_queue.push_back((fid, 0, 0.0));
+    h.app.session.as_mut().unwrap().rate = 22_050;
+    h.app.place_file(fid, 0, 0.0);
     h.app.load_session(&bad);
     assert_eq!(h.app.pending_placements.len(), 1, "the failed open took nothing away");
-    assert_eq!(h.app.extra.mismatch_queue.len(), 1);
+    h.app.dialog = h.app.extra.dialog_queue.pop_front();
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not open")));
     h.app.dialog = None;
     // closing the session takes its queued work (and a mismatch question on screen) with it
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
     h.app.finish_close_after(crate::filecmds::CloseAfter::SessionAndMedia);
-    assert!(h.app.pending_placements.is_empty() && h.app.extra.mismatch_queue.is_empty());
+    assert!(h.app.pending_placements.is_empty());
     assert!(!matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "no stale question for a new session");
     // a message waits behind a question on screen, then shows
     let mut h = Harness::new(true, true);
     h.frames(2);
     let fid = h.app.files[0].id;
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
     h.app.message("Could not open file", "broken.wav");
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the question stays");
     h.app.dialog = None;
@@ -6777,9 +6778,9 @@ fn queued_work_follows_its_session() {
     let rid = h.app.add_file("r.wav".into(), Some(lf.0.clone()), lf.1.data, 16, false, "test");
     h.app.place_file(rid, crate::app::NEW_TRACK, 0.0);
     assert!(h.app.dialog.is_none(), "not over the Save Changes prompt");
-    assert_eq!(h.app.extra.mismatch_queue.len(), 1);
+    assert_eq!(h.app.pending_placements.len(), 1);
     h.app.close_queue = None;
-    h.app.extra.mismatch_queue.clear();
+    h.app.pending_placements.clear();
     // a file met twice in one open (a folder and a file from inside it) is added once
     let proj = dir.join("Proj");
     std::fs::create_dir_all(&proj).unwrap();
@@ -6853,7 +6854,7 @@ fn one_check_for_what_is_on_screen() {
     h.app.close_queue = None;
     // a finished export never replaces a Sample Rate Mismatch question
     let fid = h.app.files[0].id;
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 });
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
     h.app.show_dialog(Dialog::VideoExported(dir.join("v.mp4")));
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })));
     assert_eq!(h.app.extra.dialog_queue.len(), 1);
@@ -6869,9 +6870,9 @@ fn one_check_for_what_is_on_screen() {
     let rid = h.app.add_file("r.wav".into(), Some(p.clone()), lf.data, 16, false, "test");
     h.app.open_relink("");
     h.app.place_file(rid, crate::app::NEW_TRACK, 0.0);
-    assert!(h.app.dialog.is_none() && h.app.extra.mismatch_queue.len() == 1, "waits for Relink Media");
+    assert!(h.app.dialog.is_none() && h.app.pending_placements.len() == 1, "waits for Relink Media");
     h.app.relink = None;
-    h.app.extra.mismatch_queue.clear();
+    h.app.pending_placements.clear();
     // Insert into > New Multitrack Session: at once, the unsaved session stays open beside it
     h.app.current = Some(fid);
     let parked_before = h.app.extra.parked.len();
@@ -6944,7 +6945,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     h.app.close_queue = None;
     h.app.dialog = None;
     // 5/6. never ahead of what waits: a colour question, a message, an export window
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: 1, track: 0, at: 0.0, choice: 0 });
+    h.app.dialog = Some(Dialog::RateMismatch { file_id: 1, choice: 0 });
     h.app.show_dialog(Dialog::ColorSpace { path: dir.join("v.mp4"), why: "HDR".into() });
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the colour question waits");
     h.app.dialog = None;
@@ -6985,7 +6986,7 @@ fn one_thing_on_top_and_one_action_waiting() {
     let fid = h.app.files[0].id;
     // a question AudioCraft raised stays on top; the Save Changes question waits, not drawn
     for d in [
-        Dialog::RateMismatch { file_id: fid, track: 0, at: 0.0, choice: 0 },
+        Dialog::RateMismatch { file_id: fid, choice: 0 },
         Dialog::ConfirmReplace { id: fid, path: dir.join("x.wav") },
     ] {
         h.app.dialog = Some(d);

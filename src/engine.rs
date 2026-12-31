@@ -370,13 +370,20 @@ impl Shared {
 
     /// The flush late track workers kept off (a seek or Play-from during a stall), made once they
     /// finish; until then playback waits, silent (ISSUES #847). Any thread: the interface's frame
-    /// and the waker, which goes on while the window doesn't draw (ISSUES #852).
+    /// and the waker, which goes on while the window doesn't draw (ISSUES #852). Never before a
+    /// sync that is owed too: what it lets go on would play the new place through the chains from
+    /// before an edit (ISSUES #856, #965).
     fn catch_up_flush(&mut self) {
-        if self.flush_owed && self.cache.free() {
+        if self.flush_owed && self.can_flush() {
             self.flush_owed = false;
             self.rack.flush();
             self.cache.flush();
         }
+    }
+
+    /// The effects can be flushed now: no worker plays them, and they are the session's.
+    fn can_flush(&mut self) -> bool {
+        self.cache.free() && !self.mix_sync_owed
     }
 
     /// For tests: a flush is still owed (see `catch_up_owed`).
@@ -1286,14 +1293,11 @@ fn device_lead(info: &cpal::OutputCallbackInfo) -> Option<Duration> {
 /// One step of the waker thread: a flush owed since a seek during a stall is made once the
 /// workers finish, also while the window doesn't draw (minimized, a seek through MCP; it waited
 /// for the next frame; ISSUES #852), unless a sync of the chains is owed too: only the
-/// interface's frame makes that (it builds chains), then the flush (flushed alone, the seek
-/// played through the chains from before the session changed; ISSUES #856). Never waits for the
-/// lock: a busy one is tried again on the next step. True when an audio callback asked for a
-/// redraw.
+/// interface's frame makes that (it builds chains), then the flush. Never waits for the lock: a
+/// busy one is tried again on the next step. True when an audio callback asked for a redraw.
 pub(crate) fn waker_step(shared: &std::sync::Weak<Mutex<Shared>>, wake: &AtomicBool) -> bool {
     if let Some(shared) = shared.upgrade()
         && let Ok(mut s) = shared.try_lock()
-        && !s.mix_sync_owed
     {
         s.catch_up_flush();
     }
@@ -2280,8 +2284,9 @@ impl Engine {
             s.preview_chain = None;
             // no worker may still be rendering the chains flushed outside the lock (ISSUES #821):
             // while one is, the flush waits for a later frame, and what follows it (a new
-            // position, Play) happens now all the same (ISSUES #838)
-            if !s.cache.free() {
+            // position, Play) happens now all the same (ISSUES #838); and while the chains are
+            // still those from before an edit (ISSUES #965)
+            if !s.can_flush() {
                 s.flush_owed = true;
                 after(&mut s);
                 return;
