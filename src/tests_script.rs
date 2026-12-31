@@ -1126,6 +1126,80 @@ fn issue909_run_script_is_announced_truthfully() {
 
 // ---- cycle 5 of the fix runs (#970): edits held while the person drags
 
+/// ISSUES #990: an assistant's edit that waits, for the person's drag to end or for their Allow, is
+/// refused when another session, file or editor is open by then, though the numbers in it would fit
+/// there too; one that belongs to none of them runs.
+#[test]
+fn issue990_a_waiting_edit_stays_in_its_session() {
+    let gain = |v: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::FftFilter { points: vec![(v, 0.0)] });
+    for ask in [false, true] {
+        for (meanwhile, tool, args, runs) in [
+            ("another session", "add_marker", json!({"seconds": 12.0}), false),
+            ("another session", "add_bus", json!({}), false),
+            ("another session", "set_track", json!({"track": 0, "volume_db": -7.0}), false),
+            ("another session", "set_effect", json!({"track": "master", "slot": 0, "enabled": false}), false),
+            ("another session", "run_command", json!({"id": "track.mute_all"}), false),
+            ("another session", "run_script", json!({"code": "session.add_marker(3)"}), false),
+            ("another session", "write_script", json!({"text": "print(1)", "version": 0}), true),
+            ("another session", "run_command", json!({"id": "view.spectral_log"}), true),
+            ("another session", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), true),
+            ("another file", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), false),
+            ("another file", "add_marker", json!({"seconds": 12.0}), true),
+            ("another editor", "add_marker", json!({"seconds": 12.0}), false),
+            ("another editor", "add_bus", json!({}), true),
+            ("nothing", "add_marker", json!({"seconds": 12.0}), true),
+        ] {
+            let mut h = harness();
+            for k in 0..2 {
+                let d = crate::audio::AudioData { rate: 48_000, ch: vec![vec![0.1; 48_000]; 2] };
+                let id = h.app.add_file(format!("{k}.wav"), None, d, 32, true, "New File");
+                h.app.file_mut(id).unwrap().rack = vec![gain(100.0)];
+            }
+            // two sessions alike, down to the ids
+            h.app.mode = crate::app::Mode::Multitrack;
+            let first = sess(&h).uid;
+            h.app.session.as_mut().unwrap().master.rack = vec![gain(100.0)];
+            let mut other = sess(&h).clone();
+            h.app.session_push("Rack");
+            other.uid = crate::session::next_session_uid();
+            assert!(h.app.park_session());
+            h.app.set_session(other, "Other");
+            h.app.mode = crate::app::Mode::Multitrack;
+            let w = Wire::new(&mut h, 2, ask);
+            h.frames(3);
+            let at = egui::pos2(3.0, 3.0);
+            if !ask {
+                h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+            }
+            let answer = w.call(&mut h, tool, args.clone());
+            assert_eq!((h.app.mcp.held.len(), h.app.mcp.pending.len()), if ask { (0, 1) } else { (1, 0) }, "{tool}: it waits");
+            match meanwhile {
+                "another session" => assert!(h.app.switch_session(first)),
+                "another file" => h.app.current = Some(h.app.files[0].id),
+                "another editor" => h.app.mode = crate::app::Mode::Waveform,
+                _ => {}
+            }
+            let content = |h: &Harness| {
+                let files: Vec<_> = h.app.files.iter().map(|f| (f.rack.clone(), f.markers.len())).collect();
+                (sess(h).hist_state(), h.app.extra.parked.iter().map(|p| p.session.hist_state()).collect::<Vec<_>>(), files)
+            };
+            let before = content(&h);
+            if ask {
+                let ctx = h.ctx.clone();
+                h.app.mcp_decide(1, &ctx);
+            } else {
+                h.frames_with(2, vec![crate::tests_app::primary(at, false)]);
+            }
+            finish(&mut h);
+            h.frames(2);
+            let said = text_of(&answer);
+            let refused = said.contains("ask again");
+            assert_eq!(!refused, runs, "ask {ask}, {meanwhile}, {tool}: {said}");
+            assert!(runs || content(&h) == before, "ask {ask}, {meanwhile}, {tool}: nothing is changed");
+        }
+    }
+}
+
 /// ISSUES #970, #985, #986: an assistant's edit held while the person drags changes the track (and clip) it was
 /// meant for: it runs when a file landed on its new track meanwhile, or a clip came in after the
 /// last, and is refused, with nothing changed, when a track, clip or effect it names by a number is

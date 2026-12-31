@@ -289,6 +289,20 @@ pub fn param_label(path: &str) -> String {
     words.join(" ")
 }
 
+/// A plug-in's settings (name, value), and what is known about it.
+type PluginParams<'a> = (&'a [(String, f32)], Option<&'static soundcraft_dsp::PluginInfo>);
+
+/// A plug-in's own range for its setting `p` (name, value), where it is known (as set_effect uses),
+/// not 0 up to the value it has now (ISSUES #494).
+fn plugin_range(info: Option<&soundcraft_dsp::PluginInfo>, p: &(String, f32)) -> Option<(f32, f32)> {
+    info?.params.iter().find(|q| q.id == p.0.as_str()).map(|q| (q.min, q.max))
+}
+
+/// The range of a setting nothing is known about but its value now.
+fn range_by_value(v: f32) -> (f32, f32) {
+    (v.min(0.0), v.max(1.0))
+}
+
 /// A sensible automation range for a parameter, from its name, kept inside the setting's safe
 /// limits (`safe_value`) and widened to hold `v`.
 pub fn param_range(path: &str, v: f32) -> (f32, f32) {
@@ -962,19 +976,10 @@ impl Effect {
 
     fn auto_params_with(&self, extra: bool) -> Vec<(String, String, f32, f32, f32)> {
         let mut out = vec![];
-        if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = self {
-            // a plug-in's own range for each setting where it is known (as set_effect uses), not
-            // 0 up to the value it has now (ISSUES #494)
-            let info = match self {
-                Effect::Plugin { id, .. } => crate::plugins::info(id),
-                _ => None,
-            };
-            for (i, (n, v)) in params.iter().enumerate() {
-                let (lo, hi) = info
-                    .as_ref()
-                    .and_then(|inf| inf.params.iter().find(|p| p.id == n.as_str()))
-                    .map_or((v.min(0.0), v.max(1.0)), |p| (p.min, p.max));
-                out.push((format!("p.{i}"), n.clone(), *v, lo, hi));
+        if let Some((params, info)) = self.plugin_params() {
+            for (i, p) in params.iter().enumerate() {
+                let (lo, hi) = plugin_range(info, p).unwrap_or_else(|| range_by_value(p.1));
+                out.push((format!("p.{i}"), p.0.clone(), p.1, lo, hi));
             }
             return out;
         }
@@ -1021,6 +1026,30 @@ impl Effect {
             }
         }
         out
+    }
+
+    /// The label and the range (lowest, highest) of the one setting at `path`, as `auto_params` lists
+    /// it, and whether that range is the setting's own or only goes by its value now. In a plug-in
+    /// without a look at its other settings (ISSUES #989).
+    pub fn auto_range(&self, path: &str) -> Option<(String, f32, f32, bool)> {
+        #[cfg(test)]
+        AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
+        if let Some((params, info)) = self.plugin_params() {
+            let p = params.get(path.strip_prefix("p.")?.parse::<usize>().ok()?)?;
+            let own = plugin_range(info, p);
+            let (lo, hi) = own.unwrap_or_else(|| range_by_value(p.1));
+            return Some((p.0.clone(), lo, hi, own.is_some()));
+        }
+        self.auto_params().into_iter().find(|p| p.0 == path).map(|(_, label, _, lo, hi)| (label, lo, hi, true))
+    }
+
+    /// A plug-in's settings (name, value), and what is known about it.
+    fn plugin_params(&self) -> Option<PluginParams<'_>> {
+        match self {
+            Effect::Plugin { id, params, .. } => Some((params, crate::plugins::info(id))),
+            Effect::Imported { params, .. } => Some((params, None)),
+            _ => None,
+        }
     }
 
     /// Set one parameter found by `auto_params` (clamped to its range). False when the path

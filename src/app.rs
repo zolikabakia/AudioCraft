@@ -929,10 +929,10 @@ pub enum Dialog {
         then: crate::script_panel::ScriptAfter,
     },
     /// A file going into the session has another sample rate or bit depth than the session.
-    /// `choice`: 1 convert the file, 2 change the session, 3 keep it as it is (plays at the
-    /// wrong speed).
+    /// `waiting`: that file's entry in the waiting list. `choice`: 1 convert the file, 2 change the
+    /// session, 3 keep it as it is (plays at the wrong speed).
     RateMismatch {
-        file_id: u64,
+        waiting: Waiting,
         choice: u8,
     },
     NewFile {
@@ -2858,6 +2858,7 @@ impl App {
         if matches!(d, Dialog::Speech { .. }) {
             self.speech_preview_stop();
         }
+        self.closed_unanswered(&d);
     }
 
     /// The Save Changes question is up or being answered (or AudioCraft
@@ -3303,6 +3304,7 @@ impl App {
                 return;
             }
             s.touch();
+            s.refit_empty_lanes();
             // the same content as the current step (the safety net already recorded this
             // edit as "Edit"): name that step instead of adding an identical one, which would
             // make the next Ctrl+Z appear to do nothing
@@ -6097,7 +6099,7 @@ The take is still open; save it with File > Save As."
                 track = s.add_track(true);
                 made_any = true;
             }
-            self.pending_placements.push(Waiting { file, name, track: s.tracks[track].id, new_track, at, asked: false, own_session });
+            self.pending_placements.push(Waiting { file, name, track: s.tracks[track].id, new_track, at, own_session });
             track = s.on_screen_from(track + 1);
         }
         let mut landed = 0;
@@ -6116,28 +6118,23 @@ The take is still open; save it with File > Save As."
         if self.question_up() {
             return false;
         }
+        // what the question on screen is about has gone, and the question with it
+        if self.asked_about().is_some_and(|w| self.place_of(w).is_none()) {
+            self.dialog = None;
+        }
         let mut k = 0;
         while let Some(w) = self.pending_placements.get(k) {
-            let asking = matches!(self.dialog, Some(Dialog::RateMismatch { .. }));
             let has = |tracks: &[crate::session::Track]| tracks.iter().any(|t| t.id == w.track);
-            if w.asked && !self.can_go_in(w) {
-                // what the question on screen is about has gone, and the question with it
-                if asking {
-                    self.dialog = None;
-                }
-                self.pending_placements[k].asked = false;
-            } else if !self.session.as_ref().is_some_and(|s| has(&s.tracks)) {
+            if !self.session.as_ref().is_some_and(|s| has(&s.tracks)) {
                 if self.session_hist.iter().any(|(_, h)| has(&h.tracks)) {
                     k += 1;
                 } else {
                     self.pending_placements.remove(k);
                 }
-            } else if self.being_read(w.file) || w.asked && asking {
+            } else if self.being_read(w.file) || self.asked_about() == Some(w) {
                 k += 1;
-            } else if w.asked || !self.can_go_in(w) {
-                let offline = if self.offline.contains_key(&w.file) { " is offline:" } else { " was" };
-                self.status = format!("{}{offline} not inserted, its track stays", w.name);
-                self.pending_placements.remove(k);
+            } else if !self.can_go_in(w) {
+                self.leave_out(k);
             } else if let (Some(format), Some(s)) = (self.file(w.file).map(|f| f.format()), self.session.as_mut()) {
                 // a session made for this file that still has nothing in it takes its sample rate
                 // and bit depth (ISSUES #972)
@@ -6148,8 +6145,7 @@ The take is still open; save it with File > Save As."
                     return self.land(k).is_some();
                 }
                 if !self.screen_busy() && self.extra.dialog_queue.is_empty() {
-                    self.dialog = Some(Dialog::RateMismatch { file_id: w.file, choice: 0 });
-                    self.pending_placements[k].asked = true;
+                    self.dialog = Some(Dialog::RateMismatch { waiting: w.clone(), choice: 0 });
                 }
                 k += 1;
             } else {
@@ -6167,9 +6163,34 @@ The take is still open; save it with File > Save As."
             && self.session.as_ref().is_some_and(|s| s.tracks.iter().any(|t| t.id == w.track))
     }
 
-    /// The place in the waiting list of the file the question on screen is about, while it can go in.
-    pub fn asked_about(&self) -> Option<usize> {
-        self.pending_placements.iter().position(|w| w.asked && self.can_go_in(w))
+    /// The waiting file the question on screen is about.
+    fn asked_about(&self) -> Option<&Waiting> {
+        match &self.dialog {
+            Some(Dialog::RateMismatch { waiting, .. }) => Some(waiting),
+            _ => None,
+        }
+    }
+
+    /// The place of waiting file `w` in the waiting list, while it can go in.
+    pub fn place_of(&self, w: &Waiting) -> Option<usize> {
+        self.pending_placements.iter().position(|x| x == w && self.can_go_in(x))
+    }
+
+    /// Waiting file `k` is not inserted.
+    fn leave_out(&mut self, k: usize) {
+        let w = self.pending_placements.remove(k);
+        let offline = if self.offline.contains_key(&w.file) { " is offline:" } else { " was" };
+        self.status = format!("{}{offline} not inserted, its track stays", w.name);
+    }
+
+    /// Dialog `d` was closed without an answer: a file it asked about is left out, here and now, so
+    /// it never waits as if its question were still up (ISSUES #993).
+    pub fn closed_unanswered(&mut self, d: &Dialog) {
+        if let Dialog::RateMismatch { waiting, .. } = d
+            && let Some(k) = self.place_of(waiting)
+        {
+            self.leave_out(k);
+        }
     }
 
     /// Waiting file `k` goes into the session, on its track; the id of its clip.
@@ -6765,8 +6786,6 @@ pub struct Waiting {
     pub new_track: bool,
     /// Its time in the session.
     pub at: f64,
-    /// The Sample Rate Mismatch question on screen is about it.
-    pub asked: bool,
     /// The session was made for this file, before its sample rate and bit depth were known.
     pub own_session: bool,
 }

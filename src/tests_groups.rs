@@ -1325,14 +1325,14 @@ fn issue961_waiting_files_stay_with_their_session() {
     crate::tests_app::frames_until(&mut h, 0, |h| h.app.dialog.is_some());
     assert_eq!(clip_names(&h)[1..], [&["0"][..], &["1"], &["2"], &[]], "back: the slow one is in its place");
     // the question shown goes with its session, and is asked again when that is back
-    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == asks));
+    assert!(matches!(&h.app.dialog, Some(Dialog::RateMismatch { waiting, .. }) if waiting.file == asks));
     let second = h.app.extra.parked[0].session.uid;
     assert!(h.app.switch_session(second));
     h.frames(3);
     assert!(h.app.dialog.is_none());
     assert!(h.app.switch_session(uid));
     h.frames(3);
-    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == asks));
+    assert!(matches!(&h.app.dialog, Some(Dialog::RateMismatch { waiting, .. }) if waiting.file == asks));
     // cancelled: that file is left out, its track stays, and it is not asked about again
     h.app.cancel_dialog();
     h.frames(3);
@@ -1406,8 +1406,11 @@ fn issue961_a_late_file_goes_on_its_own_track() {
 
 /// Answer the Sample Rate Mismatch question on screen (0: Cancel).
 fn answer(h: &mut Harness, choice: u8) {
-    let Some(Dialog::RateMismatch { file_id, .. }) = h.app.dialog.take() else { panic!("no question: {:?}, {}", h.app.pending_placements, h.app.status) };
-    h.app.dialog_commit(&Dialog::RateMismatch { file_id, choice });
+    if choice == 0 {
+        return h.app.cancel_dialog();
+    }
+    let Some(Dialog::RateMismatch { waiting, .. }) = h.app.dialog.take() else { panic!("no question: {:?}, {}", h.app.pending_placements, h.app.status) };
+    h.app.dialog_commit(&Dialog::RateMismatch { waiting, choice });
 }
 
 /// Frames until the Sample Rate Mismatch question is up.
@@ -1798,6 +1801,137 @@ fn issue984_repeated_ids_in_a_file_are_repaired() {
     assert_eq!(ids(&h)[..2], was[..2], "the first one keeps it");
     assert_eq!(all.iter().chain([&new]).collect::<std::collections::HashSet<_>>().len(), all.len() + 1, "each its own: {all:?}, {new}");
     assert_eq!(s.groups.get(&clips[2]), s.groups.get(&clips[0]), "still in its group");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The open session saved to `path` with its clips on a sound of `d`, and opened again.
+fn saved_and_opened(h: &mut Harness, d: &std::path::Path, path: &std::path::Path) -> Harness {
+    h.app.open_path(&wav_of(h, d, "snd.wav", 2));
+    crate::tests_app::frames_until(h, 0, |h| h.app.imports.is_empty());
+    let snd = h.app.current.unwrap();
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.file_id = snd);
+    s.path = Some(path.to_path_buf());
+    h.app.save_session(false);
+    let mut h = loaded(path);
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+    h
+}
+
+/// ISSUES #991: what is left of a deleted clip in the clip groups of a saved session gives no clip
+/// made after it is opened a place in that group, nor a clip whose repeated id is repaired.
+#[test]
+fn issue991_a_new_clip_is_in_no_old_group() {
+    let d = temp("groups991");
+    for repeated in [false, true] {
+        let (mut h, _) = grouped(3, &[0], |_| ());
+        let s = h.app.session.as_mut().unwrap();
+        let (a, b) = (put_clip(s, 0, 0.0), put_clip(s, 1, 0.0));
+        let g = s.id();
+        // (split, its right half in the group too, and that half deleted)
+        let half = put_clip(s, 1, 6.0);
+        for c in [a, b, half] {
+            s.groups.insert(c, g);
+        }
+        s.tracks[1].clips.pop();
+        if repeated {
+            let lone = put_clip(s, 2, 0.0);
+            s.tracks[2].clips.push(Clip::test(lone, 1, 9.0, 1.0));
+            // (the deleted half's id is the highest again)
+            s.groups.insert(lone + 1, g);
+        }
+        let mut h = saved_and_opened(&mut h, &d, &d.join("s.acsession"));
+        let file = h.app.files[0].id;
+        h.app.add_clip_at(file, 2, 20.0);
+        let s = sess(&h);
+        let new = s.tracks[2].clips.last().unwrap().id;
+        assert!(s.tracks[2].clips.iter().all(|c| !s.groups.contains_key(&c.id)), "repeated {repeated}: {new} in {:?}", s.groups);
+        assert_eq!(s.groups, [(a, g), (b, g)].into(), "repeated {repeated}: the group itself stays as it was");
+        assert!(![a, b, g].contains(&new), "repeated {repeated}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #992: where a track and a bus of a session file have the same id, the bus keeps it: the
+/// outputs and sends that name it still reach it, and the session sounds as it did.
+#[test]
+fn issue992_a_bus_with_a_repeated_id_keeps_its_sound() {
+    let d = temp("bus992");
+    let sound = |damaged: &str| {
+        let (mut h, _) = grouped(3, &[0], |s| {
+            for k in 0..3 {
+                put_clip(s, k, 0.1 * k as f64);
+            }
+            let bus = s.add_bus();
+            let second = s.add_bus();
+            let to = Session::bus_name_for(s.tracks[bus].id);
+            s.tracks[bus].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::FftFilter { points: vec![(100.0, -30.0), (5000.0, 0.0)] })];
+            s.tracks[second].volume_db = -12.0;
+            s.tracks[1].io.output = to.clone();
+            s.tracks[2].send.target = to;
+            s.tracks[2].send.on = true;
+            s.tracks[2].send.level_db = 0.0;
+            match damaged {
+                "a track before it" => s.tracks[0].id = s.tracks[bus].id,
+                "a second bus" => s.tracks[second].id = s.tracks[bus].id,
+                _ => {}
+            }
+        });
+        let h = saved_and_opened(&mut h, &d, &d.join("s.acsession"));
+        let s = sess(&h);
+        assert_eq!(ids(&h).iter().collect::<std::collections::HashSet<_>>().len(), 5, "{damaged}: each its own id");
+        assert!(!s.route_label(&s.tracks[1].io.output).contains("missing"), "{damaged}: {}", s.route_label(&s.tracks[1].io.output));
+        let mix = s.snapshot(&|id| h.app.file(id).map(|f| f.data.clone()));
+        crate::session::mixdown(&mix, s.rate, 0.0, 1.0).ch
+    };
+    let whole = sound("nothing");
+    assert!(whole.iter().flatten().any(|v| v.abs() > 1e-3), "(something is heard)");
+    for damaged in ["a track before it", "a second bus"] {
+        assert!(sound(damaged) == whole, "{damaged}: it sounds as before");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #993: a file whose Sample Rate Mismatch question is cancelled is left out at once, said so,
+/// and has no part in the next file's question.
+#[test]
+fn issue993_a_cancelled_question_is_over() {
+    let d = temp("cancel993");
+    for escape in [false, true] {
+        let (mut h, _) = grouped(1, &[0], |_| ());
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 2, &|_| rate / 2);
+        let (_, go) = slow_file(&mut h, &paths[0]);
+        insert_files(&mut h, paths.clone());
+        asked(&mut h);
+        let about = |h: &Harness| match &h.app.dialog {
+            Some(Dialog::RateMismatch { waiting, .. }) => waiting.name.clone(),
+            _ => String::new(),
+        };
+        assert_eq!(about(&h), "1.wav");
+        go.send(()).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        h.frames(2);
+        assert_eq!(about(&h), "1.wav", "(one question at a time)");
+        if escape {
+            press_keys(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        } else {
+            h.app.cancel_dialog();
+        }
+        assert_eq!(h.app.pending_placements.len(), 1, "escape {escape}: left out where the question closes");
+        assert_eq!(h.app.status, "1.wav was not inserted, its track stays");
+        asked(&mut h);
+        assert_eq!(about(&h), "0.wav");
+        // the cancelled one's track goes: the question of the other stays
+        let last = sess(&h).tracks.len() - 1;
+        h.app.session.as_mut().unwrap().delete_track(last);
+        h.app.session_push("Delete Track");
+        h.frames(3);
+        assert_eq!(about(&h), "0.wav", "escape {escape}: still asked");
+        answer(&mut h, 3);
+        all_in(&mut h);
+        assert_eq!(clip_names(&h).last().unwrap(), &["0"], "escape {escape}: {}", h.app.status);
+    }
     let _ = std::fs::remove_dir_all(&d);
 }
 

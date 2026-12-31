@@ -4560,7 +4560,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}});
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..3 {
@@ -4616,7 +4616,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // "MCP settings changed" (REVIEW item 208), so these must come after it
     h.frames(1);
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -6688,12 +6688,12 @@ fn project_folders_mismatches_and_answered_closes() {
     }
     h.app.place_file(ids[0], crate::app::NEW_TRACK, 0.0);
     h.app.place_file(ids[1], crate::app::NEW_TRACK, 0.0);
-    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[0]));
-    assert_eq!(h.app.pending_placements.iter().map(|w| (w.file, w.asked)).collect::<Vec<_>>(), [(ids[0], true), (ids[1], false)], "the second waits");
-    h.app.dialog = None;
+    assert!(matches!(&h.app.dialog, Some(Dialog::RateMismatch { waiting, .. }) if waiting.file == ids[0]));
+    assert_eq!(h.app.pending_placements.iter().map(|w| w.file).collect::<Vec<_>>(), ids, "the second waits");
+    h.app.cancel_dialog();
     h.frames(1);
-    assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { file_id, .. }) if file_id == ids[1]), "then the second is asked");
-    h.app.dialog = None;
+    assert!(matches!(&h.app.dialog, Some(Dialog::RateMismatch { waiting, .. }) if waiting.file == ids[1]), "then the second is asked");
+    h.app.cancel_dialog();
     // clips still decoding for this session never land in the next one
     h.app.place_file(ids[0], 0, 0.0);
     assert_eq!(h.app.pending_placements.len(), 1, "(it waits for its question)");
@@ -6735,6 +6735,14 @@ fn project_folders_mismatches_and_answered_closes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The Sample Rate Mismatch question about file `file`, on its way onto the first track.
+fn mismatch_question(h: &mut Harness, file: u64) -> Dialog {
+    let track = h.app.session.as_ref().unwrap().tracks[0].id;
+    let waiting = crate::app::Waiting { file, name: "a.wav".into(), track, new_track: false, at: 0.0, own_session: false };
+    h.app.pending_placements.push(waiting.clone());
+    Dialog::RateMismatch { waiting, choice: 0 }
+}
+
 /// Ninth review: the work queued for a session goes only when that session is really replaced
 /// or closed (a session that fails to open keeps it); a message waits behind a question on
 /// screen; a Sample Rate Mismatch question waits for the Save Changes prompt; a file met twice
@@ -6757,7 +6765,7 @@ fn queued_work_follows_its_session() {
     assert!(matches!(&h.app.dialog, Some(Dialog::Message(t, _)) if t.contains("Could not open")));
     h.app.dialog = None;
     // closing the session takes its queued work (and a mismatch question on screen) with it
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
+    h.app.dialog = Some(mismatch_question(&mut h, fid));
     h.app.finish_close_after(crate::filecmds::CloseAfter::SessionAndMedia);
     assert!(h.app.pending_placements.is_empty());
     assert!(!matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "no stale question for a new session");
@@ -6765,7 +6773,7 @@ fn queued_work_follows_its_session() {
     let mut h = Harness::new(true, true);
     h.frames(2);
     let fid = h.app.files[0].id;
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
+    h.app.dialog = Some(mismatch_question(&mut h, fid));
     h.app.message("Could not open file", "broken.wav");
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the question stays");
     h.app.dialog = None;
@@ -6859,7 +6867,7 @@ fn one_check_for_what_is_on_screen() {
     h.app.close_queue = None;
     // a finished export never replaces a Sample Rate Mismatch question
     let fid = h.app.files[0].id;
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: fid, choice: 0 });
+    h.app.dialog = Some(mismatch_question(&mut h, fid));
     h.app.show_dialog(Dialog::VideoExported(dir.join("v.mp4")));
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })));
     assert_eq!(h.app.extra.dialog_queue.len(), 1);
@@ -6950,7 +6958,7 @@ fn waiting_actions_check_their_targets_and_keys_are_used_once() {
     h.app.close_queue = None;
     h.app.dialog = None;
     // 5/6. never ahead of what waits: a colour question, a message, an export window
-    h.app.dialog = Some(Dialog::RateMismatch { file_id: 1, choice: 0 });
+    h.app.dialog = Some(mismatch_question(&mut h, 1));
     h.app.show_dialog(Dialog::ColorSpace { path: dir.join("v.mp4"), why: "HDR".into() });
     assert!(matches!(h.app.dialog, Some(Dialog::RateMismatch { .. })), "the colour question waits");
     h.app.dialog = None;
@@ -6991,7 +6999,7 @@ fn one_thing_on_top_and_one_action_waiting() {
     let fid = h.app.files[0].id;
     // a question AudioCraft raised stays on top; the Save Changes question waits, not drawn
     for d in [
-        Dialog::RateMismatch { file_id: fid, choice: 0 },
+        mismatch_question(&mut h, fid),
         Dialog::ConfirmReplace { id: fid, path: dir.join("x.wav") },
     ] {
         h.app.dialog = Some(d);
@@ -9723,6 +9731,7 @@ fn queue_change(h: &mut Harness, msg: &serde_json::Value) -> std::sync::mpsc::Re
         reply: tx,
         at: Instant::now(),
         what,
+        acts_on: vec![],
         arrived: Instant::now(),
         shown: Some(Instant::now() - Duration::from_secs(5)),
     });
@@ -9800,7 +9809,7 @@ fn the_allow_buttons_wait_a_moment() {
     h.frames(1);
     let (tx, _rx) = std::sync::mpsc::channel();
     let msg = tool_msg("set_track", json!({"track": 1, "mute": true}));
-    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), arrived: Instant::now(), shown };
+    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown };
     // where Allow is (the window always sits in the middle): from one already awake
     h.app.mcp.pending.push_back(pending(Some(Instant::now() - Duration::from_secs(5))));
     h.frames(3);

@@ -1300,7 +1300,7 @@ fn issue987_an_empty_lane_reaches_its_settings_value() {
         let range = |h: &Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().map(|p| (p.key.clone(), p.min, p.max)).collect::<Vec<_>>();
         let p = &mut h.app.session.as_mut().unwrap().tracks[0].auto.params[0];
         (p.min, p.max) = (0.0, 1.0);
-        h.app.session.as_mut().unwrap().touch();
+        h.app.session_push("Shown");
         assert_eq!(range(&h), [("fx.0.p.0".to_string(), 0.0, 1.0)], "(as it was shown)");
         let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
         slots[0].effect = e(5.0);
@@ -1310,6 +1310,101 @@ fn issue987_an_empty_lane_reaches_its_settings_value() {
         h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 5.0]]}), &ctx).expect("drawn");
         assert_eq!(first_lane(h.app.session.as_ref().unwrap()).3, [5.0], "{keys:?}: drawn anew, it reaches the value too");
     }
+}
+
+/// A session with one track, with a plug-in that is not here: its setting at 0.5, and lanes on it from
+/// 0 to 5 with keyframes `keys`.
+fn missing_plugin_session(settings: usize, keys: &[(f64, f32)]) -> crate::session::Session {
+    let params = (0..settings).map(|i| (format!("knob {i}"), 0.5)).collect();
+    let (mut s, _) = lane_session(&Effect::Plugin { id: "not-here".into(), name: "Gone".into(), params, state: None }, "p.0", keys);
+    s.tracks[0].clips.clear();
+    let p = &mut s.tracks[0].auto.params[0];
+    (p.min, p.max) = (0.0, 5.0);
+    s
+}
+
+/// ISSUES #988: a lane on a setting whose own range is not known keeps the range it has when it is
+/// drawn anew: by an assistant, by a script, or by the person after clearing it.
+#[test]
+fn issue988_a_lane_drawn_anew_keeps_its_values() {
+    use crate::tests_app::Harness;
+    let keys = [(0.0, 5.0), (1.0, 2.0)];
+    for who in ["assistant", "script", "person"] {
+        let mut h = Harness::new(false, true);
+        h.app.session = Some(missing_plugin_session(1, &keys));
+        h.app.session_push("Open");
+        h.app.prefs.mcp_level = 2;
+        h.app.prefs.mcp_confirm = false;
+        match who {
+            "person" => {
+                h.app.session.as_mut().unwrap().tracks[0].auto.params[0].env.clear();
+                h.app.session_push("Clear Automation Keyframes");
+            }
+            _ => {
+                let ctx = h.ctx.clone();
+                let args = serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 5.0], [1.0, 3.0]]});
+                if who == "assistant" {
+                    h.app.mcp_call("set_automation", &args, &ctx).expect("drawn");
+                } else {
+                    crate::mcp::op_set_automation(h.app.session.as_mut().unwrap(), &args).expect("drawn");
+                    h.app.session_push("Script");
+                }
+            }
+        }
+        let want = if who == "person" { vec![] } else { vec![5.0, 3.0] };
+        assert_eq!(first_lane(h.app.session.as_ref().unwrap()), ("Gone: knob 0".to_string(), 0.0, 5.0, want), "{who}");
+    }
+}
+
+/// ISSUES #989: dragging a clip looks at no effect's settings, however many lanes without keyframes
+/// there are; an undo step, an opened session and a lane drawn anew do, each only at its lanes' own.
+#[test]
+fn issue989_a_clip_drag_looks_at_no_settings() {
+    use crate::tests_app::{Harness, primary, test_dir};
+    let looks = || crate::dsp::AUTO_PARAMS_CALLS.with(|c| c.get());
+    let mut h = crate::tests_app::border_session(&[(false, false, false); 2], |s| {
+        let from = missing_plugin_session(2000, &[]).tracks.remove(0);
+        s.tracks[0].rack = from.rack;
+        for i in 0..10 {
+            let k = s.tracks[0].auto.param_mut(&format!("fx.0.p.{i}"), "x", "Gone", 0.0, 1.0);
+            s.tracks[0].auto.params[k].shown = true;
+        }
+        let id = s.id();
+        s.tracks[1].clips.push(crate::session::Clip::test(id, 1, 1.0, 5.0));
+    });
+    h.app.tool = crate::app::Tool::Move;
+    h.app.snapping = false;
+    h.frames(3);
+    let (rect, rows, view) = h.app.multi_drag.geom.clone().unwrap();
+    let start = |h: &Harness| h.app.session.as_ref().unwrap().tracks[1].clips[0].start;
+    let at = egui::pos2(rect.left() + ((3.0 - view.0) / (view.1 - view.0)) as f32 * rect.width(), rows[1].center().y + 20.0);
+    h.frames_with(2, vec![egui::Event::PointerMoved(at)]);
+    h.frames_with(1, vec![primary(at, true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(at + egui::vec2(12.0, 0.0))]);
+    let (before, was, rev) = (looks(), start(&h), h.app.session.as_ref().unwrap().revision);
+    for k in 2..12 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(at + egui::vec2(12.0 * k as f32, 0.0))]);
+    }
+    assert!(start(&h) > was && h.app.session.as_ref().unwrap().revision > rev + 5, "(the clip is dragged: {was} to {})", start(&h));
+    assert_eq!(looks(), before, "no setting is looked at");
+    // let go: one step, and each lane's own setting once
+    h.frames_with(3, vec![primary(at + egui::vec2(132.0, 0.0), false)]);
+    assert!((1..=20).contains(&(looks() - before)), "{} looks", looks() - before);
+    // an opened session's lanes reach their settings too
+    let d = test_dir("open989");
+    let path = d.join("s.acsession");
+    let mut s = missing_plugin_session(1, &[]);
+    s.tracks[0].auto.params[0].max = 1.0;
+    let Effect::Plugin { params, .. } = &mut s.tracks[0].rack[0].effect else { unreachable!() };
+    params[0].1 = 5.0;
+    let mut h = Harness::new(false, true);
+    h.app.session = Some(s);
+    h.app.session.as_mut().unwrap().path = Some(path.clone());
+    h.app.save_session(false);
+    let mut h = Harness::new(false, false);
+    h.app.try_load_session(&path).expect("opens");
+    assert_eq!(first_lane(h.app.session.as_ref().unwrap()), ("Gone: knob 0".to_string(), 0.0, 5.0, vec![]), "opened");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// ISSUES #974: the Show Envelopes menu lists a lane drawn in Hz under that name, and one of divides
@@ -1322,7 +1417,7 @@ fn issue974_the_menu_names_a_lane_for_what_it_holds() {
             (s.tracks[0].rack, s.tracks[0].auto.params) = (old.rack, old.auto.params);
             s.tracks[0].auto.params[0].env = lane;
         });
-        h.app.session.as_mut().unwrap().touch();
+        h.app.session_push("Drawn");
         let click = |h: &mut crate::tests_app::Harness, text: &str, but: &[egui::Rect]| {
             let r = h.painted_texts().into_iter().find(|(t, r)| t == text && !but.contains(r)).unwrap_or_else(|| panic!("{text}")).1;
             h.click(r.center());

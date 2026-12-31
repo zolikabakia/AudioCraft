@@ -54,8 +54,7 @@ impl App {
         let Some(session) = self.session.take() else {
             return false;
         };
-        let mut waiting = std::mem::take(&mut self.pending_placements);
-        waiting.iter_mut().for_each(|w| w.asked = false);
+        let waiting = std::mem::take(&mut self.pending_placements);
         self.forget_session_work();
         self.close_session_windows();
         let video = self.take_session_video();

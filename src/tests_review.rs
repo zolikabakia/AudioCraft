@@ -8396,6 +8396,7 @@ fn issue405_split_parts_keep_fades_that_fit() {
 fn issue403_a_huge_group_id_is_renumbered() {
     let mut s = crate::session::Session::new("S", 48000, 1);
     s.tracks[0].id = 7;
+    s.tracks[0].clips = (1..=3).map(|id| crate::session::Clip::test(id, 1, id as f64, 1.0)).collect();
     s.groups.insert(1, u64::MAX);
     s.groups.insert(2, u64::MAX);
     s.groups.insert(3, 20);

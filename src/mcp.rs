@@ -659,6 +659,7 @@ pub struct McpPending {
     pub reply: mpsc::Sender<Option<Value>>,
     pub at: Instant,
     pub what: String,
+    pub acts_on: ActsOn,
     /// When the request came in: past `REPLY_WAIT` its client was told 504 (and may have sent
     /// it again), so Allow never runs it (ISSUES.md #389).
     pub arrived: Instant,
@@ -704,13 +705,19 @@ pub struct McpState {
 pub struct HeldEdit {
     pub req: McpRequest,
     pub at: Instant,
-    /// What it names by a number, and the id of what that was when the edit arrived.
-    pub named: Vec<(Place, Option<u64>)>,
+    pub acts_on: ActsOn,
 }
 
-/// What a number in a tool's arguments counts: a track, a clip on one, or an effect in a rack.
+/// What an edit acts on, and the id of each when the edit arrived.
+pub type ActsOn = Vec<(Place, Option<u64>)>;
+
+/// What an edit acts on: the open session, the open file or the editor on screen, and what the
+/// numbers in its arguments count: a track, a clip on one, or an effect in a rack.
 #[derive(Clone, Copy)]
 pub enum Place {
+    Session,
+    File,
+    Editor,
     Track(usize),
     Clip(usize, usize),
     Slot(crate::rack::RackTarget, usize),
@@ -1126,12 +1133,13 @@ impl App {
         // held again (a long drag held them until it ended; REVIEW item 79)
         if !dragging || self.mcp.held.front().is_some_and(|h| h.at.elapsed() > HOLD_WHILE_DRAGGING) {
             // one whose own numbers mean something else by now (the drag moved it) would change the
-            // wrong track, clip or effect: it is refused (ISSUES #970, #985, #986)
+            // wrong track, clip or effect, and one meant for another session or file that one: it is
+            // refused (ISSUES #970, #985, #986, #990)
             for h in std::mem::take(&mut self.mcp.held) {
-                if h.named.iter().all(|(p, id)| self.id_at(*p) == *id) {
+                if self.still_there(&h.acts_on) {
                     ready.push(h.req);
                 } else {
-                    let _ = h.req.reply.send(refuse(&h.req.msg, "the tracks, clips or effects changed while this waited for the person's drag to end, so its numbers may mean others now: call list_tracks and ask again"));
+                    let _ = h.req.reply.send(refuse(&h.req.msg, "while this waited for the person's drag to end, another session or file was opened, or its numbers came to mean other tracks, clips or effects: call list_tracks and ask again"));
                 }
             }
         }
@@ -1168,6 +1176,7 @@ impl App {
                 Some(what) => {
                     self.mcp_log(format!("waiting for you: {what}"));
                     self.mcp.pending.push_back(McpPending {
+                        acts_on: self.acts_on(&req.msg),
                         msg: req.msg,
                         reply: req.reply,
                         at: Instant::now(),
@@ -1358,8 +1367,8 @@ impl App {
     }
 
     /// Run an allowed change, unless the session changed while the person was asked (a track
-    /// deleted or renamed): what would run is then no longer what was shown, and it is refused
-    /// (REVIEW item 212).
+    /// deleted or renamed, another session opened): what would run is then no longer what was shown,
+    /// and it is refused (REVIEW item 212, ISSUES #990).
     fn mcp_run_allowed(&mut self, p: McpPending, ctx: &egui::Context) {
         // its client was told 504 and may have sent it again: never run twice (ISSUES.md #389)
         if p.arrived.elapsed() >= REPLY_WAIT {
@@ -1368,7 +1377,7 @@ impl App {
             return;
         }
         let now = self.mcp_waits_for_person_unchecked(&p.msg);
-        if now.is_some() && now.as_deref() != Some(p.what.as_str()) {
+        if now.is_some() && now.as_deref() != Some(p.what.as_str()) || !self.still_there(&p.acts_on) {
             self.mcp_log(format!("refused (the session or the script changed): {}", p.what));
             let _ = p.reply.send(refuse(&p.msg, "the session or the script changed while the person was asked; look again and ask again"));
             return;
@@ -2056,20 +2065,31 @@ impl App {
         }
     }
 
-    /// The id of the track, clip or effect at `p` now.
+    /// The id of what is at `p` now.
     fn id_at(&self, p: Place) -> Option<u64> {
         let track = |i: usize| self.session.as_ref()?.tracks.get(i);
         match p {
+            Place::Session => self.session.as_ref().map(|s| s.uid),
+            Place::File => self.cur().map(|f| f.id),
+            Place::Editor => Some(u64::from(self.mode == crate::app::Mode::Multitrack)),
             Place::Track(i) => track(i).map(|t| t.id),
             Place::Clip(i, c) => track(i)?.clips.get(c).map(|c| c.id),
             Place::Slot(rack, k) => self.rack_get(rack)?.1.get(k).map(|e| e.uid),
         }
     }
 
-    /// Everything the edits in `msg` name by a number. A script may count any track and clip there is.
-    fn places_named(&self, msg: &Value) -> Vec<Place> {
+    /// Everything the calls in `msg` act on. A script may count any track and clip there is.
+    fn acts_on(&self, msg: &Value) -> ActsOn {
         let mut v = vec![];
         for (name, args) in each_request(msg).iter().filter_map(tool_call) {
+            // (only looking, the Script window, the workspace and the looks belong to no session)
+            let settings = matches!(args["id"].as_str(), Some(id) if id.starts_with("window.") || matches!(id, "view.theme_toggle" | "view.spectral_log"));
+            if call_level(&name, &args).is_some_and(|l| l >= 1) && name != "write_script" && !settings {
+                let by_editor = matches!(name.as_str(), "add_marker" | "run_command" | "set_playhead" | "set_selection") && !runs_script(&name, &args);
+                let on_file = if by_editor { self.mode == crate::app::Mode::Waveform } else { args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file")) };
+                v.extend(by_editor.then_some(Place::Editor));
+                v.push(if on_file { Place::File } else { Place::Session });
+            }
             if runs_script(&name, &args) {
                 for (i, t) in self.session.iter().flat_map(|s| &s.tracks).enumerate() {
                     v.push(Place::Track(i));
@@ -2081,13 +2101,18 @@ impl App {
             v.extend(number("track").zip(number("clip")).map(|(t, c)| Place::Clip(t, c)));
             v.extend(self.mcp_rack(&args).ok().zip(number("slot")).map(|(rack, k)| Place::Slot(rack, k)));
         }
-        v
+        v.into_iter().map(|p| (p, self.id_at(p))).collect()
+    }
+
+    /// Is everything an edit acts on still what it was when it arrived?
+    fn still_there(&self, acts_on: &ActsOn) -> bool {
+        acts_on.iter().all(|(p, id)| self.id_at(*p) == *id)
     }
 
     /// Keep an edit for when the person lets the mouse go (`at`: since when it waits).
     pub(crate) fn hold_edit(&mut self, req: McpRequest, at: Instant) {
-        let named = self.places_named(&req.msg).into_iter().map(|p| (p, self.id_at(p))).collect();
-        self.mcp.held.push_back(HeldEdit { req, at, named });
+        let acts_on = self.acts_on(&req.msg);
+        self.mcp.held.push_back(HeldEdit { req, at, acts_on });
     }
 
     /// The rack a tool's arguments name (see `mcp_rack`), its `slot` and its effects, the slot
@@ -3126,7 +3151,7 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
     let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
     let (n, curved, what, key) = {
         // every keyframe there goes: a lane drawn in an old setting's unit is one of what its
-        // setting is now before it gets new ones (ISSUES #974)
+        // setting is now before it gets new ones, and reaches its value (ISSUES #974, #987)
         let e = env_target(s, args, &param, true)?;
         e.env.clear();
         e.hs.clear();

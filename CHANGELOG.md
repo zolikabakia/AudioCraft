@@ -10,6 +10,33 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.7 (2026-12-31)
+
+Fixes for what the review of 1.7.6 found, all of them side effects of its fixes.
+
+### Fixed: AI assistants
+- An assistant's change that waits, for the end of your drag or for your Allow, is refused when you have
+  gone to another session, file or editor meanwhile: it went into the one you had just opened (#986, #990).
+
+### Fixed: automation
+- An automation lane that is drawn anew keeps its high and low values when the plug-in is missing or not
+  scanned yet; they were cut to the range from 0 to 1 (#987, #988).
+- Dragging a clip no longer stutters in a session with automation lanes without keyframes on plug-ins
+  with many settings (#989).
+
+### Fixed: sessions
+- After a session is opened again, a new clip is in no old clip group (#991).
+- A bus in a damaged session file, where another track has the same id, keeps its sound (#984, #992).
+- Closing a Sample Rate Mismatch question leaves out its own file at once, says so in the status bar, and
+  has no part in the next file's question (#993).
+
+### Code removed
+- The separate mark for a waiting file that is being asked about, and what set, reset and compared it.
+- The look through all of an effect's settings, in every frame of a drag, for each lane without keyframes.
+- No code that makes sound was changed: 225 renders (every effect at three settings, and a session with
+  busses, sends, automation, track groups and clip groups, also saved and opened again) are identical to
+  the last bit to 1.7.6's.
+
 ## 1.7.6 (2026-12-31)
 
 Fixes for what the review of 1.7.5 found. Putting files into a session has fewer rules than before, and

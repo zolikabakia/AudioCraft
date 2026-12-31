@@ -1354,8 +1354,8 @@ impl App {
                     });
                     });
                 }
-                Dialog::RateMismatch { file_id, choice } => {
-                    let (fname, (frate, fbits)) = self.file(*file_id).map(|f| (f.name.clone(), f.format())).unwrap_or_default();
+                Dialog::RateMismatch { waiting, choice } => {
+                    let (fname, (frate, fbits)) = self.file(waiting.file).map(|f| (f.name.clone(), f.format())).unwrap_or_default();
                     let (srate, sbits) = self.session.as_ref().map(|s| (s.rate, s.bits)).unwrap_or((48000, 32));
                     let bt = |b: u16| if b == 32 { "32-bit (float)".to_string() } else { format!("{b}-bit") };
                     let empty = self.session.as_ref().is_none_or(|s| s.is_empty());
@@ -2360,6 +2360,9 @@ impl App {
         if matches!(dlg, Dialog::Effect { .. }) && (!open || close) && !ok {
             self.end_effect_preview();
         }
+        if (!open || close) && !ok {
+            self.closed_unanswered(&dlg);
+        }
         if open && !close {
             self.dialog = Some(dlg);
         }
@@ -2492,13 +2495,12 @@ impl App {
                 self.forget_track_picks();
                 self.session_push("Delete Group");
             }
-            Dialog::RateMismatch { file_id, choice } => {
-                // (closed unanswered, the file is left out; with its track gone nothing is changed
-                // for it: ISSUES #976)
-                if let Some(k) = self.asked_about().filter(|_| *choice > 0) {
+            Dialog::RateMismatch { waiting, choice } => {
+                // (with its track gone nothing is changed for the file: ISSUES #976)
+                if let Some(k) = self.place_of(waiting) {
                     let (srate, sbits) = self.session.as_ref().map_or((48000, 32), |s| (s.rate, s.bits));
-                    let (frate, fbits) = self.file(*file_id).map_or((srate, 32), |f| f.format());
-                    if *choice == 1 && let Some(f) = self.file_mut(*file_id) {
+                    let (frate, fbits) = self.file(waiting.file).map_or((srate, 32), |f| f.format());
+                    if *choice == 1 && let Some(f) = self.file_mut(waiting.file) {
                         if frate != srate {
                             let d = f.data.conform(srate, f.data.channels());
                             f.push("Convert Sample Rate", d);

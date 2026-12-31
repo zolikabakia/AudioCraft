@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-31: 130 open issues** (8 High, 78 Medium, 44 Low; 14 open, 15 fixed in part, 101 fixed and not verified yet).
+**On 2026-12-31: 130 open issues** (8 High, 78 Medium, 44 Low; 8 open, 12 fixed in part, 110 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -39,9 +39,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 970 | MCP | Medium | An assistant's edit can hit the wrong track when a late file lands | Fixed | 2026-12-31 | 2026-12-31 |
 | 980 | MCP | Medium | An assistant's edit can hit the wrong track when a file fails and its track is removed | Fixed | 2026-12-31 | 2026-12-31 |
 | 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Fixed | 2026-12-31 | 2026-12-31 |
-| 986 | MCP | Low | Held edits that name no track are refused when the person reorders tracks | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 988 | MCP | Medium | An assistant that redraws an automation lane can have its values cut to a smaller range | Open | 2026-12-31 |  |
-| 990 | MCP | Medium | An assistant's held edit can run in another session when the person switches meanwhile | Open | 2026-12-31 |  |
+| 986 | MCP | Low | Held edits that name no track are refused when the person reorders tracks | Fixed | 2026-12-31 | 2026-12-31 |
+| 988 | MCP | Medium | An assistant that redraws an automation lane can have its values cut to a smaller range | Fixed | 2026-12-31 | 2026-12-31 |
+| 990 | MCP | Medium | An assistant's held edit can run in another session when the person switches meanwhile | Fixed | 2026-12-31 | 2026-12-31 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -80,8 +80,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 967 | Effects and plug-ins | Medium | An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set | Fixed | 2026-12-31 | 2026-12-31 |
 | 973 | Effects and plug-ins | Medium | Two slow lanes on one effect: the second stands still while the first moves | Fixed | 2026-12-31 | 2026-12-31 |
 | 974 | Effects and plug-ins | Medium | New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values | Fixed | 2026-12-31 | 2026-12-31 |
-| 987 | Effects and plug-ins | Low | An automation lane without keyframes keeps an outdated range after its setting is raised past it | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 989 | Effects and plug-ins | Medium | Dragging a clip can stutter when a session has automation lanes without keyframes | Open | 2026-12-31 |  |
+| 987 | Effects and plug-ins | Low | An automation lane without keyframes keeps an outdated range after its setting is raised past it | Fixed | 2026-12-31 | 2026-12-31 |
+| 989 | Effects and plug-ins | Medium | Dragging a clip can stutter when a session has automation lanes without keyframes | Fixed | 2026-12-31 | 2026-12-31 |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -117,10 +117,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 981 | Interface | Medium | A file that fails to read closes the Rack Effect window open on another track | Fixed | 2026-12-31 | 2026-12-31 |
 | 982 | Interface | Low | One Undo after inserting several files already read leaves an empty track | Fixed | 2026-12-31 | 2026-12-31 |
 | 983 | Interface | Low | A track removed while its border or colour strip is dragged can leave the drag switched on | Fixed | 2026-12-31 | 2026-12-31 |
-| 984 | Interface | Low | Two tracks with the same id in a session file share their controls | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 991 | Interface | Medium | After a session is reopened, the first new clip can belong to an old clip group | Open | 2026-12-31 |  |
-| 992 | Interface | Low | Opening a damaged session with a repeated track id can lose a bus's sound | Open | 2026-12-31 |  |
-| 993 | Interface | Low | A cancelled Sample Rate Mismatch question can come back to close another file's question | Open | 2026-12-31 |  |
+| 984 | Interface | Low | Two tracks with the same id in a session file share their controls | Fixed | 2026-12-31 | 2026-12-31 |
+| 991 | Interface | Medium | After a session is reopened, the first new clip can belong to an old clip group | Fixed | 2026-12-31 | 2026-12-31 |
+| 992 | Interface | Low | Opening a damaged session with a repeated track id can lose a bus's sound | Fixed | 2026-12-31 | 2026-12-31 |
+| 993 | Interface | Low | A cancelled Sample Rate Mismatch question can come back to close another file's question | Fixed | 2026-12-31 | 2026-12-31 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -559,13 +559,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 986. Held edits that name no track are refused when the person reorders tracks (Low)
 
-- **Status:** Fixed in part, see #990
-- **Fixed:** 2026-12-31, 1.7.6: with #985: an edit that names nothing by a number runs. Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for` (Add a marker while a track moves).
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: an edit that names nothing by a number still runs after the person reorders tracks, but not in another session, file or editor (#990). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `issue970_a_held_edit_finds_the_track_it_was_meant_for`.
+- **Fixed before, in part:** 2026-12-31, 1.7.6: with #985: an edit that names nothing by a number runs. Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for` (Add a marker while a track moves).
 - **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
 - **Note:** 2026-12-31, validation (the review session, not the fixer) at `e4f77a5c`: an edit that names nothing by a number now runs in another session too, when the person switches meanwhile.
 - **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #990
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1130` (#970's fix goes too far): the track order is checked for every held message, whatever its arguments.
 
@@ -573,11 +574,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** See #985. **Test:** the failure above, failing without the fix.
 
-### - [ ] 988. An assistant that redraws an automation lane can have its values cut to a smaller range (Medium)
+### - [x] 988. An assistant that redraws an automation lane can have its values cut to a smaller range (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: a range that goes only by a setting's value now (a plug-in that is missing or not scanned yet) widens a lane's range and never narrows it (`Track::refit_lanes`). Test: `tests_fxcraft::issue988_a_lane_drawn_anew_keeps_its_values` (redrawn by an assistant, by a script, and cleared by the person).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2026-12-31: other than the plan: the plan told a lane cleared to be redrawn from one that is empty. This is one rule for both, by what is known about the setting: a lane the person clears and draws again would have lost its range the same way. A setting whose own range is known gives the lane that range, as before.
 
 `src/mcp.rs:3134` (#987's fix): `op_set_automation` clears the keyframes, and `refit_empty_lanes` then replaces the lane's range for any effect, where 1.7.5 did so only for old Bit Crusher rates. A setting of unknown range (an imported or missing plug-in, or one not scanned yet) gets only 0 to max(1, its value now).
 
@@ -585,11 +589,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** When a lane is cleared only to be redrawn, it gets a new name and range only if it is an old rate lane; otherwise it keeps its range, widened to hold the setting's value now. **Test:** the failure above, failing without the fix. Also the opposite case of #987 (setting at 5, lane 0..1).
 
-### - [ ] 990. An assistant's held edit can run in another session when the person switches meanwhile (Medium)
+### - [x] 990. An assistant's held edit can run in another session when the person switches meanwhile (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: a waiting edit remembers what it acts on: the session (its `uid`), the file, the editor on screen, and what it names by a number; when one of them is another by then it is refused (`App::acts_on`, `still_there`). The Script window's text, the workspace windows and the looks belong to none and run. The same check stands at Allow, where a change waited just as long. Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session` (14 cases, each held by a drag and waiting for Allow, sent as real messages).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1130` (#986's fix goes too far): the check compares only track, clip and effect ids, and never the session's own `uid`. Edits with track numbers can slip through too, as ids are counted afresh in each session, so track 0 can have the same id in both.
 
@@ -1179,13 +1185,14 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 987. An automation lane without keyframes keeps an outdated range after its setting is raised past it (Low)
 
-- **Status:** Fixed in part, see #988
-- **Fixed:** 2026-12-31, 1.7.6: every effect lane without keyframes takes the name and range of its setting after each edit (`Track::refit_lanes`, called for every change of a rack by `Session::touch`); the rule for an old rate in Hz stays for lanes with keyframes. Test: `tests_fxcraft::issue987_an_empty_lane_reaches_its_settings_value`.
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: lanes without keyframes still follow their setting, at each undo step (#989), and where a setting's own range is not known the lane's is only ever widened (#988). Test: `tests_fxcraft::issue987_an_empty_lane_reaches_its_settings_value`, `issue988_a_lane_drawn_anew_keeps_its_values`.
+- **Fixed before, in part:** 2026-12-31, 1.7.6: every effect lane without keyframes takes the name and range of its setting after each edit (`Track::refit_lanes`, called for every change of a rack by `Session::touch`); the rule for an old rate in Hz stays for lanes with keyframes. Test: `tests_fxcraft::issue987_an_empty_lane_reaches_its_settings_value`.
 - **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
 - **Note:** 2026-12-31, validation (the review session, not the fixer) at `e4f77a5c`: a lane redrawn by an assistant can lose its larger range, and the refit now runs on every edit (#989).
 - **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #988
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:721` (#974's fix): the removed `refit_empty_lanes` refreshed the name and range of every empty lane on each rack change; `rename_rate_lanes` does so only for lanes whose label ends in `sample_rate`.
 
@@ -1193,11 +1200,14 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** `name_empty_lanes` refreshes every empty effect lane, called from `rack_set` too as before 1.7.5; the rule for old rates stays for lanes with keyframes only. **Test:** the failure above, failing without the fix.
 
-### - [ ] 989. Dragging a clip can stutter when a session has automation lanes without keyframes (Medium)
+### - [x] 989. Dragging a clip can stutter when a session has automation lanes without keyframes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: lanes without keyframes are refitted once per undo step (`App::session_push`) and when a session opens, no more by `Session::touch` in each frame of a drag; each looks up only its own setting (`Effect::auto_range`). Test: `tests_fxcraft::issue989_a_clip_drag_looks_at_no_settings` (a real clip drag with ten empty lanes on a plug-in with 2,000 settings).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2026-12-31: other than the plan: the plan named the places that refit one by one (a rack set, a lane made or shown, its last keyframe gone). Each of them ends in an undo step, so the refit stands there once, and a new place cannot be forgotten. A redraw by an assistant or a script still refits by itself, as it makes several edits in one step.
 
 `src/session.rs:1251` (#987's fix): `touch` calls `refit_empty_lanes`, which calls `auto_params()` once per empty effect lane. `touch` runs on every frame of a drag, and `auto_params` turns a built-in effect into JSON or searches a plug-in's whole parameter list for each parameter.
 
@@ -1730,13 +1740,14 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 984. Two tracks with the same id in a session file share their controls (Low)
 
-- **Status:** Fixed in part, see #992
-- **Fixed:** 2026-12-31, 1.7.6: a session that is opened gets its ids repaired in one place (`Session::repair_ids`): the later ones of tracks or clips with the same id get a fresh one, a clip stays in its clip group, and new ids come after them all. Test: `tests_groups::issue984_repeated_ids_in_a_file_are_repaired`.
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: the ids of a session that is opened are repaired as before, but a bus keeps its id (#992) and no id left over from a deleted clip is given out (#991). Test: `tests_groups::issue984_repeated_ids_in_a_file_are_repaired`, and those of #991 and #992.
+- **Fixed before, in part:** 2026-12-31, 1.7.6: a session that is opened gets its ids repaired in one place (`Session::repair_ids`): the later ones of tracks or clips with the same id get a fresh one, a clip stays in its clip group, and new ids come after them all. Test: `tests_groups::issue984_repeated_ids_in_a_file_are_repaired`.
 - **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
 - **Note:** 2026-12-31, validation (the review session, not the fixer) at `e4f77a5c`: a repeated id that belongs to a bus is changed without the outputs and sends that name it; and the id counter starts one too low (#991).
 - **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #992
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/ui_multi.rs:2412`: control ids are made from `track.id` alone, but loading an .acsession never checks that track ids are unique: `try_load_session` only takes the highest id, and `normalize_track_groups` repairs group ids only.
 
@@ -1744,11 +1755,13 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Give repeated track ids (and clip ids, if they have the same problem) a fresh id when a session is loaded, in the place that repairs the groups, as each repair of a damaged file. **Test:** the failure above, failing without the fix.
 
-### - [ ] 991. After a session is reopened, the first new clip can belong to an old clip group (Medium)
+### - [x] 991. After a session is reopened, the first new clip can belong to an old clip group (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: when a session opens, what is left of deleted clips in its clip groups goes before new ids are counted (`Session::repair_ids`); while it is open the entries stay, as Undo needs them. Test: `tests_groups::issue991_a_new_clip_is_in_no_old_group` (a deleted group member, and with it a repeated clip id).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:1188` (#984's fix): `repair_ids` sets `next_id = top`, and `top` ignores the keys of `groups`, which deleting a clip never removes. Before, the id just above the highest was never handed out. The ids given to repeated clips have the same problem.
 
@@ -1756,11 +1769,13 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** When a session opens, first drop the group entries whose clip is gone (nothing refers to them), then count every id left, keys included. If undo needs them while a session is open, leave them there. **Test:** the failure above, failing without the fix. With a deleted group member, and with a repeated clip id.
 
-### - [ ] 992. Opening a damaged session with a repeated track id can lose a bus's sound (Low)
+### - [x] 992. Opening a damaged session with a repeated track id can lose a bus's sound (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: of tracks with the same id a bus keeps it, the first one where there are two (`Session::repair_ids`), so outputs and sends still reach it. Test: `tests_groups::issue992_a_bus_with_a_repeated_id_keeps_its_sound` (the mixdown is the same as with ids of their own).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:1177` (#984's fix): when the later of the two tracks is a bus, it gets a fresh id, but the outputs and sends that name it as "bus:<id>" are not changed. Routing looks for a track with that id that is a bus, so it worked before the repair.
 
@@ -1768,11 +1783,13 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** The bus keeps the id when only one of the tracks with it is a bus; two buses with one id: the first keeps it, as routing found that one. **Test:** the failure above, failing without the fix. Compare the mixdown before and after opening.
 
-### - [ ] 993. A cancelled Sample Rate Mismatch question can come back to close another file's question (Low)
+### - [x] 993. A cancelled Sample Rate Mismatch question can come back to close another file's question (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2026-12-31, 1.7.7: the question holds the waiting file it is about, and the separate `asked` mark is gone: a file whose question closes without an answer is left out right there (`App::closed_unanswered`). Test: `tests_groups::issue993_a_cancelled_question_is_over` (Escape, and closed by AudioCraft).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/app.rs:6121`: `asking` is read again for each waiting file and does not check which file the question is about. If an earlier file in the list raises its own question in the same pass, the cancelled one looks as if its question were still up.
 

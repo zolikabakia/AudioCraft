@@ -717,6 +717,8 @@ impl Track {
 
     /// Every effect lane without keyframes takes the name and the range its setting has now: none is
     /// drawn in an old one's unit, or stops short of a value raised since (ISSUES #967, #974, #987).
+    /// A range that only goes by the setting's value (a plug-in that is missing or not scanned yet)
+    /// widens the lane's and never narrows it: keyframes drawn anew keep their values (ISSUES #988).
     /// One with keyframes keeps its own (`played_rack` plays an old Bit Crusher's rate in Hz as
     /// that), but in a session just `loaded`, where 1.7.3 may have drawn divides on a lane still
     /// named for the rate: such a lane never leaves the divides' range.
@@ -725,10 +727,11 @@ impl Track {
         for p in self.auto.params.iter_mut().filter(|p| p.env.is_empty() || loaded && old(&p.label)) {
             let Some((slot, path)) = fx_place(&p.key) else { continue };
             let Some(e) = self.rack.get(slot).map(|s| &s.effect).filter(|e| e.name() == p.fx_name) else { continue };
-            let now = e.auto_params().into_iter().find(|q| q.0 == path && q.3.is_finite() && q.4.is_finite());
-            if let Some((_, label, _, lo, hi)) = now
-                && (p.env.is_empty() || !old(&label) && p.env.iter().all(|k| (lo..=hi).contains(&k.1)))
-            {
+            let Some((label, mut lo, mut hi, own)) = e.auto_range(path).filter(|q| q.1.is_finite() && q.2.is_finite()) else { continue };
+            if p.env.is_empty() || !old(&label) && p.env.iter().all(|k| (lo..=hi).contains(&k.1)) {
+                if !own {
+                    (lo, hi) = (lo.min(p.min), hi.max(p.max));
+                }
                 (p.label, p.min, p.max) = (format!("{}: {label}", p.fx_name), lo, hi);
             }
         }
@@ -1153,8 +1156,12 @@ impl Session {
     /// ids past `MAX_ID` get fresh small ones (clips that shared one keep sharing), as with a group
     /// id of u64::MAX every new track and clip got that same id, and deleting one removed both
     /// (ISSUES #403); so do the later ones of tracks or clips with the same id, which shared their
-    /// controls (ISSUES #984). A repeated clip stays in its group.
+    /// controls (ISSUES #984). A bus keeps its id before other tracks, as outputs and sends name it
+    /// by that (ISSUES #992); a repeated clip stays in its group. What is left of a deleted clip in
+    /// the groups goes: a new clip given its id was in the group (ISSUES #991).
     fn repair_ids(&mut self) {
+        let clips: std::collections::HashSet<u64> = self.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+        self.groups.retain(|c, _| clips.contains(c));
         let fine = |x: u64| x <= MAX_ID;
         let mut top = self
             .tracks
@@ -1173,9 +1180,11 @@ impl Session {
             });
         }
         let mut seen = std::collections::HashSet::new();
-        for t in self.tracks.iter_mut().filter(|t| !seen.insert(t.id)) {
-            top += 1;
-            t.id = top;
+        for bus in [true, false] {
+            for t in self.tracks.iter_mut().filter(|t| t.bus == bus && !seen.insert(t.id)) {
+                top += 1;
+                t.id = top;
+            }
         }
         seen.clear();
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| !seen.insert(c.id)) {
@@ -1248,7 +1257,6 @@ impl Session {
         // every edit leaves the track groups whole (a group's members side by side, no empty
         // group); free for a session without groups
         self.normalize_track_groups();
-        self.refit_empty_lanes();
     }
 
     /// Is there no clip on any track?
@@ -1257,8 +1265,8 @@ impl Session {
     }
 
     /// Lanes without keyframes are named, and have the range, for what their setting is now
-    /// (`Track::refit_lanes`). `touch` does it after every edit; only an edit made in several steps
-    /// asks for it itself.
+    /// (`Track::refit_lanes`). Done for every undo step (`App::session_push`), not by `touch`, which
+    /// runs in each frame of a drag (ISSUES #989); only an edit made in several steps asks for it itself.
     pub fn refit_empty_lanes(&mut self) {
         self.tracks.iter_mut().for_each(|t| t.refit_lanes(false));
     }
