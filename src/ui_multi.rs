@@ -3954,7 +3954,8 @@ impl App {
                         continue;
                     }
                     let editing = a.param == 2 && a.sel == prm.key;
-                    let kind = crate::lanes::kind_of(prm);
+                    let look = t.lane_look(prm);
+                    let kind = crate::lanes::kind_of(prm, &look);
                     let base = crate::lanes::param_color(pi);
                     let col = if !read {
                         crate::theme::gray(120)
@@ -3963,7 +3964,7 @@ impl App {
                     } else {
                         base.gamma_multiply(0.45)
                     };
-                    let empty = crate::lanes::static_value(t, &prm.key).unwrap_or(prm.min);
+                    let empty = look.value.unwrap_or(look.min);
                     let y_of = |v: f32| crate::keys::y_of(kind, r, v);
                     let line =
                         env_line(&prm.env, &prm.hs, &x_of, &y_of, r.left(), r.right(), empty);
@@ -3975,7 +3976,7 @@ impl App {
                         lp.text(
                             pos2(r.left() + 6.0, r.bottom() - 3.0),
                             egui::Align2::LEFT_BOTTOM,
-                            &prm.label,
+                            &look.label,
                             FontId::proportional(9.5),
                             col,
                         );

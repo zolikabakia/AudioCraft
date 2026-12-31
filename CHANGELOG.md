@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.8 (2026-12-31)
+
+Fixes for what the review of 1.7.7 found. An automation lane without keyframes no longer keeps a name and a
+range that can go out of date: they come from its setting, and become the lane's own at its first keyframe.
+
+### Fixed: automation
+- A lane without keyframes always goes as far as its setting does now: also after Undo or Redo, when its
+  plug-in is found later, and when the setting was far higher for a moment (#989, #999, #1000).
+- While a plug-in is missing or not scanned yet, a lane that was saved with its range keeps that one (#998).
+- A keyframe added or drawn anew by an assistant or a script is not cut to a guessed range (#988, #995).
+- A lane in a damaged session whose range is no number can be used (#994).
+
+### Changed: how far lanes go
+- Lanes of AudioCraft's own effects now go as far as the knob in the effect's window. Among them:
+  Multiband Compressor thresholds, DeEsser Reduction, the noise reductions' Amount and Reduce By, Loudness
+  Meter Target, Phaser Feedback, Simple Filter Gain, Noise Gate, Distortion Drive, DeHummer and Notch
+  width, Analog Delay and Echo times, and the gates of the dynamics effects. An assistant can set these settings
+  just as far. Lanes with keyframes, saved sessions and presets stay as they are.
+
+### Fixed: AI assistants
+- A command that waits goes by what it works on, not by the editor on the screen. Apply Effects Rack is
+  refused when another file was opened meanwhile, and session commands such as Mute All run or are
+  refused by their session (#990, #996, #997).
+- The Allow question names the selection and the playhead the command will use (#997).
+- An assistant is told when an effect no longer has the setting of a lane; it was told that the effect is
+  gone.
+
+### Code removed
+- The refitting of lanes without keyframes (at every undo step, when a session opens and at a redraw), and
+  the second look at a lane that a redraw needed for it.
+- Two of the three lists of a track's own automatable settings, and two of the three places that worked
+  out what a setting is now (`lanes::static_value`, `mcp::automatable`'s own list).
+- The list of exceptions for what an assistant's command works on; one table says it for every command.
+- The renders of every effect at three settings and of a session with busses, sends, automation, track
+  groups and clip groups (77 checksums) are identical to the last bit to 1.7.7's.
+
 ## 1.7.7 (2026-12-31)
 
 Fixes for what the review of 1.7.6 found, all of them side effects of its fixes.

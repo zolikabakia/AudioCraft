@@ -6,7 +6,7 @@
 use crate::curves::{self, Handles, Interp};
 use crate::dsp::Effect;
 use crate::keys::{EnvTarget, VKind};
-use crate::session::{AutoParam, Track};
+use crate::session::{AutoParam, LaneLook, TRACK_LANES, Track};
 use crate::theme;
 use egui::{Color32, Rect, Sense, Stroke, pos2, vec2};
 
@@ -23,42 +23,11 @@ pub fn param_color(i: usize) -> Color32 {
     C[i % C.len()]
 }
 
-pub fn kind_of(p: &AutoParam) -> VKind {
+pub fn kind_of(p: &AutoParam, look: &LaneLook) -> VKind {
     VKind::Lin {
-        min: p.min,
-        max: p.max.max(p.min + 1e-3),
+        min: look.min,
+        max: look.max.max(look.min + 1e-3),
         binary: p.binary(),
-    }
-}
-
-/// The value a parameter has without automation (the fader, switch or effect setting).
-pub fn static_value(tr: &Track, key: &str) -> Option<f32> {
-    match key {
-        "mute" => Some(if tr.mute { 1.0 } else { 0.0 }),
-        "rack.in" => Some(tr.fx.in_db),
-        "rack.out" => Some(tr.fx.out_db),
-        "rack.mix" => Some(tr.fx.mix),
-        "rack.power" => Some(if tr.fx.power { 1.0 } else { 0.0 }),
-        k => {
-            if let Some(path) = k.strip_prefix("eq.") {
-                let e = Effect::ParametricEq {
-                    bands: tr.eq.clone(),
-                    master_db: tr.eq_master,
-                };
-                return e
-                    .auto_params()
-                    .into_iter()
-                    .find(|p| p.0 == path)
-                    .map(|p| p.2);
-            }
-            let (slot, path) = crate::session::fx_place(k)?;
-            let s = tr.rack.get(slot)?;
-            s.effect
-                .auto_params()
-                .into_iter()
-                .find(|p| p.0 == path)
-                .map(|p| p.2)
-        }
     }
 }
 
@@ -70,7 +39,7 @@ pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
         "mute" | "rack.in" | "rack.out" | "rack.mix" | "rack.power" => None,
         k => {
             if k.starts_with("eq.") {
-                return static_value(tr, k).is_none().then_some("the Track EQ has no such setting");
+                return tr.setting(k).is_none().then_some("the Track EQ has no such setting");
             }
             let Some((slot, path)) = crate::session::fx_place(k) else {
                 return Some("unknown setting");
@@ -81,7 +50,7 @@ pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
             if s.effect.name() != p.fx_name {
                 return Some("its slot holds another effect");
             }
-            if !s.effect.auto_params().iter().any(|q| q.0 == path) {
+            if s.effect.setting(path).is_none() {
                 return Some("setting not found");
             }
             None
@@ -138,7 +107,8 @@ pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> f32 {
     if !p.env.is_empty() {
         return curves::eval(&p.env, &p.hs, t, p.min, false);
     }
-    static_value(tr, &p.key).unwrap_or(p.min)
+    let look = tr.lane_look(p);
+    look.value.unwrap_or(look.min)
 }
 
 /// The envelope the lane edits (Select): its keyframe target and value scale.
@@ -148,7 +118,7 @@ pub fn edited(tr: &Track) -> (EnvTarget, VKind) {
         2 => match tr.auto.params.iter().position(|p| p.key == tr.auto.sel) {
             Some(i) => (
                 EnvTarget::TrackParam(tr.id, i as u32),
-                kind_of(&tr.auto.params[i]),
+                kind_of(&tr.auto.params[i], &tr.lane_look(&tr.auto.params[i])),
             ),
             None => (EnvTarget::TrackVol(tr.id), VKind::Vol),
         },
@@ -195,7 +165,13 @@ pub fn edited_now(tr: &Track, t: f64) -> f32 {
 
 /// Add a keyframe to the edited envelope (on/off parameters hold their value). Returns its index.
 pub fn add_key(tr: &mut Track, t: f64, v: f32) -> usize {
-    let binary = matches!(edited(tr).1, VKind::Lin { binary: true, .. });
+    let (target, kind) = edited(tr);
+    let binary = matches!(kind, VKind::Lin { binary: true, .. });
+    if let EnvTarget::TrackParam(_, i) = target
+        && tr.auto.params[i as usize].env.is_empty()
+    {
+        tr.settle_lane(i as usize);
+    }
     let (e, h) = edited_env_mut(tr);
     let i = curves::insert_key(e, h, t, v);
     if binary {
@@ -210,9 +186,6 @@ fn param_item(
     tr: &mut Track,
     key: &str,
     label: &str,
-    fx_name: &str,
-    min: f32,
-    max: f32,
 ) -> bool {
     let cur = tr.auto.params.iter().find(|p| p.key == key);
     let shown = cur.map(|p| p.shown).unwrap_or(false);
@@ -229,8 +202,9 @@ fn param_item(
     } else {
         r
     };
-    if r.changed() {
-        let i = tr.auto.param_mut(key, label, fx_name, min, max);
+    if r.changed()
+        && let Some(i) = tr.lane_for(key)
+    {
         tr.auto.params[i].shown = v;
         if v {
             tr.auto.param = 2;
@@ -258,7 +232,7 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
         }
         touched = true;
     }
-    touched |= param_item(ui, tr, "mute", "Mute", "", 0.0, 1.0);
+    touched |= param_item(ui, tr, "mute", "Mute");
     if toggle_main(ui, &mut tr.auto.show_pan, "Pan") {
         if tr.auto.show_pan {
             tr.auto.param = 1;
@@ -278,24 +252,15 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
         egui::ScrollArea::vertical()
             .max_height(360.0)
             .show(ui, |ui| {
-                for (path, label, _, lo, hi) in eq.auto_params() {
-                    touched |= param_item(
-                        ui,
-                        tr,
-                        &format!("eq.{path}"),
-                        &format!("Track EQ: {label}"),
-                        "Parametric Equalizer",
-                        lo,
-                        hi,
-                    );
+                for (path, label, ..) in eq.auto_params() {
+                    touched |= param_item(ui, tr, &format!("eq.{path}"), &format!("Track EQ: {label}"));
                 }
             });
     });
     crate::cmenu::sep(ui);
-    touched |= param_item(ui, tr, "rack.in", "Rack Input", "", -48.0, 24.0);
-    touched |= param_item(ui, tr, "rack.out", "Rack Output", "", -48.0, 24.0);
-    touched |= param_item(ui, tr, "rack.mix", "Rack Mix", "", 0.0, 1.0);
-    touched |= param_item(ui, tr, "rack.power", "Rack Power", "", 0.0, 1.0);
+    for (key, label, ..) in TRACK_LANES.iter().filter(|l| l.0 != "mute") {
+        touched |= param_item(ui, tr, key, label);
+    }
     // (parameter path, name, value, low, high)
     type Params = Vec<(String, String, f32, f32, f32)>;
     let effects: Vec<(usize, String, Params, bool)> = tr
@@ -330,16 +295,8 @@ pub fn show_envelopes_menu(ui: &mut egui::Ui, tr: &mut Track) -> bool {
             egui::ScrollArea::vertical()
                 .max_height(360.0)
                 .show(ui, |ui| {
-                    for (path, label, _, lo, hi) in params.iter() {
-                        touched |= param_item(
-                            ui,
-                            tr,
-                            &format!("fx.{slot}.{path}"),
-                            &format!("{name}: {label}"),
-                            &name,
-                            *lo,
-                            *hi,
-                        );
+                    for (path, label, ..) in params.iter() {
+                        touched |= param_item(ui, tr, &format!("fx.{slot}.{path}"), &format!("{name}: {label}"));
                     }
                 });
         });
@@ -362,7 +319,8 @@ pub fn select_combo(
             .params
             .iter()
             .find(|p| p.key == tr.auto.sel)
-            .map(|p| if lane_problem_kept(tr, p, revision).is_some() { format!("\u{26a0} {}", p.label) } else { p.label.clone() })
+            .map(|p| (lane_problem_kept(tr, p, revision), tr.lane_look(p).label))
+            .map(|(problem, label)| if problem.is_some() { format!("\u{26a0} {label}") } else { label })
             .unwrap_or_else(|| "Volume".into()),
         _ => "Volume".to_string(),
     };
@@ -384,9 +342,10 @@ pub fn select_combo(
                 .params
                 .iter()
                 .filter(|p| p.shown)
-                .map(|p| match lane_problem_kept(tr, p, revision) {
-                    Some(why) => (p.key.clone(), format!("\u{26a0} {} ({why}: not applied)", p.label)),
-                    None => (p.key.clone(), p.label.clone()),
+                .map(|p| (p, tr.lane_look(p).label))
+                .map(|(p, label)| match lane_problem_kept(tr, p, revision) {
+                    Some(why) => (p.key.clone(), format!("\u{26a0} {label} ({why}: not applied)")),
+                    None => (p.key.clone(), label),
                 })
                 .collect();
             if !shown.is_empty() {

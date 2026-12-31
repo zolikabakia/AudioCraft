@@ -3304,7 +3304,6 @@ impl App {
                 return;
             }
             s.touch();
-            s.refit_empty_lanes();
             // the same content as the current step (the safety net already recorded this
             // edit as "Edit"): name that step instead of adding an identical one, which would
             // make the next Ctrl+Z appear to do nothing

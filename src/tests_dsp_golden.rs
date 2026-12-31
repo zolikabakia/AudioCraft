@@ -180,7 +180,9 @@ fn menu_all() -> Value {
         for tweak in [false, true] {
             let mut e = e.clone();
             if tweak {
-                for (path, _, _, lo, hi) in e.auto_params() {
+                for (path, _, v, ..) in e.auto_params() {
+                    // (in the ranges the file was recorded with; some are the knobs' own since 1.7.8)
+                    let (lo, hi) = e.point_value_range(&path).map_or_else(|| crate::dsp::param_range(&path, v), |(lo, hi)| (lo.min(v), hi.max(v)));
                     e.set_auto_param(&path, lo + (hi - lo) * 0.37);
                 }
             }

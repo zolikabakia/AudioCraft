@@ -1132,22 +1132,32 @@ fn issue909_run_script_is_announced_truthfully() {
 #[test]
 fn issue990_a_waiting_edit_stays_in_its_session() {
     let gain = |v: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::FftFilter { points: vec![(v, 0.0)] });
+    use crate::app::Mode::{Multitrack, Waveform};
     for ask in [false, true] {
-        for (meanwhile, tool, args, runs) in [
-            ("another session", "add_marker", json!({"seconds": 12.0}), false),
-            ("another session", "add_bus", json!({}), false),
-            ("another session", "set_track", json!({"track": 0, "volume_db": -7.0}), false),
-            ("another session", "set_effect", json!({"track": "master", "slot": 0, "enabled": false}), false),
-            ("another session", "run_command", json!({"id": "track.mute_all"}), false),
-            ("another session", "run_script", json!({"code": "session.add_marker(3)"}), false),
-            ("another session", "write_script", json!({"text": "print(1)", "version": 0}), true),
-            ("another session", "run_command", json!({"id": "view.spectral_log"}), true),
-            ("another session", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), true),
-            ("another file", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), false),
-            ("another file", "add_marker", json!({"seconds": 12.0}), true),
-            ("another editor", "add_marker", json!({"seconds": 12.0}), false),
-            ("another editor", "add_bus", json!({}), true),
-            ("nothing", "add_marker", json!({"seconds": 12.0}), true),
+        for (editor, meanwhile, tool, args, runs) in [
+            (Multitrack, "another session", "add_marker", json!({"seconds": 12.0}), false),
+            (Multitrack, "another session", "add_bus", json!({}), false),
+            (Multitrack, "another session", "set_track", json!({"track": 0, "volume_db": -7.0}), false),
+            (Multitrack, "another session", "set_effect", json!({"track": "master", "slot": 0, "enabled": false}), false),
+            (Multitrack, "another session", "run_command", json!({"id": "track.mute_all"}), false),
+            (Multitrack, "another session", "run_script", json!({"code": "session.add_marker(3)"}), false),
+            (Multitrack, "another session", "write_script", json!({"text": "print(1)", "version": 0}), true),
+            (Multitrack, "another session", "run_command", json!({"id": "view.spectral_log"}), true),
+            (Multitrack, "another session", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), true),
+            (Multitrack, "another file", "set_effect", json!({"track": "file", "slot": 0, "enabled": false}), false),
+            (Multitrack, "another file", "add_marker", json!({"seconds": 12.0}), true),
+            (Multitrack, "another editor", "add_marker", json!({"seconds": 12.0}), false),
+            (Multitrack, "another editor", "add_bus", json!({}), true),
+            (Multitrack, "nothing", "add_marker", json!({"seconds": 12.0}), true),
+            // (a command goes by what it works on, whichever editor is on screen; ISSUES #996, #997)
+            (Multitrack, "another file", "run_command", json!({"id": "rack.apply"}), false),
+            (Multitrack, "another session", "run_command", json!({"id": "rack.apply"}), true),
+            (Waveform, "another file", "run_command", json!({"id": "track.mute_all"}), true),
+            (Waveform, "another session", "run_command", json!({"id": "track.mute_all"}), false),
+            (Waveform, "another file", "run_command", json!({"id": "process.invert"}), false),
+            (Waveform, "another session", "run_command", json!({"id": "process.invert"}), true),
+            (Waveform, "another editor", "run_command", json!({"id": "process.invert"}), false),
+            (Waveform, "another file", "run_command", json!({"id": "edit.clipboard_2"}), true),
         ] {
             let mut h = harness();
             for k in 0..2 {
@@ -1155,6 +1165,11 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
                 let id = h.app.add_file(format!("{k}.wav"), None, d, 32, true, "New File");
                 h.app.file_mut(id).unwrap().rack = vec![gain(100.0)];
             }
+            for f in &mut h.app.files {
+                (f.selection, f.cursor) = (Some((0.0, 0.25)), 0.125);
+            }
+            let s = h.app.session.as_mut().unwrap();
+            (s.selection, s.cursor) = (Some((1.0, 2.0)), 1.5);
             // two sessions alike, down to the ids
             h.app.mode = crate::app::Mode::Multitrack;
             let first = sess(&h).uid;
@@ -1164,7 +1179,7 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             other.uid = crate::session::next_session_uid();
             assert!(h.app.park_session());
             h.app.set_session(other, "Other");
-            h.app.mode = crate::app::Mode::Multitrack;
+            h.app.mode = editor;
             let w = Wire::new(&mut h, 2, ask);
             h.frames(3);
             let at = egui::pos2(3.0, 3.0);
@@ -1173,14 +1188,29 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             }
             let answer = w.call(&mut h, tool, args.clone());
             assert_eq!((h.app.mcp.held.len(), h.app.mcp.pending.len()), if ask { (0, 1) } else { (1, 0) }, "{tool}: it waits");
+            // the question names the selection and the playhead of what the command works on
+            if ask && tool == "run_command" {
+                let what = &h.app.mcp.pending[0].what;
+                let named = [what.contains("0.000-0.250, playhead at 0.125"), what.contains("1.000-2.000, playhead at 1.500"), what.contains("playhead")];
+                let want = match args["id"].as_str().unwrap() {
+                    "rack.apply" | "process.invert" => [true, false, true],
+                    "track.mute_all" => [false, true, true],
+                    _ => [false; 3],
+                };
+                assert_eq!(named, want, "{editor:?}: {what}");
+            }
             match meanwhile {
-                "another session" => assert!(h.app.switch_session(first)),
+                // (and back to the same file)
+                "another session" => {
+                    assert!(h.app.switch_session(first));
+                    h.app.mode = editor;
+                }
                 "another file" => h.app.current = Some(h.app.files[0].id),
-                "another editor" => h.app.mode = crate::app::Mode::Waveform,
+                "another editor" => h.app.mode = if editor == Multitrack { Waveform } else { Multitrack },
                 _ => {}
             }
             let content = |h: &Harness| {
-                let files: Vec<_> = h.app.files.iter().map(|f| (f.rack.clone(), f.markers.len())).collect();
+                let files: Vec<_> = h.app.files.iter().map(|f| (f.rack.clone(), f.markers.len(), f.data.ch[0][0])).collect();
                 (sess(h).hist_state(), h.app.extra.parked.iter().map(|p| p.session.hist_state()).collect::<Vec<_>>(), files)
             };
             let before = content(&h);
@@ -1194,10 +1224,69 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             h.frames(2);
             let said = text_of(&answer);
             let refused = said.contains("ask again");
-            assert_eq!(!refused, runs, "ask {ask}, {meanwhile}, {tool}: {said}");
+            assert_eq!(!refused, runs, "ask {ask}, {editor:?}, {meanwhile}, {tool} {args}: {said}");
             assert!(runs || content(&h) == before, "ask {ask}, {meanwhile}, {tool}: nothing is changed");
         }
     }
+}
+
+/// ISSUES #996, #997: every command says what it works on, and what it says is so: run in either
+/// editor, no command an assistant may run changes the session or the file without having named it.
+#[test]
+fn issue996_every_command_says_what_it_works_on() {
+    use crate::app::Mode;
+    use crate::commands::{WorksOn, works_on};
+    for c in crate::commands::all() {
+        assert!(works_on(c.id).is_some(), "{} is missing in works_on", c.id);
+    }
+    assert_eq!(works_on("no.such"), None);
+    let mut changed = (0, 0);
+    // (the sound devices, the Script window and the disk are left alone)
+    let run = |id: &str| crate::mcp::command_level(id).is_some_and(|l| l == 2) && !["transport.", "midi.", "files.", "script.", "window.", "panel."].iter().any(|g| id.starts_with(g));
+    for c in crate::commands::all().filter(|c| run(c.id)) {
+        for mode in [Mode::Multitrack, Mode::Waveform] {
+            let mut h = harness();
+            let tone = |hz| crate::dsp::gen_tone(8_000, 2, 1.0, hz, crate::dsp::Wave::Sine, -6.0);
+            let id = h.app.add_file("a.wav".into(), None, tone(200.0), 32, true, "New File");
+            let f = h.app.file_mut(id).unwrap();
+            f.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -6.0 })];
+            f.selection = Some((0.2, 0.6));
+            f.markers = vec![crate::session::Marker { name: "M".into(), time: 0.3, duration: 0.0 }];
+            f.spec_sel = Some(crate::spectral::SpecShape::Rect { t0: 0.2, t1: 0.6, f0: 100.0, f1: 1000.0 });
+            let s = h.app.session.as_mut().unwrap();
+            s.markers = vec![crate::session::Marker { name: "M".into(), time: 0.7, duration: 0.0 }];
+            (s.selection, s.cursor) = (Some((0.5, 1.0)), 0.7);
+            let first = s.tracks[0].clips[0].id;
+            (s.selected_clip, s.selected_clips) = (Some(first), vec![first, s.tracks[0].clips[1].id]);
+            for r in [&mut s.tracks[0].rack, &mut s.master.rack] {
+                *r = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -6.0 })];
+            }
+            h.app.session_push("Set up");
+            h.app.mode = mode;
+            h.app.clipboard = Some(tone(300.0));
+            h.frames(1);
+            let content = |h: &Harness| {
+                let f = h.app.file(id).map(|f| (std::sync::Arc::as_ptr(&f.data), f.markers.len(), f.rack.len(), f.selection, f.enabled_ch.clone(), f.spec_sel.is_some()));
+                (sess(h).content_fp(), f)
+            };
+            let (before, ctx) = (content(&h), h.ctx.clone());
+            let _ = h.app.exec(c.id, &ctx);
+            let after = content(&h);
+            let on = works_on(c.id).unwrap();
+            let (session, file) = match on {
+                WorksOn::Session => (true, false),
+                WorksOn::File => (false, true),
+                WorksOn::Editor => (mode == Mode::Multitrack, mode == Mode::Waveform),
+                WorksOn::Both => (true, true),
+                WorksOn::Nothing => (false, false),
+            };
+            changed.0 += usize::from(after.0 != before.0);
+            changed.1 += usize::from(after.1 != before.1);
+            assert!(session || after.0 == before.0, "{} ({mode:?}) changed the session: {on:?}", c.id);
+            assert!(file || after.1 == before.1, "{} ({mode:?}) changed the file: {on:?}", c.id);
+        }
+    }
+    assert!(changed.0 > 30 && changed.1 > 10, "(commands did something: {changed:?})");
 }
 
 /// ISSUES #970, #985, #986: an assistant's edit held while the person drags changes the track (and clip) it was

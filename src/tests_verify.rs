@@ -7,10 +7,11 @@ fn v390_set_automation_on_a_nan_range_is_refused_for_its_range() {
     let mut h = crate::tests_app::Harness::new(false, true);
     h.app.prefs.mcp_level = 2;
     let mut sess = crate::session::Session::new("S", 48000, 1);
-    sess.tracks[0].auto.param_mut("rack.in", "Odd", "", f32::NAN, f32::NAN);
+    sess.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::tests_fxcraft::plugin_without_a_range())];
+    sess.tracks[0].auto.param_mut("fx.0.p.0", "Odd: odd", "Odd", f32::NAN, f32::NAN);
     h.app.session = Some(sess);
     let ctx = h.ctx.clone();
-    let args = serde_json::json!({"track": 0, "param": "rack.in", "keyframes": [[0.0, 1.0], [1.0, 2.0]]});
+    let args = serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 1.0], [1.0, 2.0]]});
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.app.mcp_call("set_automation", &args, &ctx)));
     let e = r.expect("never a panic").expect_err("refused");
     assert!(e.contains("range"), "refused for its range: {e}");

@@ -30,6 +30,8 @@
 //! same clip at once.
 
 use crate::app::App;
+use crate::commands::WorksOn;
+use crate::dsp::Reach;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1583,13 +1585,17 @@ impl App {
         }
         // a command acts on the selection and the playhead as they are when it runs: they are
         // part of what is allowed (ISSUES.md #387)
-        if name == "run_command" {
-            let (sel, at) = match self.mode {
-                crate::app::Mode::Multitrack => (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor)),
-                crate::app::Mode::Waveform => (
-                    self.cur().and_then(|f| f.selection),
-                    self.cur().map(|f| f.cursor),
-                ),
+        // (those of what it works on: another file's are none of a session command's; ISSUES #997)
+        if name == "run_command" && call_works_on(name, args) != WorksOn::Nothing {
+            let on_session = match call_works_on(name, args) {
+                WorksOn::Session => true,
+                WorksOn::File => false,
+                _ => self.mode == crate::app::Mode::Multitrack,
+            };
+            let (sel, at) = if on_session {
+                (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor))
+            } else {
+                (self.cur().and_then(|f| f.selection), self.cur().map(|f| f.cursor))
             };
             match sel {
                 Some((a, b)) => d.push_str(&format!(" (on the selection {a:.3}-{b:.3}")),
@@ -2082,14 +2088,14 @@ impl App {
     fn acts_on(&self, msg: &Value) -> ActsOn {
         let mut v = vec![];
         for (name, args) in each_request(msg).iter().filter_map(tool_call) {
-            // (only looking, the Script window, the workspace and the looks belong to no session)
-            let settings = matches!(args["id"].as_str(), Some(id) if id.starts_with("window.") || matches!(id, "view.theme_toggle" | "view.spectral_log"));
-            if call_level(&name, &args).is_some_and(|l| l >= 1) && name != "write_script" && !settings {
-                let by_editor = matches!(name.as_str(), "add_marker" | "run_command" | "set_playhead" | "set_selection") && !runs_script(&name, &args);
-                let on_file = if by_editor { self.mode == crate::app::Mode::Waveform } else { args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file")) };
-                v.extend(by_editor.then_some(Place::Editor));
-                v.push(if on_file { Place::File } else { Place::Session });
-            }
+            v.extend_from_slice(match call_works_on(&name, &args) {
+                WorksOn::Session => &[Place::Session],
+                WorksOn::File => &[Place::File],
+                WorksOn::Editor if self.mode == crate::app::Mode::Multitrack => &[Place::Editor, Place::Session],
+                WorksOn::Editor => &[Place::Editor, Place::File],
+                WorksOn::Both => &[Place::Session, Place::File],
+                WorksOn::Nothing => &[],
+            });
             if runs_script(&name, &args) {
                 for (i, t) in self.session.iter().flat_map(|s| &s.tracks).enumerate() {
                     v.push(Place::Track(i));
@@ -2492,6 +2498,20 @@ fn runs_script(name: &str, args: &Value) -> bool {
     name == "run_script" || name == "run_command" && args.get("id").and_then(Value::as_str) == Some("script.run")
 }
 
+/// What a tool call works on. A command not in the table may work on both (ISSUES #996, #997).
+fn call_works_on(name: &str, args: &Value) -> WorksOn {
+    match name {
+        // (only looking, or never run)
+        _ if call_level(name, args).is_none_or(|l| l == 0) => WorksOn::Nothing,
+        // the Script window's text
+        "write_script" => WorksOn::Nothing,
+        "run_command" => args["id"].as_str().and_then(crate::commands::works_on).unwrap_or(WorksOn::Both),
+        "add_marker" | "set_playhead" | "set_selection" => WorksOn::Editor,
+        _ if args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file")) => WorksOn::File,
+        _ => WorksOn::Session,
+    }
+}
+
 /// The requests of a message: the batch's, or the one it is.
 fn each_request(msg: &Value) -> &[Value] {
     msg.as_array().map_or(std::slice::from_ref(msg), Vec::as_slice)
@@ -2695,15 +2715,48 @@ struct EnvRef<'a> {
     /// On/off envelopes always hold.
     binary: bool,
     what: String,
-    /// A track's other parameter: its automation key.
-    key: Option<String>,
+    /// A track's other parameter: its lane.
+    lane: Option<LaneRef<'a>>,
+}
+
+/// The lane an envelope an assistant edits is on.
+struct LaneRef<'a> {
+    key: String,
+    /// What it is called now, and how far its setting goes.
+    name: String,
+    range: Option<Reach>,
+    /// What is kept with it.
+    kept: (&'a mut String, &'a mut f32, &'a mut f32),
+}
+
+impl EnvRef<'_> {
+    /// Keyframes of `values` come (the envelope's own scale). While nobody knows how far a lane's
+    /// setting goes, no value is cut to a guess (ISSUES #988).
+    fn make_room(&mut self, values: impl Iterator<Item = f32>) {
+        if self.lane.as_ref().is_some_and(|l| l.range == Some(Reach::Unknown)) {
+            self.widen(values);
+        }
+    }
+
+    fn widen(&mut self, values: impl Iterator<Item = f32>) {
+        for v in values.filter(|v| v.is_finite()) {
+            (self.lo, self.hi) = (self.lo.min(v), self.hi.max(v));
+        }
+    }
+
+    /// It has keyframes: a lane's name and range are its own from now on.
+    fn settle(&mut self) {
+        if let Some(LaneRef { name, kept, .. }) = &mut self.lane {
+            (*kept.0, *kept.1, *kept.2) = (name.clone(), self.lo, self.hi);
+        }
+    }
 }
 
 /// The envelope `param` of the track/Master/clip that `args` names. With `create`, a track
 /// parameter without an envelope yet gets one.
 fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str, create: bool) -> Result<EnvRef<'a>, String> {
     let p = param.trim().to_ascii_lowercase();
-    let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, key: None };
+    let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, lane: None };
     if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
         // a clip given with the Master: never the Master's envelope edited (REVIEW item 88)
         if args.get("clip").is_some_and(|v| !v.is_null()) {
@@ -2735,58 +2788,56 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
         "pan" => Ok(er(&mut t.auto.pan_env, &mut t.auto.pan_h, 100.0, -1.0, 1.0, None, format!("track {i}: pan"))),
         _ => {
             let same = |k: &str, l: &str| k.eq_ignore_ascii_case(param.trim()) || l.eq_ignore_ascii_case(param.trim());
-            let pi = match t.auto.params.iter().position(|a| same(&a.key, &a.label)) {
+            // (a lane without keyframes has no name of its own: only its key counts)
+            let pi = match t.auto.params.iter().position(|a| same(&a.key, if a.env.is_empty() { &a.key } else { &a.label })) {
                 Some(pi) => pi,
-                None if create => {
-                    let (key, label, fx, lo, hi) = automatable(t)
-                        .into_iter()
-                        .find(|(k, l, ..)| same(k, l))
-                        .ok_or_else(|| format!("track {i} has no parameter {param} to automate (see get_automation's automatable)"))?;
-                    t.auto.param_mut(&key, &label, &fx, lo, hi)
-                }
+                None if create => automatable(t)
+                    .into_iter()
+                    .find(|(k, l, ..)| same(k, l))
+                    .and_then(|(k, ..)| t.lane_for(&k))
+                    .ok_or_else(|| format!("track {i} has no parameter {param} to automate (see get_automation's automatable)"))?,
                 None => return Err(format!("track {i} has no {param} envelope (see get_automation)")),
             };
             // an effect lane whose slot now holds another effect (or none): playback skips it, so
             // it is made afresh for what is there, or refused (REVIEW item 210)
-            let key = t.auto.params[pi].key.clone();
-            if key.starts_with("fx.") {
-                let now = automatable(t).into_iter().find(|(k, ..)| *k == key);
-                let a = &mut t.auto.params[pi];
-                match now {
-                    Some((_, _, fx, ..)) if fx == a.fx_name => {}
-                    Some((_, label, fx, lo, hi)) if create => {
-                        (a.label, a.fx_name, a.min, a.max) = (label, fx, lo, hi);
-                        a.env.clear();
-                        a.hs.clear();
-                    }
-                    Some((_, _, fx, ..)) => {
+            let now = t.setting(&t.auto.params[pi].key);
+            let a = &mut t.auto.params[pi];
+            match &now {
+                // its effect is there with a setting of no usable range (#390 leaves such settings
+                // out of `automatable`): said as that (ISSUES #597)
+                Some((_, s)) if matches!(s.range, Reach::Own(lo, hi) if !lo.is_finite() || !hi.is_finite()) => {
+                    return Err(format!("track {i}'s {} has no usable range to automate", s.label));
+                }
+                Some((fx, _)) if *fx != a.fx_name && a.key.starts_with("fx.") => {
+                    if !create {
                         return Err(format!("track {i}'s {} lane was for {}; that slot now holds {fx} (set_automation makes it afresh)", a.label, a.fx_name));
                     }
-                    // its effect is still there with a setting of no usable range (#390 leaves
-                    // such settings out of `automatable`): said as that (ISSUES #597)
-                    None if !a.min.is_finite() || !a.max.is_finite() => {
-                        return Err(format!("track {i}'s {} has no usable range to automate", a.label));
-                    }
-                    None => return Err(format!("track {i}'s {} lane automates an effect that is no longer there", a.label)),
+                    *a = crate::session::AutoParam { key: a.key.clone(), fx_name: fx.clone(), shown: a.shown, ..Default::default() };
                 }
+                None if a.key.starts_with("fx.") => {
+                    let there = crate::session::fx_place(&a.key).and_then(|(slot, _)| t.rack.get(slot)).is_some_and(|e| e.effect.name() == a.fx_name);
+                    let what = if there { "a setting its effect no longer has" } else { "an effect that is no longer there" };
+                    return Err(format!("track {i}'s {} lane automates {what}", a.label));
+                }
+                _ => {}
             }
+            let look = t.lane_look(&t.auto.params[pi]);
             let a = &mut t.auto.params[pi];
-            let binary = a.binary();
-            if !a.min.is_finite() || !a.max.is_finite() {
-                return Err(format!("track {i}'s {} has no usable range to automate", a.label));
-            }
-            let (lo, hi) = (a.min.min(a.max), a.max.max(a.min));
-            let key = a.key.clone();
             Ok(EnvRef {
+                scale: 1.0,
+                lo: look.min,
+                hi: look.max,
+                tmax: None,
+                binary: a.binary(),
+                what: format!("track {i}: {}", look.label),
+                lane: Some(LaneRef {
+                    key: a.key.clone(),
+                    name: look.label,
+                    range: now.map(|(_, s)| s.range),
+                    kept: (&mut a.label, &mut a.min, &mut a.max),
+                }),
                 env: &mut a.env,
                 hs: &mut a.hs,
-                scale: 1.0,
-                lo,
-                hi,
-                tmax: None,
-                binary,
-                what: format!("track {i}: {}", a.label),
-                key: Some(key),
             })
         }
     }
@@ -2893,13 +2944,8 @@ fn show_lane(s: &mut crate::session::Session, args: &Value, param: &str, key: Op
 
 /// Every parameter of a track that can get an envelope: (param, label, effect name, min, max).
 fn automatable(t: &crate::session::Track) -> Vec<(String, String, String, f32, f32)> {
-    let mut v: Vec<(String, String, String, f32, f32)> = vec![
-        ("mute".into(), "Mute".into(), String::new(), 0.0, 1.0),
-        ("rack.in".into(), "Rack Input".into(), String::new(), -48.0, 24.0),
-        ("rack.out".into(), "Rack Output".into(), String::new(), -48.0, 24.0),
-        ("rack.mix".into(), "Rack Mix".into(), String::new(), 0.0, 1.0),
-        ("rack.power".into(), "Rack Power".into(), String::new(), 0.0, 1.0),
-    ];
+    let mut v: Vec<(String, String, String, f32, f32)> =
+        crate::session::TRACK_LANES.iter().map(|(key, label, lo, hi)| (key.to_string(), label.to_string(), String::new(), *lo, *hi)).collect();
     let eq = crate::dsp::Effect::ParametricEq { bands: t.eq.clone(), master_db: t.eq_master };
     for (path, label, _, lo, hi) in eq.auto_params() {
         v.push((format!("eq.{path}"), format!("Track EQ: {label}"), "Parametric Equalizer".into(), lo, hi));
@@ -3150,20 +3196,28 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
     };
     let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
     let (n, curved, what, key) = {
-        // every keyframe there goes: a lane drawn in an old setting's unit is one of what its
-        // setting is now before it gets new ones, and reaches its value (ISSUES #974, #987)
+        // every keyframe there goes: without them the lane is one of what its setting is now, in
+        // name, unit and range (ISSUES #974, #987, #998)
         let e = env_target(s, args, &param, true)?;
-        e.env.clear();
+        let old = std::mem::take(e.env);
         e.hs.clear();
-        let param = e.key.unwrap_or(param.clone());
-        s.refit_empty_lanes();
-        let e = env_target(s, args, &param, true)?;
+        let param = e.lane.map_or(param.clone(), |l| l.key);
+        let mut e = env_target(s, args, &param, true)?;
+        e.make_room(specs.iter().map(|k| k.v));
+        // only its knob says how far the setting goes: a value the lane went to before is not cut
+        // (ISSUES #995)
+        if matches!(e.lane, Some(LaneRef { range: Some(Reach::Knob(..)), .. })) {
+            e.widen(old.iter().map(|k| k.1));
+        }
         let (env, hs) = build_env(specs, &e);
         let n = env.len();
         let curved = hs.iter().filter(|h| h.on || h.hold).count();
+        if n > 0 {
+            e.settle();
+        }
         *e.env = env;
         *e.hs = hs;
-        (n, curved, e.what, e.key)
+        (n, curved, e.what, e.lane.map(|l| l.key))
     };
     show_lane(s, args, &param, key.as_deref(), n);
     // (no touch here: `session_push` marks the session changed when something did;
@@ -3178,7 +3232,9 @@ pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> 
     let param = args.get("param").and_then(|v| v.as_str()).ok_or("param must be \"volume\" or \"pan\"")?;
     let k = key_spec(args.get("keyframe").unwrap_or(&Value::Null), None)?;
     let (n, key) = {
-        let e = env_target(s, args, param, true)?;
+        let mut e = env_target(s, args, param, true)?;
+        e.make_room(std::iter::once(k.v));
+        e.settle();
         let v = crate::audio::fit(k.v / e.scale, e.lo, e.hi);
         match e.env.iter_mut().find(|p| (p.0 - k.t).abs() < 1e-6) {
             Some(p) => p.1 = v,
@@ -3186,7 +3242,7 @@ pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> 
                 crate::curves::insert_key(e.env, e.hs, k.t, v);
             }
         }
-        (e.env.len(), e.key)
+        (e.env.len(), e.lane.map(|l| l.key))
     };
     show_lane(s, args, param, key.as_deref(), n);
     Ok(json!(n))

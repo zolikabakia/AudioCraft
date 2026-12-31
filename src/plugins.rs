@@ -431,7 +431,17 @@ pub fn saved_list() -> Option<Vec<PluginEntry>> {
     Some(v)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: what is known about every plug-in instead: nothing (as before the scan), or this.
+    pub static KNOWN: std::cell::Cell<Option<Option<&'static PluginInfo>>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
+    #[cfg(test)]
+    if let Some(known) = KNOWN.with(|k| k.get()) {
+        return known;
+    }
     if is_hosted(id) {
         allow_hosting().ok()?;
     }

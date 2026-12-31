@@ -5253,13 +5253,14 @@ fn issue647_only_readable_overviews_are_cached() {
 fn issue390_automation_with_a_nan_range_is_refused() {
     let mut h = crate::tests_app::Harness::new(false, true);
     let mut sess = crate::session::Session::new("S", 48000, 1);
-    sess.tracks[0].auto.param_mut("rack.in", "Odd", "", f32::NAN, f32::NAN);
+    sess.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::tests_fxcraft::plugin_without_a_range())];
+    sess.tracks[0].auto.param_mut("fx.0.p.0", "Odd: odd", "Odd", f32::NAN, f32::NAN);
     h.app.session = Some(sess);
     // edits allowed, so the refusal can only be the range check (ISSUES #622: at the default
     // permission it was refused for permission, with or without the fix)
     h.app.prefs.mcp_level = 3;
     let ctx = h.ctx.clone();
-    let args = serde_json::json!({"track": 0, "param": "rack.in", "keyframes": [[0.0, 1.0], [1.0, 2.0]]});
+    let args = serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 1.0], [1.0, 2.0]]});
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.app.mcp_call("set_automation", &args, &ctx)));
     assert!(r.is_ok(), "never a panic");
     let e = r.unwrap().expect_err("refused");
@@ -8958,8 +8959,8 @@ fn issue499_a_stale_request_gets_an_error_answer() {
 fn issue597_a_lane_without_a_usable_range_says_so() {
     let mut h = crate::tests_app::Harness::new(false, true);
     let mut s = crate::session::Session::new("S", 48000, 1);
-    s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })];
-    let lane = s.tracks[0].auto.param_mut("fx.0.odd", "Odd", "Amplify", f32::NAN, f32::NAN);
+    s.tracks[0].rack = vec![crate::dsp::EffectSlot::new(crate::tests_fxcraft::plugin_without_a_range())];
+    let lane = s.tracks[0].auto.param_mut("fx.0.p.0", "Odd", "Odd", f32::NAN, f32::NAN);
     s.tracks[0].auto.params[lane].env = vec![(0.0, 0.5), (1.0, 0.5)];
     h.app.session = Some(s);
     h.app.prefs.mcp_level = 3;
@@ -8967,6 +8968,10 @@ fn issue597_a_lane_without_a_usable_range_says_so() {
     let ctx = h.ctx.clone();
     let e = h.app.mcp_call("set_curve", &serde_json::json!({"track": 0, "param": "Odd", "keyframe": 0, "curve": "bezier"}), &ctx).expect_err("refused");
     assert!(e.contains("usable range"), "{e}");
+    // nor that it is gone when only the setting is
+    h.app.session.as_mut().unwrap().tracks[0].auto.params[lane].key = "fx.0.p.7".into();
+    let e = h.app.mcp_call("set_curve", &serde_json::json!({"track": 0, "param": "Odd", "keyframe": 0, "curve": "bezier"}), &ctx).expect_err("refused");
+    assert!(e.contains("no longer has"), "{e}");
 }
 
 /// ISSUES #619: a damaged workspace weight (1e39, not a number) is repaired when workspaces

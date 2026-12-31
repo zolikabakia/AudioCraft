@@ -1155,7 +1155,8 @@ fn issue967_an_old_rates_lane_stays_in_hz() {
         h.app.session_push("Before");
         let lane = |h: &crate::tests_app::Harness| {
             let p = &h.app.session.as_ref().unwrap().tracks[0].auto.params[i];
-            (p.label.clone(), p.min, p.max, p.env.clone())
+            let look = h.app.session.as_ref().unwrap().tracks[0].lane_look(p);
+            (look.label, look.min, look.max, p.env.clone())
         };
         let before = lane(&h);
         let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
@@ -1226,10 +1227,11 @@ fn old_rate_session(lane: &[(f64, f32)]) -> crate::session::Session {
     s
 }
 
-/// The name, range and values of the first lane of the first track of `s`.
+/// The name, range (as they are shown) and values of the first lane of the first track of `s`.
 fn first_lane(s: &crate::session::Session) -> (String, f32, f32, Vec<f32>) {
     let p = &s.tracks[0].auto.params[0];
-    (p.label.clone(), p.min, p.max, p.env.iter().map(|k| k.1).collect())
+    let look = s.tracks[0].lane_look(p);
+    (look.label, look.min, look.max, p.env.iter().map(|k| k.1).collect())
 }
 
 /// ISSUES #974: a lane drawn for an old Bit Crusher's rate in Hz is one of Rate Divides as soon as it
@@ -1297,15 +1299,18 @@ fn issue987_an_empty_lane_reaches_its_settings_value() {
         h.app.session_push("Open");
         h.app.prefs.mcp_level = 2;
         h.app.prefs.mcp_confirm = false;
-        let range = |h: &Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().map(|p| (p.key.clone(), p.min, p.max)).collect::<Vec<_>>();
+        let range = |h: &Harness| {
+            let (_, lo, hi, _) = first_lane(h.app.session.as_ref().unwrap());
+            (lo, hi)
+        };
         let p = &mut h.app.session.as_mut().unwrap().tracks[0].auto.params[0];
         (p.min, p.max) = (0.0, 1.0);
         h.app.session_push("Shown");
-        assert_eq!(range(&h), [("fx.0.p.0".to_string(), 0.0, 1.0)], "(as it was shown)");
+        assert_eq!(range(&h), (0.0, 1.0), "(as it was shown)");
         let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
         slots[0].effect = e(5.0);
         h.app.rack_set(crate::rack::RackTarget::Track(0), slots, Some("Drive"));
-        assert_eq!(range(&h), [("fx.0.p.0".to_string(), 0.0, max)], "{keys:?}");
+        assert_eq!(range(&h), (0.0, max), "{keys:?}");
         let ctx = h.ctx.clone();
         h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 5.0]]}), &ctx).expect("drawn");
         assert_eq!(first_lane(h.app.session.as_ref().unwrap()).3, [5.0], "{keys:?}: drawn anew, it reaches the value too");
@@ -1354,10 +1359,18 @@ fn issue988_a_lane_drawn_anew_keeps_its_values() {
         let want = if who == "person" { vec![] } else { vec![5.0, 3.0] };
         assert_eq!(first_lane(h.app.session.as_ref().unwrap()), ("Gone: knob 0".to_string(), 0.0, 5.0, want), "{who}");
     }
+    // one keyframe more past the guessed range, on the drawn lane and as the first of an empty one
+    for (keys, want) in [(&keys[..], vec![5.0, 2.0, 7.0]), (&[], vec![7.0])] {
+        let mut s = missing_plugin_session(1, keys);
+        crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframe": [2.0, 7.0]})).expect("added");
+        let (_, min, max, held) = first_lane(&s);
+        assert_eq!((min, max, held), (0.0, 7.0, want));
+        assert_eq!((s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max), (0.0, 7.0), "the lane's own");
+    }
 }
 
 /// ISSUES #989: dragging a clip looks at no effect's settings, however many lanes without keyframes
-/// there are; an undo step, an opened session and a lane drawn anew do, each only at its lanes' own.
+/// there are, nor does the undo step at its end; the lanes of an opened session reach their settings.
 #[test]
 fn issue989_a_clip_drag_looks_at_no_settings() {
     use crate::tests_app::{Harness, primary, test_dir};
@@ -1387,9 +1400,9 @@ fn issue989_a_clip_drag_looks_at_no_settings() {
     }
     assert!(start(&h) > was && h.app.session.as_ref().unwrap().revision > rev + 5, "(the clip is dragged: {was} to {})", start(&h));
     assert_eq!(looks(), before, "no setting is looked at");
-    // let go: one step, and each lane's own setting once
+    let steps = h.app.session_hist.len();
     h.frames_with(3, vec![primary(at + egui::vec2(132.0, 0.0), false)]);
-    assert!((1..=20).contains(&(looks() - before)), "{} looks", looks() - before);
+    assert_eq!((looks(), h.app.session_hist.len()), (before, steps + 1), "let go: one step, and no look");
     // an opened session's lanes reach their settings too
     let d = test_dir("open989");
     let path = d.join("s.acsession");
@@ -1405,6 +1418,209 @@ fn issue989_a_clip_drag_looks_at_no_settings() {
     h.app.try_load_session(&path).expect("opens");
     assert_eq!(first_lane(h.app.session.as_ref().unwrap()), ("Gone: knob 0".to_string(), 0.0, 5.0, vec![]), "opened");
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A lane without keyframes on a Bit Crusher's Rate Divide (1 to 50), now at `v`, kept with the range
+/// 1 to 50 and shown as the edited one.
+fn divide_session(v: f32) -> crate::session::Session {
+    let e = Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: vec![("rate_divide".to_string(), v)], state: None };
+    let (mut s, _) = lane_session(&e, "p.0", &[]);
+    s.tracks[0].clips.clear();
+    let a = &mut s.tracks[0].auto;
+    (a.param, a.sel) = (2, "fx.0.p.0".into());
+    (a.params[0].min, a.params[0].max, a.params[0].shown) = (1.0, 50.0, true);
+    s
+}
+
+/// A plug-in that gives its one setting, `odd`, a range that is no number.
+pub(crate) fn plugin_without_a_range() -> Effect {
+    let mut info = crate::plugins::info("lofi").expect("a plug-in").clone();
+    let mut odd = info.params[0].clone();
+    (odd.id, odd.min, odd.max) = ("odd", f32::NAN, f32::NAN);
+    info.params = Box::leak(Box::new([odd]));
+    crate::plugins::KNOWN.with(|k| k.set(Some(Some(Box::leak(Box::new(info))))));
+    Effect::Plugin { id: "odd".into(), name: "Odd".into(), params: vec![("odd".to_string(), 0.5)], state: None }
+}
+
+/// The highest and the lowest keyframe the person can click into the edited lane of the first track,
+/// at 1 s and 2 s.
+fn click_ends(s: &mut crate::session::Session) -> (f32, f32) {
+    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 100.0));
+    let tr = &mut s.tracks[0];
+    for (t, y) in [(1.0, area.top()), (2.0, area.bottom())] {
+        let v = crate::keys::v_at(crate::lanes::edited(tr).1, area, y);
+        crate::lanes::add_key(tr, t, v);
+    }
+    (tr.auto.params[0].env[0].1, tr.auto.params[0].env[1].1)
+}
+
+/// `s` saved, and opened with its plug-ins not found.
+fn opened_before_the_scan(s: crate::session::Session, tag: &str) -> crate::tests_app::Harness {
+    use crate::tests_app::Harness;
+    let d = crate::tests_app::test_dir(tag);
+    let path = d.join("s.acsession");
+    let mut h = Harness::new(false, true);
+    h.app.session = Some(s);
+    h.app.session.as_mut().unwrap().path = Some(path.clone());
+    h.app.save_session(false);
+    crate::plugins::KNOWN.with(|k| k.set(Some(None)));
+    let mut h = Harness::new(false, false);
+    h.app.try_load_session(&path).expect("opens");
+    h.app.prefs.mcp_level = 2;
+    h.app.prefs.mcp_confirm = false;
+    let _ = std::fs::remove_dir_all(&d);
+    h
+}
+
+/// ISSUES #998: a lane without keyframes that was saved with its setting's own range has that range
+/// where its plug-in is not found: no keyframe drawn there is out of the plug-in's range.
+#[test]
+fn issue998_a_lane_keeps_its_range_while_its_plugin_is_not_found() {
+    let mut h = opened_before_the_scan(divide_session(20.0), "range998");
+    let s = h.app.session.as_mut().unwrap();
+    assert_eq!(first_lane(s), ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![]));
+    assert_eq!(click_ends(s), (50.0, 1.0));
+    h.app.session_push("Add Automation Keyframe");
+    crate::plugins::KNOWN.with(|k| k.set(None));
+    assert_eq!(first_lane(h.app.session.as_ref().unwrap()), ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![50.0, 1.0]), "and once it is found");
+}
+
+/// ISSUES #994: a range in a session file that is no number is no range: the lane is drawn, takes the
+/// person's keyframes and an assistant's; one with keyframes holds those.
+#[test]
+fn issue994_a_lane_without_a_usable_range_is_usable() {
+    for (lo, hi) in [(0.0, f32::INFINITY), (f32::NEG_INFINITY, 1.0), (f32::NAN, f32::NAN)] {
+        for keys in [vec![], vec![(0.0, 4.0f32)]] {
+            let mut s = missing_plugin_session(1, &keys);
+            (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (lo, hi);
+            s.sanitize_loaded();
+            let hold = if keys.is_empty() { 1.0 } else { 4.0 };
+            let (_, min, max, held) = first_lane(&s);
+            assert_eq!((min, max, held), (0.0, hold, keys.iter().map(|k| k.1).collect()), "{lo}..{hi} {keys:?}");
+            let a = &mut s.tracks[0].auto;
+            (a.param, a.sel) = (2, "fx.0.p.0".into());
+            if keys.is_empty() {
+                assert_eq!(click_ends(&mut s), (1.0, 0.0), "{lo}..{hi}");
+            } else {
+                assert_eq!((s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max), (0.0, 4.0), "as it plays");
+            }
+            crate::mcp::op_set_automation(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, -3.0], [1.0, 7.0]]})).expect("drawn");
+            assert_eq!(first_lane(&s).3, [-3.0, 7.0], "{lo}..{hi} {keys:?}");
+        }
+    }
+}
+
+/// ISSUES #999: a lane without keyframes on a setting nobody knows the range of goes as far as the
+/// setting's value now, not as far as it ever was.
+#[test]
+fn issue999_an_empty_lane_shrinks_again() {
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let mut s = missing_plugin_session(1, &[]);
+    s.tracks[0].auto.params.clear();
+    s.tracks[0].lane_for("fx.0.p.0").expect("the lane");
+    h.app.session = Some(s);
+    h.app.session_push("Open");
+    for (v, max) in [(0.5, 1.0), (5000.0, 5000.0), (0.5, 1.0)] {
+        let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
+        let Effect::Plugin { params, .. } = &mut slots[0].effect else { unreachable!() };
+        params[0].1 = v;
+        h.app.rack_set(crate::rack::RackTarget::Track(0), slots, Some("Knob"));
+        let (_, lo, hi, _) = first_lane(h.app.session.as_ref().unwrap());
+        assert_eq!((lo, hi), (0.0, max), "at {v}");
+    }
+    // a lane made while the value was high is none of it either
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks[0].auto.params.clear();
+    for (v, max) in [(5000.0, 5000.0), (0.5, 1.0)] {
+        let Effect::Plugin { params, .. } = &mut s.tracks[0].rack[0].effect else { unreachable!() };
+        params[0].1 = v;
+        s.tracks[0].lane_for("fx.0.p.0").expect("the lane");
+        assert_eq!(first_lane(s).2, max, "made at 5000, now at {v}");
+    }
+}
+
+/// ISSUES #1000: a step from before the plug-in was found brings no old range back: after Undo and Redo
+/// a lane without keyframes has the range its setting has now.
+#[test]
+fn issue1000_undo_brings_no_old_range_back() {
+    let mut s = divide_session(2.0);
+    // (a lane shown before the plug-in was found the first time)
+    (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (0.0, 1.0);
+    let mut h = opened_before_the_scan(s, "undo1000");
+    assert_eq!(first_lane(h.app.session.as_ref().unwrap()).2, 2.0, "(nobody knows its range)");
+    crate::plugins::KNOWN.with(|k| k.set(None));
+    h.app.session.as_mut().unwrap().master_db = -3.0;
+    h.app.session_push("Master");
+    for what in ["found", "undone", "redone"] {
+        match what {
+            "undone" => h.app.undo(),
+            "redone" => h.app.redo(),
+            _ => {}
+        }
+        let mut s = h.app.session.clone().unwrap();
+        assert_eq!(first_lane(&s), ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![]), "{what}");
+        assert_eq!(click_ends(&mut s), (50.0, 1.0), "{what}");
+        // on screen, the lane and its Select box (which shortens it)
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.app.session.as_mut().unwrap().tracks[0].show_vol_env = true;
+        h.frames(3);
+        let texts = h.painted_texts();
+        let shown = |t: &str| texts.iter().filter(|p| p.0 == t).count();
+        assert_eq!((shown("Bit Crusher: rate_divide"), shown("Bit Crusher…"), shown("p.0")), (1, 1, 0), "{what}");
+    }
+}
+
+/// ISSUES #995: a lane of an effect of AudioCraft's own reaches where its knob does, whatever the
+/// setting is now, and goes back to where it went before: drawn anew by an assistant or the person.
+#[test]
+fn issue995_a_lane_reaches_where_its_knob_does() {
+    let multiband = |low: f32| {
+        let mut e = crate::tests_app::effect_named("Multiband Compressor");
+        assert!(e.set_auto_param("thr_low", low));
+        e
+    };
+    let (mut s, _) = lane_session(&multiband(-40.0), "thr_low", &[(0.0, -40.0)]);
+    s.tracks[0].rack[0].effect = multiband(-18.0);
+    let redraw = |s: &mut crate::session::Session| {
+        crate::mcp::op_set_automation(s, &serde_json::json!({"track": 0, "param": "fx.0.thr_low", "keyframes": [[0.0, -40.0], [1.0, -20.0]]})).expect("drawn");
+        first_lane(s).3
+    };
+    assert_eq!(redraw(&mut s), [-40.0, -20.0], "the assistant");
+    let p = &mut s.tracks[0].auto.params[0];
+    p.env.clear();
+    p.hs.clear();
+    let a = &mut s.tracks[0].auto;
+    (a.param, a.sel) = (2, "fx.0.thr_low".into());
+    assert_eq!(click_ends(&mut s), (0.0, -60.0), "the person");
+    // past its knob: only where the lane went before
+    let e = Effect::Amplify { gain_db: 0.0 };
+    for (before, after) in [(-100.0, -100.0), (0.0, -60.0)] {
+        let (mut s, _) = lane_session(&e, "gain_db", &[(0.0, before), (1.0, 10.0)]);
+        crate::mcp::op_set_automation(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframes": [[0.0, -100.0]]})).expect("drawn");
+        assert_eq!(first_lane(&s).3, [after], "went to {before}");
+    }
+    // every setting's range is known, by its name or its knob, and holds what the knob does
+    for e in Effect::all_defaults() {
+        for (path, _, v, lo, hi) in e.auto_params() {
+            assert!(e.setting(&path).is_some_and(|s| s.range == crate::dsp::Reach::Knob(lo, hi) || matches!(s.range, crate::dsp::Reach::Own(..))), "{} {path}", e.name());
+            assert!(crate::dsp::range_is_known(&e, &path), "{} {path} (at {v}) goes by a guess: add its knob's range to knob_range", e.name());
+        }
+    }
+    for (name, path, lo, hi) in [
+        ("Multiband Compressor", "thr_mid", -60.0, 0.0),
+        ("Multiband Compressor Classic", "thr_high", -60.0, 0.0),
+        ("DeEsser", "reduction", 0.0, 24.0),
+        ("DeNoise", "amount", 0.0, 2.0),
+        ("DeReverb Classic", "reduce_db", 1.0, 60.0),
+        ("Phaser", "feedback", -0.9, 0.9),
+        ("Simple Filter", "gain_db", -30.0, 30.0),
+        ("Noise Gate", "threshold", -90.0, 0.0),
+        ("Echo", "left_ms", 1.0, 5000.0),
+    ] {
+        let e = crate::tests_app::effect_named(name);
+        let (_, _, _, a, b) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
+        assert_eq!((a, b), (lo, hi), "{name} {path}");
+    }
 }
 
 /// ISSUES #974: the Show Envelopes menu lists a lane drawn in Hz under that name, and one of divides

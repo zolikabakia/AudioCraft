@@ -13,6 +13,71 @@ pub struct Cmd {
     pub doc: &'static str,
 }
 
+/// What a command works on: what may not have become another while an assistant's call of it waited
+/// (for the end of a drag, or for Allow).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WorksOn {
+    /// The open session, whichever editor is on screen.
+    Session,
+    /// The current file, whichever editor is on screen.
+    File,
+    /// The session in the Multitrack editor, the current file in the Waveform editor.
+    Editor,
+    /// The session and the current file.
+    Both,
+    /// Neither: tools, panels, windows, looks, clipboards.
+    Nothing,
+}
+
+/// What command `id` works on. None: not said here (`tests_script` finds a command left out).
+pub fn works_on(id: &str) -> Option<WorksOn> {
+    use WorksOn::*;
+    Some(match id.split_once('.')?.0 {
+        "clip" | "track" | "tracks" | "multitrack" | "metronome" | "session" | "keyframes" | "video" => Session,
+        "diagnostics" | "spectral" => File,
+        "marker" | "process" | "effect" | "favorite" | "generate" => Editor,
+        "tool" | "panel" | "window" | "midi" | "help" | "plugins" => Nothing,
+        "rack" => match id {
+            "rack.apply" => File,
+            _ => Editor,
+        },
+        "script" => match id {
+            "script.run" | "script.trial" => Session,
+            _ => Nothing,
+        },
+        "transport" => match id {
+            "transport.pause" | "transport.loop" => Nothing,
+            _ => Editor,
+        },
+        "files" => match id {
+            "files.play" => File,
+            _ => Nothing,
+        },
+        "file" => match id {
+            "file.save" | "file.save_as" => Editor,
+            _ => Both,
+        },
+        "view" => match id {
+            "view.toggle_metronome" | "view.volume_automation" => Session,
+            "view.zoom_in" | "view.zoom_out" | "view.zoom_full" | "view.zoom_selection" => Editor,
+            _ => Nothing,
+        },
+        "edit" => match id {
+            "edit.select_track_clips" | "edit.ripple_delete_clips" | "edit.ripple_delete_time" => Session,
+            // (Crop too: in the Multitrack editor it crops the current file all the same)
+            "edit.crop" | "edit.convert" | "edit.zero_cross_in" | "edit.zero_cross_out" | "edit.enable_left" | "edit.enable_right" | "edit.extract_mono"
+            | "edit.interpret_sample_rate" | "edit.frequency_band_splitter" => File,
+            "edit.undo" | "edit.redo" | "edit.cut" | "edit.copy" | "edit.paste" | "edit.mix_paste" | "edit.delete" | "edit.ripple_delete"
+            | "edit.select_all" | "edit.deselect" | "edit.insert_silence" | "edit.repeat_last" | "edit.copy_to_new" | "edit.select_view"
+            | "edit.select_to_start" | "edit.select_to_end" => Editor,
+            "edit.paste_new" | "edit.preferences" | "edit.keyboard_shortcuts" | "edit.export_shortcut_set" | "edit.import_shortcut_set" => Nothing,
+            _ if id.starts_with("edit.clipboard_") => Nothing,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 macro_rules! cmds {
     ($(($id:expr, $title:expr, $sc:expr, $doc:expr)),* $(,)?) => {
         &[$(Cmd { id: $id, title: $title, shortcut: $sc, doc: $doc }),*]

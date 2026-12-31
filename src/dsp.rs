@@ -298,6 +298,25 @@ fn plugin_range(info: Option<&soundcraft_dsp::PluginInfo>, p: &(String, f32)) ->
     info?.params.iter().find(|q| q.id == p.0.as_str()).map(|q| (q.min, q.max))
 }
 
+/// A setting that automation can move, as it is now.
+#[derive(Clone, Debug)]
+pub struct Setting {
+    pub label: String,
+    pub value: f32,
+    pub range: Reach,
+}
+
+/// How far a setting goes, and who says so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    /// Its plug-in.
+    Own(f32, f32),
+    /// Its knob, widened to its value now.
+    Knob(f32, f32),
+    /// Nobody: its plug-in is missing or not scanned yet.
+    Unknown,
+}
+
 /// The range of a setting nothing is known about but its value now.
 fn range_by_value(v: f32) -> (f32, f32) {
     (v.min(0.0), v.max(1.0))
@@ -307,28 +326,39 @@ fn range_by_value(v: f32) -> (f32, f32) {
 /// limits (`safe_value`) and widened to hold `v`.
 pub fn param_range(path: &str, v: f32) -> (f32, f32) {
     let last = path.rsplit('.').next().unwrap_or(path);
-    let (lo, hi) = param_range_by_name(path, v);
+    let (lo, hi) = usual_range(path).map_or_else(|| range_by_value(v), |(lo, hi)| (lo.min(v), hi.max(v)));
     let (slo, shi) = (safe_value(last, lo as f64) as f32, safe_value(last, hi as f64) as f32);
     if slo < shi { (slo.min(v), shi.max(v)) } else { (lo, hi) }
 }
 
-fn param_range_by_name(path: &str, v: f32) -> (f32, f32) {
+/// Is the range of `e`'s setting at `path` more than a guess from its value?
+#[cfg(test)]
+pub(crate) fn range_is_known(e: &Effect, path: &str) -> bool {
+    match e {
+        Effect::Extra(inner) => range_is_known(inner, path),
+        Effect::Plugin { .. } => true,
+        _ => usual_range(path).or_else(|| e.knob_range(path, false)).is_some(),
+    }
+}
+
+/// The range settings of this name have. None for a name that says nothing about it: the setting's
+/// is in `Effect::knob_range` then.
+fn usual_range(path: &str) -> Option<(f32, f32)> {
     // a list's item (a numbered last part): its range comes from the list it is in (REVIEW
     // item 124): Graphic EQ bands in dB, notch and curve-point frequencies in Hz, curve values
     let parts: Vec<&str> = path.split('.').collect();
     let n = parts.len();
     if n >= 2 && parts[n - 1].parse::<usize>().is_ok() {
-        let (lo, hi): (f32, f32) = match (parts[n - 2], n.checked_sub(3).map(|i| parts[i])) {
-            ("gains", _) => (-20.0, 20.0),
-            ("freqs", _) => (20.0, 20000.0),
-            (_, Some("points")) if parts[n - 1] == "0" => (20.0, 20000.0),
-            (_, Some("points")) => (-180.0, 180.0),
-            _ => (0.0, 1.0),
+        return match (parts[n - 2], n.checked_sub(3).map(|i| parts[i])) {
+            ("gains", _) => Some((-20.0, 20.0)),
+            ("freqs", _) => Some((20.0, 20000.0)),
+            (_, Some("points")) if parts[n - 1] == "0" => Some((20.0, 20000.0)),
+            (_, Some("points")) => Some((-180.0, 180.0)),
+            _ => None,
         };
-        return (lo.min(v), hi.max(v));
     }
     let last = path.rsplit('.').next().unwrap_or(path);
-    let (lo, hi): (f32, f32) = if last.ends_with("_ms") {
+    Some(if last.ends_with("_ms") {
         (0.0, 2000.0)
     } else if last.ends_with("_db")
         || last == "threshold"
@@ -358,10 +388,14 @@ fn param_range_by_name(path: &str, v: f32) -> (f32, f32) {
         (400.0, 480.0)
     } else if matches!(last, "sensitivity" | "attack") {
         (0.0, 100.0)
-    } else {
+    } else if matches!(
+        last,
+        "mix" | "dry" | "wet" | "early" | "center" | "room" | "decay" | "damping" | "feedback" | "depth" | "drive" | "speed" | "comp" | "exciter"
+    ) {
         (0.0, 1.0)
-    };
-    (lo.min(v), hi.max(v))
+    } else {
+        return None;
+    })
 }
 
 /// The safe value of an effect setting by its field name (REVIEW items 34, 120, 122, 123):
@@ -1020,7 +1054,7 @@ impl Effect {
             out.retain(|r| !hidden.contains(&r.0.as_str()));
         }
         for row in out.iter_mut() {
-            if let Some((lo, hi)) = self.point_value_range(&row.0) {
+            if let Some((lo, hi)) = self.point_value_range(&row.0).or_else(|| self.knob_range(&row.0, extra)) {
                 row.3 = lo.min(row.2);
                 row.4 = hi.max(row.2);
             }
@@ -1028,19 +1062,46 @@ impl Effect {
         out
     }
 
-    /// The label and the range (lowest, highest) of the one setting at `path`, as `auto_params` lists
-    /// it, and whether that range is the setting's own or only goes by its value now. In a plug-in
-    /// without a look at its other settings (ISSUES #989).
-    pub fn auto_range(&self, path: &str) -> Option<(String, f32, f32, bool)> {
-        #[cfg(test)]
-        AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
+    /// The one setting at `path`, as `auto_params` lists it; in a plug-in without a look at its other
+    /// settings (ISSUES #989).
+    pub fn setting(&self, path: &str) -> Option<Setting> {
         if let Some((params, info)) = self.plugin_params() {
+            #[cfg(test)]
+            AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
             let p = params.get(path.strip_prefix("p.")?.parse::<usize>().ok()?)?;
-            let own = plugin_range(info, p);
-            let (lo, hi) = own.unwrap_or_else(|| range_by_value(p.1));
-            return Some((p.0.clone(), lo, hi, own.is_some()));
+            let range = plugin_range(info, p).map_or(Reach::Unknown, |(lo, hi)| Reach::Own(lo, hi));
+            return Some(Setting { label: p.0.clone(), value: p.1, range });
         }
-        self.auto_params().into_iter().find(|p| p.0 == path).map(|(_, label, _, lo, hi)| (label, lo, hi, true))
+        let (_, label, value, lo, hi) = self.auto_params().into_iter().find(|p| p.0 == path)?;
+        Some(Setting { label, value, range: Reach::Knob(lo, hi) })
+    }
+
+    /// The range of the knob of the setting at `path`, where it goes past what its name says
+    /// (`usual_range`) or the name says nothing: a lane's keyframes and an assistant's values were cut
+    /// there (ISSUES #995). `classic`: the effect is a Classic version.
+    fn knob_range(&self, path: &str, classic: bool) -> Option<(f32, f32)> {
+        use crate::fxcraft::top;
+        Some(match (self, path) {
+            (Effect::Multiband { .. }, "thr_low" | "thr_mid" | "thr_high") => (-60.0, 0.0),
+            (Effect::DeEsser { .. }, "reduction") => (0.0, top::DEESS_DB),
+            (Effect::SpectralRepair { .. }, "amount") => (0.0, 2.0),
+            (Effect::SpectralRepair { .. }, "reduce_db") => (1.0, if classic { 60.0 } else { top::NOISE_DB }),
+            (Effect::LoudnessMeter { .. }, "target") => (-36.0, -6.0),
+            (Effect::Phaser { .. }, "feedback") => (-0.9, 0.9),
+            (Effect::Filter { .. }, "gain_db") => (-30.0, 30.0),
+            (Effect::Compressor { .. }, "makeup") => (-20.0, 30.0),
+            (Effect::NoiseGate { .. }, "threshold" | "floor_db") => (-90.0, 0.0),
+            (Effect::Distortion { .. }, "drive_db") => (0.0, 40.0),
+            (Effect::DeHum { .. }, "q") => (5.0, 100.0),
+            (Effect::NotchFilter { .. }, "q") => (1.0, 60.0),
+            (Effect::AnalogDelay { .. }, "time_ms") => (1.0, 4000.0),
+            (Effect::Echo { .. }, "left_ms" | "right_ms") => (1.0, 5000.0),
+            (Effect::DynamicsProcessing { .. }, "gate_db") => (-90.0, -10.0),
+            (Effect::Dynamics { .. }, "gate_db") => (-80.0, 0.0),
+            (Effect::SpeechLeveler { .. }, "gate_db") => (-80.0, -20.0),
+            (Effect::SpeechLeveler { .. }, "max_gain_db") => (0.0, 30.0),
+            _ => return None,
+        })
     }
 
     /// A plug-in's settings (name, value), and what is known about it.

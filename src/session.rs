@@ -2,7 +2,7 @@
 
 use crate::audio::{AudioData, undb};
 use crate::curves::{self, Handles};
-use crate::dsp::{Chain, EffectSlot, RackOpts, Ready, Want};
+use crate::dsp::{Chain, EffectSlot, RackOpts, Reach, Ready, Setting, Want};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -163,6 +163,7 @@ impl Default for TrackAuto {
 /// One automatable track parameter besides volume and pan. Keys: "mute", "rack.in",
 /// "rack.out", "rack.mix", "rack.power", "eq.<path>" (Track EQ) and "fx.<slot>.<path>" (an
 /// effect in the track's rack; `fx_name` must still match the effect in that slot).
+/// Its name and range are the lane's own from its first keyframe on (`Track::lane_look`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoParam {
@@ -181,6 +182,25 @@ impl AutoParam {
     pub fn binary(&self) -> bool {
         self.key == "mute" || self.key == "rack.power"
     }
+}
+
+/// The settings of a track itself that have lanes: (key, name, lowest, highest).
+pub const TRACK_LANES: [(&str, &str, f32, f32); 5] = [
+    ("mute", "Mute", 0.0, 1.0),
+    ("rack.in", "Rack Input", -48.0, 24.0),
+    ("rack.out", "Rack Output", -48.0, 24.0),
+    ("rack.mix", "Rack Mix", 0.0, 1.0),
+    ("rack.power", "Rack Power", 0.0, 1.0),
+];
+
+/// What a lane is called, how far it goes, and the value its line stands at without keyframes
+/// (`Track::lane_look`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneLook {
+    pub label: String,
+    pub min: f32,
+    pub max: f32,
+    pub value: Option<f32>,
 }
 
 /// The rack slot and the setting (its automation path) an effect's lane is for, by its key.
@@ -715,24 +735,99 @@ impl Track {
         }
     }
 
-    /// Every effect lane without keyframes takes the name and the range its setting has now: none is
-    /// drawn in an old one's unit, or stops short of a value raised since (ISSUES #967, #974, #987).
-    /// A range that only goes by the setting's value (a plug-in that is missing or not scanned yet)
-    /// widens the lane's and never narrows it: keyframes drawn anew keep their values (ISSUES #988).
-    /// One with keyframes keeps its own (`played_rack` plays an old Bit Crusher's rate in Hz as
-    /// that), but in a session just `loaded`, where 1.7.3 may have drawn divides on a lane still
-    /// named for the rate: such a lane never leaves the divides' range.
-    fn refit_lanes(&mut self, loaded: bool) {
+    /// The setting the lane `key` moves, as it is now, with the name of its effect (none for the
+    /// track's own).
+    pub fn setting(&self, key: &str) -> Option<(String, Setting)> {
+        if let Some((_, label, lo, hi)) = TRACK_LANES.into_iter().find(|l| l.0 == key) {
+            let value = match key {
+                "mute" => f32::from(self.mute),
+                "rack.in" => self.fx.in_db,
+                "rack.out" => self.fx.out_db,
+                "rack.mix" => self.fx.mix,
+                _ => f32::from(self.fx.power),
+            };
+            return Some((String::new(), Setting { label: label.into(), value, range: Reach::Knob(lo, hi) }));
+        }
+        let (name, shown, mut s) = if let Some(path) = key.strip_prefix("eq.") {
+            let eq = crate::dsp::Effect::ParametricEq { bands: self.eq.clone(), master_db: self.eq_master };
+            (eq.name().to_string(), "Track EQ", eq.setting(path)?)
+        } else {
+            let (slot, path) = fx_place(key)?;
+            let e = &self.rack.get(slot)?.effect;
+            (e.name().to_string(), e.name(), e.setting(path)?)
+        };
+        s.label = format!("{shown}: {}", s.label);
+        Some((name, s))
+    }
+
+    /// The name and the range of lane `p`. With keyframes they are its own: an old Bit Crusher's rate
+    /// goes on in Hz (`played_rack`). Without, they are what its setting has now, so nothing kept with
+    /// the lane can go out of date (ISSUES #974, #987, #994, #998 to #1000). Only while nobody knows
+    /// how far the setting goes (its plug-in is missing or not scanned yet) is it the range kept with
+    /// the lane, as it was when that was known, and to the setting's value.
+    pub fn lane_look(&self, p: &AutoParam) -> LaneLook {
+        let drawn = !p.env.is_empty();
+        let kept = (p.min.is_finite() && p.max.is_finite() && (drawn || p.min != p.max)).then(|| (p.min.min(p.max), p.max.max(p.min)));
+        if let Some((min, max)) = kept.filter(|_| drawn) {
+            return LaneLook { label: p.label.clone(), min, max, value: None };
+        }
+        // (a lane for the effect that was in the slot before is not one of what is there now)
+        let now = self.setting(&p.key).filter(|(fx, _)| fx_place(&p.key).is_none() || *fx == p.fx_name).map(|(_, s)| s);
+        let value = now.as_ref().map(|s| s.value).filter(|v| v.is_finite());
+        let (mut min, mut max) = match now.as_ref().map(|s| s.range) {
+            Some(Reach::Own(lo, hi) | Reach::Knob(lo, hi)) if lo.is_finite() && hi.is_finite() => (lo, hi),
+            _ => {
+                let (lo, hi) = kept.unwrap_or((0.0, 1.0));
+                value.map_or((lo, hi), |v| (lo.min(v), hi.max(v)))
+            }
+        };
+        for (_, v) in p.env.iter().filter(|k| k.1.is_finite()) {
+            (min, max) = (min.min(*v), max.max(*v));
+        }
+        let label = now.filter(|_| !drawn).map_or_else(|| p.label.clone(), |s| s.label);
+        LaneLook { label, min, max, value }
+    }
+
+    /// The lane for the setting `key`, made when there is none yet. None: the track has no such
+    /// setting.
+    pub fn lane_for(&mut self, key: &str) -> Option<usize> {
+        if let Some(i) = self.auto.params.iter().position(|p| p.key == key) {
+            return Some(i);
+        }
+        let (fx, s) = self.setting(key)?;
+        let (lo, hi) = match s.range {
+            Reach::Own(lo, hi) | Reach::Knob(lo, hi) => (lo, hi),
+            Reach::Unknown => (0.0, 1.0),
+        };
+        Some(self.auto.param_mut(key, &s.label, &fx, lo, hi))
+    }
+
+    /// Lane `i` gets its first keyframe: its name and range are its own from now on.
+    pub fn settle_lane(&mut self, i: usize) {
+        let look = self.lane_look(&self.auto.params[i]);
+        let p = &mut self.auto.params[i];
+        (p.label, p.min, p.max) = (look.label, look.min, look.max);
+    }
+
+    /// The lanes with keyframes of a session just opened: one whose range is no number gets one that
+    /// holds its keyframes (ISSUES #994), and one still named for an old Bit Crusher's rate in Hz, on
+    /// which 1.7.3 drew divides, is one of divides: it never leaves their range (ISSUES #974).
+    fn repair_lanes(&mut self) {
         let old = crate::craftfx::is_old_rate;
-        for p in self.auto.params.iter_mut().filter(|p| p.env.is_empty() || loaded && old(&p.label)) {
-            let Some((slot, path)) = fx_place(&p.key) else { continue };
-            let Some(e) = self.rack.get(slot).map(|s| &s.effect).filter(|e| e.name() == p.fx_name) else { continue };
-            let Some((label, mut lo, mut hi, own)) = e.auto_range(path).filter(|q| q.1.is_finite() && q.2.is_finite()) else { continue };
-            if p.env.is_empty() || !old(&label) && p.env.iter().all(|k| (lo..=hi).contains(&k.1)) {
-                if !own {
-                    (lo, hi) = (lo.min(p.min), hi.max(p.max));
-                }
-                (p.label, p.min, p.max) = (format!("{}: {label}", p.fx_name), lo, hi);
+        for i in 0..self.auto.params.len() {
+            let p = &self.auto.params[i];
+            if p.env.is_empty() {
+                continue;
+            }
+            if !p.min.is_finite() || !p.max.is_finite() {
+                self.settle_lane(i);
+            } else if old(&p.label)
+                && let Some((_, s)) = self.setting(&p.key).filter(|(fx, s)| *fx == p.fx_name && !old(&s.label))
+                && let Reach::Own(lo, hi) = s.range
+                && p.env.iter().all(|k| (lo..=hi).contains(&k.1))
+            {
+                let p = &mut self.auto.params[i];
+                (p.label, p.min, p.max) = (s.label, lo, hi);
             }
         }
     }
@@ -1110,7 +1205,7 @@ impl Session {
                 b.q = crate::audio::fit_or(b.q, 0.01, 100.0, 1.0);
             }
             fix(&mut t.rack);
-            t.refit_lanes(true);
+            t.repair_lanes();
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
             t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
             for c in t.clips.iter_mut() {
@@ -1262,13 +1357,6 @@ impl Session {
     /// Is there no clip on any track?
     pub fn is_empty(&self) -> bool {
         self.tracks.iter().all(|t| t.clips.is_empty())
-    }
-
-    /// Lanes without keyframes are named, and have the range, for what their setting is now
-    /// (`Track::refit_lanes`). Done for every undo step (`App::session_push`), not by `touch`, which
-    /// runs in each frame of a drag (ISSUES #989); only an edit made in several steps asks for it itself.
-    pub fn refit_empty_lanes(&mut self) {
-        self.tracks.iter_mut().for_each(|t| t.refit_lanes(false));
     }
 
     /// Multitrack selection of clips: a plain click selects one clip on its own, Ctrl+click
