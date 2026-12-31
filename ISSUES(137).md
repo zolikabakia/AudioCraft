@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-31: 130 open issues** (8 High, 78 Medium, 44 Low; 8 open, 12 fixed in part, 110 fixed and not verified yet).
+**On 2026-12-31: 137 open issues** (8 High, 83 Medium, 46 Low; 15 open, 15 fixed in part, 107 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -40,8 +40,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 980 | MCP | Medium | An assistant's edit can hit the wrong track when a file fails and its track is removed | Fixed | 2026-12-31 | 2026-12-31 |
 | 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Fixed | 2026-12-31 | 2026-12-31 |
 | 986 | MCP | Low | Held edits that name no track are refused when the person reorders tracks | Fixed | 2026-12-31 | 2026-12-31 |
-| 988 | MCP | Medium | An assistant that redraws an automation lane can have its values cut to a smaller range | Fixed | 2026-12-31 | 2026-12-31 |
-| 990 | MCP | Medium | An assistant's held edit can run in another session when the person switches meanwhile | Fixed | 2026-12-31 | 2026-12-31 |
+| 988 | MCP | Medium | An assistant that redraws an automation lane can have its values cut to a smaller range | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 990 | MCP | Medium | An assistant's held edit can run in another session when the person switches meanwhile | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 996 | MCP | Medium | An allowed or held Apply Effects Rack can process a different file | Open | 2026-12-31 |  |
+| 997 | MCP | Medium | Session commands sent from the Waveform editor are refused needlessly or run in another session | Open | 2026-12-31 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -81,7 +83,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 973 | Effects and plug-ins | Medium | Two slow lanes on one effect: the second stands still while the first moves | Fixed | 2026-12-31 | 2026-12-31 |
 | 974 | Effects and plug-ins | Medium | New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values | Fixed | 2026-12-31 | 2026-12-31 |
 | 987 | Effects and plug-ins | Low | An automation lane without keyframes keeps an outdated range after its setting is raised past it | Fixed | 2026-12-31 | 2026-12-31 |
-| 989 | Effects and plug-ins | Medium | Dragging a clip can stutter when a session has automation lanes without keyframes | Fixed | 2026-12-31 | 2026-12-31 |
+| 989 | Effects and plug-ins | Medium | Dragging a clip can stutter when a session has automation lanes without keyframes | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 995 | Effects and plug-ins | Medium | Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range | Open | 2026-12-31 |  |
+| 998 | Effects and plug-ins | Medium | An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet | Open | 2026-12-31 |  |
+| 999 | Effects and plug-ins | Low | An empty lane on a setting of unknown range only ever grows | Open | 2026-12-31 |  |
+| 1000 | Effects and plug-ins | Medium | After Undo or Redo an empty lane can keep an outdated name and range | Open | 2026-12-31 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -121,6 +127,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 991 | Interface | Medium | After a session is reopened, the first new clip can belong to an old clip group | Fixed | 2026-12-31 | 2026-12-31 |
 | 992 | Interface | Low | Opening a damaged session with a repeated track id can lose a bus's sound | Fixed | 2026-12-31 | 2026-12-31 |
 | 993 | Interface | Low | A cancelled Sample Rate Mismatch question can come back to close another file's question | Fixed | 2026-12-31 | 2026-12-31 |
+| 994 | Interface | Low | A damaged session's empty automation lane can keep an infinite range and cannot be used | Open | 2026-12-31 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -194,7 +201,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-## MCP (28: 2 High, 22 Medium, 4 Low)
+## MCP (30: 2 High, 24 Medium, 4 Low)
 
 ### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
 
@@ -576,9 +583,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 988. An assistant that redraws an automation lane can have its values cut to a smaller range (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #995
 - **Fixed:** 2026-12-31, 1.7.7: a range that goes only by a setting's value now (a plug-in that is missing or not scanned yet) widens a lane's range and never narrows it (`Track::refit_lanes`). Test: `tests_fxcraft::issue988_a_lane_drawn_anew_keeps_its_values` (redrawn by an assistant, by a script, and cleared by the person).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `171ea241`: a lane of AudioCraft's own effects can still be cut to a smaller range when it is redrawn.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #995
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: other than the plan: the plan told a lane cleared to be redrawn from one that is empty. This is one rule for both, by what is known about the setting: a lane the person clears and draws again would have lost its range the same way. A setting whose own range is known gives the lane that range, as before.
@@ -591,9 +600,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 990. An assistant's held edit can run in another session when the person switches meanwhile (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #996
 - **Fixed:** 2026-12-31, 1.7.7: a waiting edit remembers what it acts on: the session (its `uid`), the file, the editor on screen, and what it names by a number; when one of them is another by then it is refused (`App::acts_on`, `still_there`). The Script window's text, the workspace windows and the looks belong to none and run. The same check stands at Allow, where a change waited just as long. Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session` (14 cases, each held by a drag and waiting for Allow, sent as real messages).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `171ea241`: `rack.apply` always works on the current file, but in the Multitrack editor only the session is remembered (and session commands sent from the Waveform editor, #997).
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #996
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
@@ -602,6 +613,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Failure:** Two sessions are open. The person double-clicks the waiting one in the Files panel, and while the button is down the assistant's add_marker {seconds: 12} (or add_bus, or set_track {track: 0}) arrives and is held. On release the panel switches the session, and the change goes into the wrong one.
 
 **Fix:** Store `Session::uid` in `HeldEdit` and refuse the edit when it differs, unless the call is about no session at all (the file, the settings, the script window). The same for the file being edited, for calls that act on "file". **Test:** the failure above, failing without the fix.
+
+### - [ ] 996. An allowed or held Apply Effects Rack can process a different file (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:2089` (rest of #990): `acts_on` picks File or Session for every `run_command` by the editor on screen, so in the Multitrack editor only the session is remembered. `rack.apply` always works on the current file (`self.cur()`).
+
+**Failure:** The Multitrack editor is shown and A.wav is the current file. The assistant sends run_command {id: "rack.apply"} and it waits for Allow. Meanwhile the current file becomes B.wav. The person presses Allow, and B.wav's effects are baked into its audio.
+
+**Fix:** Simplest that is right: every edit remembers both the session and the current file when it arrives, and is refused when what it can act on is another now. Say per command what it acts on in one table beside the commands (file, session, both, by the editor, neither), with a test that every command has an entry; an unknown one counts as both. **Test:** the failure above, failing without the fix.
+
+### - [ ] 997. Session commands sent from the Waveform editor are refused needlessly or run in another session (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:2089` (rest of #990): `track.mute_all`, `track.add_bus`, `clip.mixdown_new` and others work on the session in either editor, but `acts_on` then stores only `Place::File` and `Place::Editor`.
+
+**Failure:** In the Waveform editor the assistant sends run_command {id: "track.mute_all"} and it waits for Allow. (1) The person clicks another file: Allow answers "the session or the script changed" although the session is the same. (2) The person instead switches to session B and goes back to the same file: the check passes and session B's tracks are muted.
+
+**Fix:** See #996. **Test:** the failure above, failing without the fix. Both ways.
 
 ## Files: open, import, export (2: 2 Low)
 
@@ -630,7 +665,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (38: 4 High, 27 Medium, 7 Low)
+## Effects and plug-ins (42: 4 High, 30 Medium, 8 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -1202,9 +1237,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 989. Dragging a clip can stutter when a session has automation lanes without keyframes (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1000
 - **Fixed:** 2026-12-31, 1.7.7: lanes without keyframes are refitted once per undo step (`App::session_push`) and when a session opens, no more by `Session::touch` in each frame of a drag; each looks up only its own setting (`Effect::auto_range`). Test: `tests_fxcraft::issue989_a_clip_drag_looks_at_no_settings` (a real clip drag with ten empty lanes on a plug-in with 2,000 settings).
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `171ea241`: an undo or redo no longer refits lanes without keyframes.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #1000
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: other than the plan: the plan named the places that refit one by one (a rack set, a lane made or shown, its last keyframe gone). Each of them ends in an undo step, so the refit stands there once, and a new place cannot be forgotten. A redraw by an assistant or a script still refits by itself, as it makes several edits in one step.
@@ -1215,7 +1252,55 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Refit only where it can matter: in `rack_set`, when a lane is made or shown, when its last keyframe goes, and when a session opens; `touch` does it no more. Look up only the one setting, not all of them. **Test:** a clip drag's edits make no `auto_params` call (a counter under `cfg(test)`), and each of the places named refits; failing without the fix.
 
-## Interface (39: 28 Medium, 11 Low)
+### - [ ] 995. Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs:1043` (rest of #988): `auto_range` reports every built-in setting's range as its own (`true`), but `param_range` widens a guessed range by the value now. Settings whose name it does not know, such as the Multiband Compressor's `thr_low`, `thr_mid` and `thr_high`, get only min(0, value) to max(1, value).
+
+**Failure:** A Multiband Compressor's low threshold is at -40 when its lane is shown, so the lane is -40..1 with keyframes down to -40. The threshold is later set to -18. The assistant calls set_automation on fx.0.thr_low with [[0,-40],[1,-20]]: `build_env` stores -18 and -18, and the call reports success. The same happens when the person clears the lane and draws it again.
+
+**Fix:** Give these settings their real ranges (the ones their knobs have; look for every built-in setting that falls to the guess, with a test that lists them), and see #998 for the rest. **Test:** the failure above, failing without the fix.
+
+### - [ ] 998. An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:733` (#988's fix): `refit_lanes` joins the lane's range with `range_by_value`, which always includes 0 to 1.
+
+**Failure:** A hosted plug-in's setting has the range -60..-10 and an empty lane saved with it. The session is opened where the plug-in is not scanned yet, with the setting at -20: the lane becomes -60..1. A keyframe drawn at the top is 1 instead of -10. As the lane now has keyframes, it is not refitted when the plug-in is found, and out-of-range values are sent to it.
+
+**Fix:** One rule for #994, #995 and #998 to #1000, which removes the refitting: a lane without keyframes has no name or range of its own. They are worked out from its setting where they are needed (drawing the lane on screen once per frame and lane, the first keyframe, `automatable`, `set_automation`), and are stored with the lane only from its first keyframe on. The range is the setting's own where it is known, else the usual one by name, widened to hold the setting's value now; with an unknown range, values an assistant or a script gives for a redraw widen it too and are never cut to a guess. What a file holds for an empty lane is ignored. `refit_lanes` then stays for old Bit Crusher rate lanes at loading only, or goes. Mind older versions opening the saved file, the undo comparison (`content_fp`) and #967, #974, #987 to #989, which must stay solved. Here: while the plug-in is not found, a lane that was saved with the setting's own range may be drawn in that one; and values are kept inside the plug-in's own range when they are sent. **Test:** the failure above, failing without the fix.
+
+### - [ ] 999. An empty lane on a setting of unknown range only ever grows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:733` (#988's fix): each undo step keeps the largest range the setting ever had, even after the setting goes back down.
+
+**Failure:** The person shows an empty lane on a missing plug-in's setting at 0.5 (range 0..1), types 5000 by mistake, then 0.5 again. The lane stays 0..5000, so values between 0 and 1 cannot be drawn. The wide range is also saved with the session.
+
+**Fix:** See #998. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1000. After Undo or Redo an empty lane can keep an outdated name and range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:978` (#989's fix): `set_hist_state` calls `touch`, which no longer refits, and `restore_session_hist` does not refit either.
+
+**Failure:** A session opens before its plug-in is found, so an empty lane is recorded as 0..1 in the "Open Session" step. The plug-in is found, and the next edit refits the lane to 20..20000. Ctrl+Z: the lane is 0..1 again. A keyframe clicked into it gets a value of at most 1, and the setting plays at 1 Hz or less.
+
+**Fix:** See #998: with nothing stored there is nothing to go out of date. **Test:** the failure above, failing without the fix.
+
+## Interface (40: 28 Medium, 12 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -1796,6 +1881,18 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** slow.wav and b.wav go on new tracks and both have another sample rate. b.wav's question comes up; slow.wav finishes meanwhile. The person cancels b.wav. In the next pass slow.wav raises its question, so b.wav stays waiting with no message. If b.wav's track is then removed, slow.wav's question is closed, and slow.wav is dropped as "not inserted" although the person never answered.
 
 **Fix:** Let the question say which waiting entry it is about, and drop the separate `asked` mark: a file is being asked about when the question on screen names it, and one whose question closed without an answer is left out at that moment, where the dialog closes. **Test:** the failure above, failing without the fix.
+
+### - [ ] 994. A damaged session's empty automation lane can keep an infinite range and cannot be used (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:733` (#988's fix): `refit_lanes` widens the range with `lo.min(p.min)` and `hi.max(p.max)` without checking the file's own `p.min` and `p.max`.
+
+**Failure:** A damaged .acsession has a lane without keyframes on a missing plug-in's setting, with "max": 1e39, which reads as infinity. `lanes::kind_of` hands an infinite range to the drawing and to keyframes placed by mouse, and set_automation refuses the lane with "has no usable range to automate". (From reading, not run.)
+
+**Fix:** See #998. **Test:** the failure above, failing without the fix.
 
 ## Tests and startup (11: 1 Medium, 10 Low)
 
