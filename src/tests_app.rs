@@ -6673,7 +6673,8 @@ fn project_folders_mismatches_and_answered_closes() {
     };
     assert_eq!(uses(&used), 1, "the session's own file is not added a second time");
     assert_eq!(uses(&extra), 1, "the other file comes in once");
-    assert!(s.tracks.iter().all(|t| !t.clips.is_empty() || t.bus), "no empty track from a file that failed: {:?}", s.tracks.iter().map(|t| t.clips.len()).collect::<Vec<_>>());
+    // (AudioCraft removes no track by itself, ISSUES #978)
+    assert_eq!(s.tracks.iter().filter(|t| t.clips.is_empty() && !t.bus).count(), 1, "the unreadable file's track stays");
     assert!(h.app.pending_placements.is_empty(), "nothing waits forever (an empty file)");
     // several mismatched files: one question after the other
     let r1 = dir.join("r1.wav");

@@ -1282,6 +1282,36 @@ fn issue974_an_old_rates_lane_drawn_anew_is_one_of_divides() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// ISSUES #987: a lane without keyframes reaches every value of its setting: raised past what it
+/// was when the lane was shown (a setting whose range is not known goes by its value), the lane goes
+/// as far, and an assistant's keyframe there keeps its value. One with keyframes stays as it is.
+#[test]
+fn issue987_an_empty_lane_reaches_its_settings_value() {
+    use crate::tests_app::Harness;
+    let e = |v: f32| Effect::Plugin { id: "not-here".into(), name: "Gone".into(), params: vec![("drive".to_string(), v)], state: None };
+    for (keys, max) in [(vec![], 5.0), (vec![(0.0, 0.25)], 1.0)] {
+        let (mut s, _) = lane_session(&e(0.5), "p.0", &keys);
+        s.tracks[0].clips.clear();
+        let mut h = Harness::new(false, true);
+        h.app.session = Some(s);
+        h.app.session_push("Open");
+        h.app.prefs.mcp_level = 2;
+        h.app.prefs.mcp_confirm = false;
+        let range = |h: &Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params.iter().map(|p| (p.key.clone(), p.min, p.max)).collect::<Vec<_>>();
+        let p = &mut h.app.session.as_mut().unwrap().tracks[0].auto.params[0];
+        (p.min, p.max) = (0.0, 1.0);
+        h.app.session.as_mut().unwrap().touch();
+        assert_eq!(range(&h), [("fx.0.p.0".to_string(), 0.0, 1.0)], "(as it was shown)");
+        let mut slots = h.app.session.as_ref().unwrap().tracks[0].rack.clone();
+        slots[0].effect = e(5.0);
+        h.app.rack_set(crate::rack::RackTarget::Track(0), slots, Some("Drive"));
+        assert_eq!(range(&h), [("fx.0.p.0".to_string(), 0.0, max)], "{keys:?}");
+        let ctx = h.ctx.clone();
+        h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, 5.0]]}), &ctx).expect("drawn");
+        assert_eq!(first_lane(h.app.session.as_ref().unwrap()).3, [5.0], "{keys:?}: drawn anew, it reaches the value too");
+    }
+}
+
 /// ISSUES #974: the Show Envelopes menu lists a lane drawn in Hz under that name, and one of divides
 /// under the setting's name now.
 #[test]

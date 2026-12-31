@@ -2493,55 +2493,33 @@ impl App {
                 self.session_push("Delete Group");
             }
             Dialog::RateMismatch { file_id, choice } => {
-                let srate = self.session.as_ref().map(|s| s.rate).unwrap_or(48000);
-                match choice {
-                    1 => {
-                        let sbits = self.session.as_ref().map(|s| s.bits).unwrap_or(32);
-                        if let Some(f) = self.file_mut(*file_id) {
-                            if f.data.rate != srate {
-                                let ch = f.data.channels();
-                                let d = f.data.conform(srate, ch);
-                                f.push("Convert Sample Rate", d);
-                            }
-                            f.choose_format(sbits, sbits == 32);
+                // (closed unanswered, the file is left out; with its track gone nothing is changed
+                // for it: ISSUES #976)
+                if let Some(k) = self.asked_about().filter(|_| *choice > 0) {
+                    let (srate, sbits) = self.session.as_ref().map_or((48000, 32), |s| (s.rate, s.bits));
+                    let (frate, fbits) = self.file(*file_id).map_or((srate, 32), |f| f.format());
+                    if *choice == 1 && let Some(f) = self.file_mut(*file_id) {
+                        if frate != srate {
+                            let d = f.data.conform(srate, f.data.channels());
+                            f.push("Convert Sample Rate", d);
                         }
-                        self.land_asked();
+                        f.choose_format(sbits, sbits == 32);
                     }
-                    2 => {
-                        let (frate, fbits) = self
-                            .file(*file_id)
-                            .map(|f| f.format())
-                            .unwrap_or((srate, 32));
-                        if let Some(s) = self.session.as_mut() {
-                            s.rate = frate;
-                            s.bits = fbits;
-                            s.touch();
-                        }
-                        self.land_asked();
+                    if *choice == 2 && let Some(s) = self.session.as_mut() {
+                        (s.rate, s.bits) = (frate, fbits);
                         self.status = format!("The session is now {frate} Hz, {fbits}-bit");
                     }
-                    3 if self
-                        .file(*file_id)
-                        .map(|f| f.data.rate == srate)
-                        .unwrap_or(true) =>
+                    let clip = self.land(k);
+                    self.session_push("Insert Clip");
+                    // the file's samples played at the session's rate: faster or slower
+                    if *choice == 3 && frate != srate
+                        && let Some(c) = clip.and_then(|id| self.session.as_mut()?.clip_mut(id))
                     {
-                        self.land_asked();
-                    }
-                    3 => {
-                        let frate =
-                            self.file(*file_id).map(|f| f.data.rate).unwrap_or(srate) as f64;
-                        self.land_asked();
-                        // the file's samples played at the session's rate: faster or slower
-                        if let Some(s) = self.session.as_mut()
-                            && let Some(id) = s.selected_clip
-                                && let Some(c) = s.clip_mut(id) {
-                                    let speed = (srate as f64 / frate.max(1.0)).clamp(0.1, 10.0);
-                                    c.len /= speed;
-                                    c.speed = speed;
-                                }
+                        let speed = (srate as f64 / frate.max(1) as f64).clamp(0.1, 10.0);
+                        c.len /= speed;
+                        c.speed = speed;
                         self.session_push("Keep Sample Rate");
                     }
-                    _ => {}
                 }
             }
             Dialog::NewFile {

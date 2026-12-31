@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.6 (2026-12-31)
+
+Fixes for what the review of 1.7.5 found. Putting files into a session has fewer rules than before, and
+they stand above the code.
+
+### Changed
+- AudioCraft never removes a track by itself. When a file you put on a new track can't be read, is
+  closed or is left out at its Sample Rate Mismatch question, its track stays, empty, and the status bar
+  says so. Redo, the numbers of the other tracks and an open effect window stay as they are (#961, #978,
+  #979, #980, #981).
+
+### Fixed: files put into the session
+- A stereo file is heard in stereo on its new track, also when you changed something on that track while
+  the file was read, or when another file failed there first (#969, #975, #977).
+- When the track of a file is removed while its Sample Rate Mismatch question is on the screen, the
+  question goes too, and no answer changes the file, the session or another clip. It is asked again when
+  Undo brings the track back (#976).
+- Files that are read already and go on new tracks together are one undo step, tracks and clips (#982).
+
+### Fixed: tracks
+- A drag whose track is removed meanwhile ends when you let the mouse button go (#983).
+- Two tracks or clips with the same id in a damaged session file get their own when it is opened, so
+  their controls are no longer tied together (#984).
+- An automation lane without keyframes reaches as far as its setting's value again (#974, #987).
+
+### Fixed: AI assistants
+- An assistant's change that waited while you dragged is refused only when a track, clip or effect it
+  names by number is another one by then (#970, #985, #986).
+
+### Code removed
+- The removal of a file's new track, the comparison with the track as it was made, its undo step and the
+  wait for the end of a drag; the comparison of every track and clip for an assistant's waiting change.
+- Copies merged into one: putting a clip on a track (twice), what ends a drag of the tracks (twice),
+  finding the highest id of an opened session (twice), and what counts as running a script (twice).
+- No code that makes sound was changed.
+
 ## 1.7.5 (2026-12-31)
 
 Fixes for what the review of 1.7.4 found: nothing on the screen moves under your hand when a file lands,

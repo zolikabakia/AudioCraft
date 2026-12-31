@@ -1126,10 +1126,10 @@ fn issue909_run_script_is_announced_truthfully() {
 
 // ---- cycle 5 of the fix runs (#970): edits held while the person drags
 
-/// ISSUES #970: an assistant's edit held while the person drags changes the track (and clip) it was
+/// ISSUES #970, #985, #986: an assistant's edit held while the person drags changes the track (and clip) it was
 /// meant for: it runs when a file landed on its new track meanwhile, or a clip came in after the
-/// last, and is refused, with nothing changed, when the drag moved a track (or, for a clip's edit, a
-/// clip) or one is gone.
+/// last, and is refused, with nothing changed, when a track, clip or effect it names by a number is
+/// another one now. What it does not name may change; a script may count any track or clip.
 #[test]
 fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
     let p = std::env::temp_dir().join(format!("ac-held970-{}.wav", std::process::id()));
@@ -1145,6 +1145,16 @@ fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
         ("a clip goes", on_track.clone(), true),
         ("a clip goes", on_clip.clone(), false),
         ("a clip comes", on_clip.clone(), true),
+        // (#985, #986: only what the edit itself names by a number counts)
+        ("another track's clip goes", on_clip.clone(), true),
+        ("tracks after it change places", on_track.clone(), true),
+        ("tracks after it change places", ("set_routing", json!({"track": 2, "output": 4})), false),
+        ("tracks after it change places", ("move_clip", json!({"track": 2, "clip": 1, "to_track": 4, "start": 1.0})), false),
+        ("a track moves", ("add_marker", json!({"seconds": 12.0, "name": "Chorus"})), true),
+        ("a track moves", ("run_script", json!({"code": "session.track(3).volume = -7"})), false),
+        ("a clip goes", ("run_script", json!({"code": "session.track(3).volume = -7"})), false),
+        ("a clip comes", ("run_script", json!({"code": "session.track(3).volume = -7"})), true),
+        ("effects change places", ("set_effect", json!({"track": 2, "slot": 0, "mix": 0.5})), false),
     ] {
         let mut h = harness();
         let w = Wire::new(&mut h, 2, false);
@@ -1158,6 +1168,9 @@ fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
         h.app.mode = crate::app::Mode::Multitrack;
         h.app.session.as_mut().unwrap().bits = h.app.file(file).unwrap().format().1;
         h.app.place_file(file, crate::app::NEW_TRACK, 0.0);
+        let filter = |f: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::FftFilter { points: vec![(f, 0.0)] });
+        h.app.session.as_mut().unwrap().tracks[2].rack = vec![filter(100.0), filter(200.0)];
+        h.app.session_push("Rack");
         h.frames(2);
         let (track, clip) = (sess(&h).tracks[2].id, sess(&h).tracks[2].clips[1].id);
         // the mouse is down
@@ -1176,6 +1189,9 @@ fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
             "a track moves" => assert!(s.move_track_to(0, 3, None)),
             "a track goes" => drop(s.delete_track(0)),
             "a clip goes" => drop(s.tracks[2].clips.remove(0)),
+            "another track's clip goes" => drop(s.tracks[0].clips.remove(0)),
+            "tracks after it change places" => s.tracks.swap(3, 4),
+            "effects change places" => s.tracks[2].rack.swap(0, 1),
             _ => {
                 let id = s.id();
                 s.tracks[2].clips.push(Clip::test(id, 1, 50.0, 1.0));
@@ -1185,11 +1201,15 @@ fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
         h.app.session_push("The Person");
         let labels_before = labels(&h).len();
         h.frames_with(3, vec![crate::tests_app::primary(at, false)]);
+        finish(&mut h);
+        h.frames(2);
         let said = text_of(&answer);
         let s = sess(&h);
         let changed: Vec<u64> = s.tracks.iter().filter(|t| t.volume_db == -7.0).map(|t| t.id).chain(s.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.gain_db == -7.0).map(|c| c.id)).collect();
-        if runs {
-            assert_eq!(changed, [if tool == "set_track" { track } else { clip }], "{what}, {tool}: the one it was meant for: {said}");
+        if runs && tool == "add_marker" {
+            assert!(s.markers.iter().any(|m| m.name == "Chorus"), "{what}, {tool}: {said}");
+        } else if runs {
+            assert_eq!(changed, [if tool == "set_clip" { clip } else { track }], "{what}, {tool}: the one it was meant for: {said}");
         } else {
             assert!(changed.is_empty() && labels(&h).len() == labels_before, "{what}, {tool}: nothing changed");
             assert!(said.contains("call list_tracks and ask again"), "{what}, {tool}: {said}");

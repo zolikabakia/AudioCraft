@@ -287,6 +287,19 @@ pub struct MultiDrag {
     pub new_track: Option<u64>,
 }
 
+impl MultiDrag {
+    /// No clip, track, border or navigator drag is on any more, nor anything kept for one.
+    pub fn end(&mut self) {
+        self.drag = MDrag::None;
+        self.changed = false;
+        self.edge_snap = None;
+        self.crew.clear();
+        self.new_track = None;
+        self.trim_origin.clear();
+        self.trim_left.clear();
+    }
+}
+
 impl App {
     /// The session's sample rate (48 kHz without a session), never 0.
     fn session_rate(&self) -> f64 {
@@ -5093,12 +5106,7 @@ impl App {
             if let (Some(l), true) = (label, self.multi_drag.changed) {
                 hist = Some(l);
             }
-            self.multi_drag.changed = false;
-            self.multi_drag.crew.clear();
-            self.multi_drag.new_track = None;
-            self.multi_drag.trim_origin.clear();
-            self.multi_drag.trim_left.clear();
-            self.multi_drag.drag = MDrag::None;
+            self.multi_drag.end();
         }
         if resp.clicked()
             && let Some(pp) = resp.interact_pointer_pos() {

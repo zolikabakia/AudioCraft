@@ -486,6 +486,11 @@ impl eframe::App for App {
         if self.mode != Mode::Waveform {
             self.drag_state.pitch_job = None;
         }
+        // no button is down and none was let go in this frame: no drag of the tracks is on, whatever
+        // became of what it held (its track removed meanwhile; ISSUES #983)
+        if !pointer {
+            self.end_session_drags();
+        }
         self.session_hist_catch_up(down);
         // the Waveform editor's markers in its file's undo history (REVIEW item 138)
         // the rack's step: a change made by typing into a focused field (a number typed key by
@@ -569,7 +574,7 @@ impl eframe::App for App {
         self.poll_video_export(&ctx);
         self.converter_window(&ctx);
         // the next message waiting (a Sample Rate Mismatch question comes after them:
-        // `place_waiting`)
+        // `place_next`)
         if self.dialog.is_none() {
             self.dialog = self.extra.dialog_queue.pop_front();
         }

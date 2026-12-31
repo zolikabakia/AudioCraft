@@ -700,16 +700,21 @@ pub struct McpState {
     pub held: VecDeque<HeldEdit>,
 }
 
-/// An edit that waits while the person drags something, with the ids of the tracks (and of each
-/// one's clips) as they were when it arrived: it names them by index.
+/// An edit that waits while the person drags something.
 pub struct HeldEdit {
     pub req: McpRequest,
     pub at: Instant,
-    pub order: Vec<TrackOrder>,
+    /// What it names by a number, and the id of what that was when the edit arrived.
+    pub named: Vec<(Place, Option<u64>)>,
 }
 
-/// A track's id and its clips', in their order.
-type TrackOrder = (u64, Vec<u64>);
+/// What a number in a tool's arguments counts: a track, a clip on one, or an effect in a rack.
+#[derive(Clone, Copy)]
+pub enum Place {
+    Track(usize),
+    Clip(usize, usize),
+    Slot(crate::rack::RackTarget, usize),
+}
 
 /// One change in the project: its number, who made it and what it was.
 #[derive(Clone, Debug)]
@@ -1120,17 +1125,13 @@ impl App {
         // held edits run once the mouse is let go or their time is up: straight to `ready`, never
         // held again (a long drag held them until it ended; REVIEW item 79)
         if !dragging || self.mcp.held.front().is_some_and(|h| h.at.elapsed() > HOLD_WHILE_DRAGGING) {
-            // one whose indices mean other tracks or clips by now (the drag moved some) would
-            // change the wrong one: it is refused (ISSUES #970)
-            let now = self.index_order();
+            // one whose own numbers mean something else by now (the drag moved it) would change the
+            // wrong track, clip or effect: it is refused (ISSUES #970, #985, #986)
             for h in std::mem::take(&mut self.mcp.held) {
-                // (what came in after the last one changes no index)
-                let clips = names_clip(&h.req.msg);
-                let same = |(was, now): (&TrackOrder, &TrackOrder)| was.0 == now.0 && (!clips || now.1.starts_with(&was.1));
-                if now.len() >= h.order.len() && h.order.iter().zip(&now).all(same) {
+                if h.named.iter().all(|(p, id)| self.id_at(*p) == *id) {
                     ready.push(h.req);
                 } else {
-                    let _ = h.req.reply.send(refuse(&h.req.msg, "the tracks or clips changed while this waited for the person's drag to end, so its numbers may mean others now: call list_tracks and ask again"));
+                    let _ = h.req.reply.send(refuse(&h.req.msg, "the tracks, clips or effects changed while this waited for the person's drag to end, so its numbers may mean others now: call list_tracks and ask again"));
                 }
             }
         }
@@ -1567,12 +1568,7 @@ impl App {
         }
         // the window's text as it is now, when that is what runs: read before Allow, and
         // compared again at Allow (ISSUES #886)
-        let window = match name {
-            "run_script" => args.get("code").is_none_or(Value::is_null),
-            "run_command" => args.get("id").and_then(|v| v.as_str()) == Some("script.run"),
-            _ => false,
-        };
-        if window {
+        if runs_script(name, args) && args.get("code").is_none_or(Value::is_null) {
             let doc = &self.extra.script_doc;
             d.push_str(&format!(" \"{}\" ({} lines):\n{}\n", one_line(&doc.name), doc.text.lines().count(), crate::script_panel::sanitize(&doc.text)));
         }
@@ -2060,15 +2056,38 @@ impl App {
         }
     }
 
-    /// The ids of the open session's tracks, each with its clips', in the order an index counts them.
-    fn index_order(&self) -> Vec<TrackOrder> {
-        self.session.iter().flat_map(|s| &s.tracks).map(|t| (t.id, t.clips.iter().map(|c| c.id).collect())).collect()
+    /// The id of the track, clip or effect at `p` now.
+    fn id_at(&self, p: Place) -> Option<u64> {
+        let track = |i: usize| self.session.as_ref()?.tracks.get(i);
+        match p {
+            Place::Track(i) => track(i).map(|t| t.id),
+            Place::Clip(i, c) => track(i)?.clips.get(c).map(|c| c.id),
+            Place::Slot(rack, k) => self.rack_get(rack)?.1.get(k).map(|e| e.uid),
+        }
+    }
+
+    /// Everything the edits in `msg` name by a number. A script may count any track and clip there is.
+    fn places_named(&self, msg: &Value) -> Vec<Place> {
+        let mut v = vec![];
+        for (name, args) in each_request(msg).iter().filter_map(tool_call) {
+            if runs_script(&name, &args) {
+                for (i, t) in self.session.iter().flat_map(|s| &s.tracks).enumerate() {
+                    v.push(Place::Track(i));
+                    v.extend((0..t.clips.len()).map(|c| Place::Clip(i, c)));
+                }
+            }
+            let number = |key: &str| args.get(key).and_then(Value::as_u64).map(|n| n as usize);
+            v.extend(["track", "to_track", "output", "send_to"].into_iter().filter_map(number).map(Place::Track));
+            v.extend(number("track").zip(number("clip")).map(|(t, c)| Place::Clip(t, c)));
+            v.extend(self.mcp_rack(&args).ok().zip(number("slot")).map(|(rack, k)| Place::Slot(rack, k)));
+        }
+        v
     }
 
     /// Keep an edit for when the person lets the mouse go (`at`: since when it waits).
     pub(crate) fn hold_edit(&mut self, req: McpRequest, at: Instant) {
-        let order = self.index_order();
-        self.mcp.held.push_back(HeldEdit { req, at, order });
+        let named = self.places_named(&req.msg).into_iter().map(|p| (p, self.id_at(p))).collect();
+        self.mcp.held.push_back(HeldEdit { req, at, named });
     }
 
     /// The rack a tool's arguments name (see `mcp_rack`), its `slot` and its effects, the slot
@@ -2443,9 +2462,9 @@ fn is_edit(msg: &Value) -> bool {
     each_request(msg).iter().any(one)
 }
 
-/// Does a tool call of the message name a clip by its index?
-fn names_clip(msg: &Value) -> bool {
-    each_request(msg).iter().filter_map(tool_call).any(|(_, args)| args.get("clip").is_some_and(|c| !c.is_null()))
+/// Does the call run a script (its own, or the one in the Script window)?
+fn runs_script(name: &str, args: &Value) -> bool {
+    name == "run_script" || name == "run_command" && args.get("id").and_then(Value::as_str) == Some("script.run")
 }
 
 /// The requests of a message: the batch's, or the one it is.
@@ -3112,7 +3131,7 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
         e.env.clear();
         e.hs.clear();
         let param = e.key.unwrap_or(param.clone());
-        s.name_empty_lanes();
+        s.refit_empty_lanes();
         let e = env_target(s, args, &param, true)?;
         let (env, hs) = build_env(specs, &e);
         let n = env.len();

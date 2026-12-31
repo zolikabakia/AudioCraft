@@ -715,15 +715,19 @@ impl Track {
         }
     }
 
-    /// A lane named for an old Bit Crusher's rate in Hz whose setting is a Rate Divide now is one
-    /// of divides as soon as it has no keyframes (ISSUES #967, #974); one that has some stays in Hz
-    /// (`played_rack`), unless `drawn` says its keyframes are divides.
-    fn rename_rate_lanes(&mut self, drawn: impl Fn(&AutoParam, f32, f32) -> bool) {
-        for p in self.auto.params.iter_mut().filter(|p| crate::craftfx::is_old_rate(&p.label)) {
+    /// Every effect lane without keyframes takes the name and the range its setting has now: none is
+    /// drawn in an old one's unit, or stops short of a value raised since (ISSUES #967, #974, #987).
+    /// One with keyframes keeps its own (`played_rack` plays an old Bit Crusher's rate in Hz as
+    /// that), but in a session just `loaded`, where 1.7.3 may have drawn divides on a lane still
+    /// named for the rate: such a lane never leaves the divides' range.
+    fn refit_lanes(&mut self, loaded: bool) {
+        let old = crate::craftfx::is_old_rate;
+        for p in self.auto.params.iter_mut().filter(|p| p.env.is_empty() || loaded && old(&p.label)) {
             let Some((slot, path)) = fx_place(&p.key) else { continue };
             let Some(e) = self.rack.get(slot).map(|s| &s.effect).filter(|e| e.name() == p.fx_name) else { continue };
-            if let Some((_, label, _, lo, hi)) = e.auto_params().into_iter().find(|q| q.0 == path && !crate::craftfx::is_old_rate(&q.1))
-                && (p.env.is_empty() || drawn(p, lo, hi))
+            let now = e.auto_params().into_iter().find(|q| q.0 == path && q.3.is_finite() && q.4.is_finite());
+            if let Some((_, label, _, lo, hi)) = now
+                && (p.env.is_empty() || !old(&label) && p.env.iter().all(|k| (lo..=hi).contains(&k.1)))
             {
                 (p.label, p.min, p.max) = (format!("{}: {label}", p.fx_name), lo, hi);
             }
@@ -1103,9 +1107,7 @@ impl Session {
                 b.q = crate::audio::fit_or(b.q, 0.01, 100.0, 1.0);
             }
             fix(&mut t.rack);
-            // 1.7.3 drew divides on a lane still named for the rate in Hz: such a lane never
-            // leaves the divides' range (ISSUES #974)
-            t.rename_rate_lanes(|p, lo, hi| p.env.iter().all(|k| (lo..=hi).contains(&k.1)));
+            t.refit_lanes(true);
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
             t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
             for c in t.clips.iter_mut() {
@@ -1143,14 +1145,16 @@ impl Session {
                 hs.truncate(keep);
             });
         }
-        self.renumber_wild_groups();
+        self.repair_ids();
         thinned
     }
 
-    /// Clip group ids past `MAX_ID` (a damaged or crafted file) get fresh small ones (clips that
-    /// shared one keep sharing), and the id counter follows: with a group id of u64::MAX every
-    /// new track and clip got that same id, and deleting one removed both (ISSUES #403).
-    pub fn renumber_wild_groups(&mut self) {
+    /// The ids of a damaged or crafted file repaired, and the id counter past them all: clip group
+    /// ids past `MAX_ID` get fresh small ones (clips that shared one keep sharing), as with a group
+    /// id of u64::MAX every new track and clip got that same id, and deleting one removed both
+    /// (ISSUES #403); so do the later ones of tracks or clips with the same id, which shared their
+    /// controls (ISSUES #984). A repeated clip stays in its group.
+    fn repair_ids(&mut self) {
         let fine = |x: u64| x <= MAX_ID;
         let mut top = self
             .tracks
@@ -1167,6 +1171,19 @@ impl Session {
                 top += 1;
                 top
             });
+        }
+        let mut seen = std::collections::HashSet::new();
+        for t in self.tracks.iter_mut().filter(|t| !seen.insert(t.id)) {
+            top += 1;
+            t.id = top;
+        }
+        seen.clear();
+        for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| !seen.insert(c.id)) {
+            top += 1;
+            if let Some(g) = self.groups.get(&c.id).copied() {
+                self.groups.insert(top, g);
+            }
+            c.id = top;
         }
         if !fine(self.next_id) || self.next_id <= top {
             self.next_id = top;
@@ -1231,7 +1248,7 @@ impl Session {
         // every edit leaves the track groups whole (a group's members side by side, no empty
         // group); free for a session without groups
         self.normalize_track_groups();
-        self.name_empty_lanes();
+        self.refit_empty_lanes();
     }
 
     /// Is there no clip on any track?
@@ -1239,11 +1256,11 @@ impl Session {
         self.tracks.iter().all(|t| t.clips.is_empty())
     }
 
-    /// Lanes without keyframes are named, and have the range, for what their setting is now: none
-    /// is ever drawn in an old one's unit (ISSUES #974). `touch` does it after every edit; only an
-    /// edit made in several steps asks for it itself.
-    pub fn name_empty_lanes(&mut self) {
-        self.tracks.iter_mut().for_each(|t| t.rename_rate_lanes(|_, _, _| false));
+    /// Lanes without keyframes are named, and have the range, for what their setting is now
+    /// (`Track::refit_lanes`). `touch` does it after every edit; only an edit made in several steps
+    /// asks for it itself.
+    pub fn refit_empty_lanes(&mut self) {
+        self.tracks.iter_mut().for_each(|t| t.refit_lanes(false));
     }
 
     /// Multitrack selection of clips: a plain click selects one clip on its own, Ctrl+click
