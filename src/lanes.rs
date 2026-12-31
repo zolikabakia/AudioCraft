@@ -58,32 +58,33 @@ pub fn lane_problem(tr: &Track, p: &AutoParam) -> Option<&'static str> {
     }
 }
 
-/// `lane_problem`, kept between frames: worked out again only when the session changed (its
-/// `revision`) or what the answer depends on did (the lane, its effect's name, the rack's
-/// instances). The lane picker asked every frame for each shown lane, walking the effect's
-/// settings each time (ISSUES #813). Interface thread only.
-pub fn lane_problem_kept(tr: &Track, p: &AutoParam, revision: u64) -> Option<&'static str> {
+/// What the lane picker says about a lane, its `lane_problem` and its name, kept between frames:
+/// worked out again only when the session changed (its `revision`) or what the answer depends on did
+/// (the lane, its effect's name, the rack's instances). The picker asked every frame for each lane,
+/// walking the effect's settings each time (ISSUES #813, #1005). Interface thread only.
+fn lane_said(tr: &Track, p: &AutoParam, revision: u64) -> (Option<&'static str>, String) {
     use std::hash::{Hash, Hasher};
+    type Said = (Option<&'static str>, String);
     thread_local! {
-        static KEPT: std::cell::RefCell<std::collections::HashMap<u64, Option<&'static str>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+        static KEPT: std::cell::RefCell<std::collections::HashMap<u64, Said>> = std::cell::RefCell::new(std::collections::HashMap::new());
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (revision, tr.id, &p.key, &p.fx_name).hash(&mut h);
+    (revision, tr.id, &p.key, &p.fx_name, &p.label, p.env.is_empty()).hash(&mut h);
     for s in &tr.rack {
         (s.uid, s.effect.name()).hash(&mut h);
     }
     let key = h.finish();
-    if let Some(v) = KEPT.with(|k| k.borrow().get(&key).copied()) {
+    if let Some(v) = KEPT.with(|k| k.borrow().get(&key).cloned()) {
         return v;
     }
-    let v = lane_problem(tr, p);
+    let v = (lane_problem(tr, p), tr.lane_look(p).label);
     KEPT.with(|k| {
         let mut k = k.borrow_mut();
         // old sessions' answers go now and then (a handful of lanes per track at a time)
         if k.len() > 4096 {
             k.clear();
         }
-        k.insert(key, v);
+        k.insert(key, v.clone());
     });
     v
 }
@@ -111,23 +112,35 @@ pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> f32 {
     look.value.unwrap_or(look.min)
 }
 
-/// The envelope the lane edits (Select): its keyframe target and value scale.
-pub fn edited(tr: &Track) -> (EnvTarget, VKind) {
+/// The envelope the lane edits (Select): its keyframe target.
+pub fn edited_target(tr: &Track) -> EnvTarget {
     match tr.auto.param {
-        1 => (EnvTarget::TrackPan(tr.id), VKind::Pan),
+        1 => EnvTarget::TrackPan(tr.id),
         2 => match tr.auto.params.iter().position(|p| p.key == tr.auto.sel) {
-            Some(i) => (
-                EnvTarget::TrackParam(tr.id, i as u32),
-                kind_of(&tr.auto.params[i], &tr.lane_look(&tr.auto.params[i])),
-            ),
-            None => (EnvTarget::TrackVol(tr.id), VKind::Vol),
+            Some(i) => EnvTarget::TrackParam(tr.id, i as u32),
+            None => EnvTarget::TrackVol(tr.id),
         },
-        _ => (EnvTarget::TrackVol(tr.id), VKind::Vol),
+        _ => EnvTarget::TrackVol(tr.id),
     }
 }
 
+/// The edited envelope's target and its value scale, which for a lane without keyframes takes a look
+/// at its effect's settings.
+pub fn edited(tr: &Track) -> (EnvTarget, VKind) {
+    let target = edited_target(tr);
+    let kind = match target {
+        EnvTarget::TrackPan(_) => VKind::Pan,
+        EnvTarget::TrackParam(_, i) => {
+            let p = &tr.auto.params[i as usize];
+            kind_of(p, &tr.lane_look(p))
+        }
+        _ => VKind::Vol,
+    };
+    (target, kind)
+}
+
 fn edited_env(tr: &Track) -> (&Vec<(f64, f32)>, &Vec<Handles>) {
-    match edited(tr).0 {
+    match edited_target(tr) {
         EnvTarget::TrackPan(_) => (&tr.auto.pan_env, &tr.auto.pan_h),
         EnvTarget::TrackParam(_, i) => {
             let p = &tr.auto.params[i as usize];
@@ -138,7 +151,7 @@ fn edited_env(tr: &Track) -> (&Vec<(f64, f32)>, &Vec<Handles>) {
 }
 
 fn edited_env_mut(tr: &mut Track) -> (&mut Vec<(f64, f32)>, &mut Vec<Handles>) {
-    match edited(tr).0 {
+    match edited_target(tr) {
         EnvTarget::TrackPan(_) => (&mut tr.auto.pan_env, &mut tr.auto.pan_h),
         EnvTarget::TrackParam(_, i) => {
             let p = &mut tr.auto.params[i as usize];
@@ -150,7 +163,7 @@ fn edited_env_mut(tr: &mut Track) -> (&mut Vec<(f64, f32)>, &mut Vec<Handles>) {
 
 /// The edited envelope's value at `t` when there are no keyframes yet (the current setting).
 pub fn edited_now(tr: &Track, t: f64) -> f32 {
-    match edited(tr).0 {
+    match edited_target(tr) {
         EnvTarget::TrackPan(_) => {
             if tr.auto.pan_env.is_empty() {
                 tr.pan
@@ -164,20 +177,26 @@ pub fn edited_now(tr: &Track, t: f64) -> f32 {
 }
 
 /// Add a keyframe to the edited envelope (on/off parameters hold their value). Returns its index.
+/// When the person is done placing it, `settle_edited` follows.
 pub fn add_key(tr: &mut Track, t: f64, v: f32) -> usize {
-    let (target, kind) = edited(tr);
-    let binary = matches!(kind, VKind::Lin { binary: true, .. });
-    if let EnvTarget::TrackParam(_, i) = target
-        && tr.auto.params[i as usize].env.is_empty()
-    {
-        tr.settle_lane(i as usize);
+    if edited_env(tr).0.is_empty() {
+        settle_edited(tr);
     }
+    let binary = matches!(edited_target(tr), EnvTarget::TrackParam(_, i) if tr.auto.params[i as usize].binary());
     let (e, h) = edited_env_mut(tr);
     let i = curves::insert_key(e, h, t, v);
     if binary {
         curves::set_interp(e, h, i, Interp::Hold);
     }
     i
+}
+
+/// The edited envelope got a keyframe: its lane reaches as far as its setting (`Track::settle_lane`).
+/// Not before a drag's end: the scale would change under the pointer.
+pub fn settle_edited(tr: &mut Track) {
+    if let EnvTarget::TrackParam(_, i) = edited_target(tr) {
+        tr.settle_lane(i as usize, &[], &[]);
+    }
 }
 
 /// One Show Envelopes entry for an extra parameter: tick to show (and edit) it.
@@ -319,7 +338,7 @@ pub fn select_combo(
             .params
             .iter()
             .find(|p| p.key == tr.auto.sel)
-            .map(|p| (lane_problem_kept(tr, p, revision), tr.lane_look(p).label))
+            .map(|p| lane_said(tr, p, revision))
             .map(|(problem, label)| if problem.is_some() { format!("\u{26a0} {label}") } else { label })
             .unwrap_or_else(|| "Volume".into()),
         _ => "Volume".to_string(),
@@ -342,10 +361,9 @@ pub fn select_combo(
                 .params
                 .iter()
                 .filter(|p| p.shown)
-                .map(|p| (p, tr.lane_look(p).label))
-                .map(|(p, label)| match lane_problem_kept(tr, p, revision) {
-                    Some(why) => (p.key.clone(), format!("\u{26a0} {label} ({why}: not applied)")),
-                    None => (p.key.clone(), label),
+                .map(|p| match lane_said(tr, p, revision) {
+                    (Some(why), label) => (p.key.clone(), format!("\u{26a0} {label} ({why}: not applied)")),
+                    (None, label) => (p.key.clone(), label),
                 })
                 .collect();
             if !shown.is_empty() {
@@ -571,6 +589,7 @@ pub fn lane_tools(
     if lane_tool(ui, LaneGlyph::Add, st.on_key, st.add_enabled(), tip_add).clicked() {
         let v = edited_now(tr, *cursor);
         add_key(tr, *cursor, v);
+        settle_edited(tr);
         touched = true;
         hist = Some("Add Automation Keyframe");
     }

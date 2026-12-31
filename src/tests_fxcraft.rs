@@ -1546,6 +1546,8 @@ fn issue1000_undo_brings_no_old_range_back() {
     let mut s = divide_session(2.0);
     // (a lane shown before the plug-in was found the first time)
     (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (0.0, 1.0);
+    // (nor when it was saved)
+    crate::plugins::KNOWN.with(|k| k.set(Some(None)));
     let mut h = opened_before_the_scan(s, "undo1000");
     assert_eq!(first_lane(h.app.session.as_ref().unwrap()).2, 2.0, "(nobody knows its range)");
     crate::plugins::KNOWN.with(|k| k.set(None));
@@ -1611,15 +1613,278 @@ fn issue995_a_lane_reaches_where_its_knob_does() {
         ("Multiband Compressor Classic", "thr_high", -60.0, 0.0),
         ("DeEsser", "reduction", 0.0, 24.0),
         ("DeNoise", "amount", 0.0, 2.0),
-        ("DeReverb Classic", "reduce_db", 1.0, 60.0),
-        ("Phaser", "feedback", -0.9, 0.9),
-        ("Simple Filter", "gain_db", -30.0, 30.0),
-        ("Noise Gate", "threshold", -90.0, 0.0),
-        ("Echo", "left_ms", 1.0, 5000.0),
+        ("DeReverb Classic", "reduce_db", -60.0, 60.0),
+        ("Phaser", "feedback", -0.9, 0.97),
+        ("Simple Filter", "gain_db", -60.0, 30.0),
+        ("Noise Gate", "threshold", -90.0, 24.0),
+        ("Echo", "left_ms", 0.0, 5000.0),
     ] {
         let e = crate::tests_app::effect_named(name);
         let (_, _, _, a, b) = e.auto_params().into_iter().find(|p| p.0 == path).unwrap_or_else(|| panic!("{name} {path}"));
         assert_eq!((a, b), (lo, hi), "{name} {path}");
+    }
+}
+
+/// ISSUES #1004: a setting goes as far as its name says and as its knob goes, in what is safe: no
+/// value a session, a preset or a script of 1.7.7 could set is out of reach.
+#[test]
+fn issue1004_no_setting_reaches_less_far_than_its_name_says() {
+    for e in Effect::all_defaults() {
+        for (path, _, v, lo, hi) in e.auto_params() {
+            if matches!(e, Effect::Plugin { .. }) || crate::dsp::usual_range(&path).is_none() || e.point_value_range(&path).is_some() {
+                continue;
+            }
+            let (a, b) = crate::dsp::param_range(&path, v);
+            assert!(lo <= a && hi >= b, "{} {path}: {lo}..{hi} is less than {a}..{b}", e.name());
+        }
+    }
+    // as an assistant or a script sets it, and draws it
+    let mut h = crate::tests_app::Harness::new(false, true);
+    let (s, _) = lane_session(&crate::tests_app::effect_named("DeHummer"), "q", &[]);
+    h.app.session = Some(s);
+    (h.app.prefs.mcp_level, h.app.prefs.mcp_confirm) = (2, false);
+    let ctx = h.ctx.clone();
+    h.app.mcp_call("set_effect", &serde_json::json!({"track": 0, "slot": 0, "param": "q", "value": 2.0}), &ctx).expect("set");
+    h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": "fx.0.q", "keyframes": [[0.0, 2.0], [1.0, 90.0]]}), &ctx).expect("drawn");
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!(s.tracks[0].rack[0].effect.setting("q").map(|q| q.value), Some(2.0));
+    assert_eq!(first_lane(s).3, [2.0, 90.0]);
+}
+
+/// A lane of `keys` on the low threshold of a Multiband Compressor (at -18), kept with the range -18 to 1
+/// that 1.7.7 gave it, open and selected in the Multitrack editor.
+fn guessed_lane(keys: &[(f64, f32)]) -> crate::tests_app::Harness {
+    let mut e = crate::tests_app::effect_named("Multiband Compressor");
+    assert!(e.set_auto_param("thr_low", -18.0));
+    let from = lane_session(&e, "thr_low", keys).0.tracks.remove(0);
+    crate::tests_app::border_session(&[(false, true, false)], |s| {
+        (s.tracks[0].rack, s.tracks[0].auto.params) = (from.rack, from.auto.params);
+        let a = &mut s.tracks[0].auto;
+        (a.param, a.sel) = (2, "fx.0.thr_low".into());
+        let p = &mut a.params[0];
+        (p.label, p.min, p.max, p.shown) = ("Low".into(), -18.0, 1.0, true);
+    })
+}
+
+/// ISSUES #1001: a lane with keyframes reaches as far as its setting when it gets another one, from a
+/// script or the person: drawn when nobody said how far that is, it cut the new one to its old range.
+#[test]
+fn issue1001_a_drawn_lane_grows_to_its_settings_range() {
+    let script = |s: &mut crate::session::Session, param: &str, t: f64, v: f32| crate::mcp::op_add_keyframe(s, &serde_json::json!({"track": 0, "param": param, "keyframe": [t, v]})).expect("added");
+    let own = |s: &crate::session::Session| (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max);
+    let mut h = guessed_lane(&[(0.0, -18.0)]);
+    let s = h.app.session.as_mut().unwrap();
+    script(s, "fx.0.thr_low", 2.0, -40.0);
+    assert_eq!((first_lane(s).3, own(s)), (vec![-18.0, -40.0], (-60.0, 1.0)), "a script");
+    // drawn while its plug-in was not scanned
+    let mut s = divide_session(2.0);
+    (s.tracks[0].auto.params[0].env, s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (vec![(0.0, 1.0)], 0.0, 1.0);
+    script(&mut s, "fx.0.p.0", 1.0, 40.0);
+    assert_eq!((first_lane(&s).3, own(&s)), (vec![1.0, 40.0], (0.0, 50.0)), "found since");
+    // an old Bit Crusher's lane stays one in Hz
+    let mut s = old_rate_session(&[(0.0, 8000.0)]);
+    s.tracks[0].auto.params[0].max = 9000.0;
+    s.tracks[0].auto.params[0].min = 100.0;
+    script(&mut s, "fx.0.p.1", 1.0, 3.0);
+    assert_eq!((first_lane(&s).3, own(&s)), (vec![8000.0, 100.0], (100.0, 9000.0)), "in Hz");
+    // the person: where the lane's line is on screen now
+    let place = |h: &mut crate::tests_app::Harness| {
+        let label = h.painted_texts().into_iter().filter(|t| t.0 == "Low").map(|t| t.1).max_by(|a, b| a.left().total_cmp(&b.left())).expect("the lane");
+        let area = egui::Rect::from_min_max(egui::pos2(label.left() - 6.0, label.bottom() + 3.0 - 74.0), egui::pos2(label.left() + 900.0, label.bottom() + 3.0));
+        let kind = crate::lanes::edited(&h.app.session.as_ref().unwrap().tracks[0]).1;
+        (egui::pos2(area.left() + 400.0, crate::keys::y_of(kind, area, -10.0)), area, kind)
+    };
+    let steps = |h: &crate::tests_app::Harness| h.app.session_hist.len();
+    let keys = [(0.0, -10.0), (30.0, -10.0)];
+    let mut h = guessed_lane(&keys);
+    let ((at, ..), before) = (place(&mut h), steps(&h));
+    h.click(at);
+    h.frames(3);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!((own(s), s.tracks[0].auto.params[0].env.len(), steps(&h)), ((-60.0, 1.0), 3, before + 1), "a click");
+    assert!((s.tracks[0].auto.params[0].env[1].1 + 10.0).abs() < 1.5, "where it was clicked: {:?}", s.tracks[0].auto.params[0].env);
+    // a drag: the scale stays under the pointer until the button is let go, and it is one step
+    let mut h = guessed_lane(&keys);
+    let ((at, area, kind), before) = (place(&mut h), steps(&h));
+    let to = at + egui::vec2(6.0, 22.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+    for k in 1..=6 {
+        h.frames_with(1, vec![egui::Event::PointerMoved(at + (to - at) * (k as f32 / 6.0))]);
+        assert_eq!(own(h.app.session.as_ref().unwrap()), (-18.0, 1.0), "while it is dragged");
+    }
+    h.frames_with(3, vec![crate::tests_app::primary(to, false)]);
+    let (s, want) = (h.app.session.as_ref().unwrap(), crate::keys::v_at(kind, area, to.y));
+    assert_eq!((own(s), s.tracks[0].auto.params[0].env.len(), steps(&h)), ((-60.0, 1.0), 3, before + 1), "let go");
+    assert!((s.tracks[0].auto.params[0].env[1].1 - want).abs() < 1.5, "where it was let go, {want}: {:?}", s.tracks[0].auto.params[0].env);
+    h.app.undo();
+    assert_eq!((own(h.app.session.as_ref().unwrap()), first_lane(h.app.session.as_ref().unwrap()).3), ((-18.0, 1.0), vec![-10.0, -10.0]), "one Undo");
+    // the lane's Add tool
+    let mut h = guessed_lane(&keys);
+    let tr = &mut h.app.session.as_mut().unwrap().tracks[0];
+    let ctx = egui::Context::default();
+    let add = egui::pos2(60.0, 8.0);
+    for events in [vec![], vec![egui::Event::PointerMoved(add), crate::tests_app::primary(add, true)], vec![crate::tests_app::primary(add, false)]] {
+        let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    crate::lanes::lane_tools(ui, tr, &mut 4.0);
+                })
+            });
+        });
+        out.textures_delta.clear();
+    }
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!((own(s), first_lane(s).3), ((-60.0, 1.0), vec![-10.0; 3]), "the Add tool");
+}
+
+/// ISSUES #1009: a keyframe drawn on the Master's lane with one drag is one undo step (a track's lane:
+/// `issue1001_a_drawn_lane_grows_to_its_settings_range`).
+#[test]
+fn issue1009_a_drag_on_the_masters_lane_is_one_step() {
+    let mut h = crate::tests_app::border_session(&[(false, false, false)], |s| s.master.show_vol_env = true);
+    let label = h.painted_texts().into_iter().find(|t| t.0 == "Master Volume").expect("the Master's lane").1;
+    let env = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().master.vol_env.clone();
+    // the line is where a click makes a keyframe
+    let at = (0..60).map(|k| egui::pos2(label.right() + 300.0, label.top() + 3.0 * k as f32)).find(|p| {
+        h.click(*p);
+        h.frames(20);
+        !env(&h).is_empty()
+    });
+    let at = at.expect("the line");
+    h.app.undo();
+    h.frames(20);
+    let steps = h.app.session_hist_pos;
+    assert!(env(&h).is_empty());
+    h.drag_in_steps(at, at + egui::vec2(8.0, 12.0), 6);
+    h.frames(3);
+    assert_eq!((env(&h).len(), h.app.session_hist_pos), (1, steps + 1));
+    assert!(env(&h)[0].1 < -0.5, "it was dragged down: {:?}", env(&h));
+    h.app.undo();
+    assert!(env(&h).is_empty(), "one Undo");
+}
+
+/// ISSUES #1003: nothing a lane cut when it played gets through because its range grows: by a redraw,
+/// by one more keyframe, or where the range was no number.
+#[test]
+fn issue1003_a_grown_lane_lets_nothing_through_it_cut_before() {
+    let amplify = |lo: f32, hi: f32, hs: Vec<crate::curves::Handles>| {
+        let (mut s, _) = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.0, 0.0), (1.0, 140.0), (2.0, 0.0)]);
+        let p = &mut s.tracks[0].auto.params[0];
+        (p.min, p.max, p.hs) = (lo, hi, hs);
+        s.sanitize_loaded();
+        s
+    };
+    let loudest = |s: &crate::session::Session| {
+        let p = &s.tracks[0].auto.params[0];
+        crate::session::bake_within(&p.env, &p.hs, false, 0.01, p.min, p.max).iter().fold(f32::MIN, |m, k| m.max(k.1))
+    };
+    // the assistant sends the list back it read
+    let mut s = amplify(-40.0, 20.0, vec![]);
+    assert_eq!(loudest(&s), 20.0);
+    crate::mcp::op_set_automation(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframes": [[0.0, 0.0], [1.0, 140.0], [2.5, 0.0]]})).expect("drawn");
+    assert!(loudest(&s) <= 24.0, "drawn anew: {}", loudest(&s));
+    // one more keyframe, with a curve that bends past the range too
+    let bent = crate::curves::Handles { on: true, in_dt: -0.4, in_dv: 90.0, out_dt: 0.4, out_dv: 90.0, ..Default::default() };
+    let mut s = amplify(-40.0, 20.0, vec![bent; 3]);
+    assert_eq!(loudest(&s), 20.0);
+    crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [3.0, -50.0]})).expect("added");
+    let p = &s.tracks[0].auto.params[0];
+    assert_eq!((p.min, p.max, p.env[3].1), (-60.0, 24.0, -50.0));
+    assert!(loudest(&s) <= 20.001, "one more: {}", loudest(&s));
+    // a range that is no number is the setting's, not as far as what the file holds
+    for (lo, hi) in [(f32::NAN, f32::NAN), (-40.0, f32::INFINITY)] {
+        let s = amplify(lo, hi, vec![]);
+        assert_eq!((s.tracks[0].auto.params[0].min, loudest(&s)), (-60.0, 24.0), "{lo}..{hi}");
+    }
+}
+
+/// ISSUES #1006: a value far too large that an assistant or a script gave a lane on a setting of unknown
+/// range is forgotten with its keyframes: drawn anew, or cleared, the lane has the range from before.
+#[test]
+fn issue1006_a_lane_forgets_the_range_its_keyframes_gave_it() {
+    let draw = |s: &mut crate::session::Session, keys: serde_json::Value| crate::mcp::op_set_automation(s, &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": keys})).expect("drawn");
+    let range = |s: &crate::session::Session| (first_lane(s).1, first_lane(s).2);
+    for (kept, first) in [((0.0, 1.0), vec![]), ((-3.0, 2.0), vec![]), ((-3.0, 2.0), vec![(0.0, 1.0)])] {
+        let start = || {
+            let mut s = missing_plugin_session(1, &first);
+            (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = kept;
+            s
+        };
+        let mut s = start();
+        draw(&mut s, serde_json::json!([[0.0, 5000.0]]));
+        assert_eq!((range(&s), first_lane(&s).3), ((kept.0, 5000.0), vec![5000.0]), "no value is cut");
+        // (also in a session saved meanwhile)
+        let mut opened: crate::session::Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        opened.sanitize_loaded();
+        for mut s in [s, opened] {
+            let mut cleared = s.clone();
+            draw(&mut s, serde_json::json!([[0.0, 0.25], [1.0, 0.75]]));
+            assert_eq!((range(&s), first_lane(&s).3), (kept, vec![0.25, 0.75]), "drawn anew");
+            cleared.tracks[0].auto.params[0].env.clear();
+            assert_eq!(range(&cleared), kept, "cleared");
+            // the same way with one more keyframe
+            let mut s = start();
+            crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframe": [3.0, 5000.0]})).expect("added");
+            s.tracks[0].auto.params[0].env.clear();
+            assert_eq!(range(&s), kept, "added, then cleared");
+        }
+        // an older AudioCraft's file says nothing about it, and nothing is said without a reason
+        assert!(!serde_json::to_string(&start()).unwrap().contains("before"));
+    }
+}
+
+/// ISSUES #1002: a lane first shown before its plug-in was scanned is saved with the range the plug-in
+/// gives since it was found: in the session, and in a backup of it.
+#[test]
+fn issue1002_a_saved_lane_has_its_plugins_range() {
+    let shown_early = || {
+        let mut s = divide_session(20.0);
+        (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (0.0, 1.0);
+        s
+    };
+    let mut h = opened_before_the_scan(shown_early(), "range1002");
+    assert_eq!(crate::plugins::info("lofi").map(|i| i.id), None, "(not found yet)");
+    let s = h.app.session.as_mut().unwrap();
+    assert_eq!((first_lane(s).1, first_lane(s).2), (1.0, 50.0));
+    assert_eq!(click_ends(s), (50.0, 1.0), "drawn there");
+    crate::plugins::KNOWN.with(|k| k.set(None));
+    // the save and the backup write it; the session itself, its undo steps and its mark stay
+    let d = crate::tests_app::test_dir("keep1002");
+    let mut h = crate::tests_app::Harness::new(false, true);
+    h.app.session = Some(shown_early());
+    h.app.session.as_mut().unwrap().path = Some(d.join("s.acsession"));
+    h.app.session_push("Show Envelope");
+    h.app.save_session(false);
+    let s = h.app.session.as_ref().unwrap();
+    assert_eq!((s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max), (0.0, 1.0));
+    assert!(!s.unsaved(), "saved");
+    let backup = h.app.write_backup().expect("a backup");
+    for file in [d.join("s.acsession"), backup] {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let p = &v["tracks"][0]["auto"]["params"][0];
+        assert_eq!((p["min"].as_f64(), p["max"].as_f64()), (Some(1.0), Some(50.0)), "{file:?}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #1005: a frame with a lane open looks at the setting of each lane without keyframes once, to
+/// draw it, and at no other: neither the picker nor the lane's tools look.
+#[test]
+fn issue1005_a_frame_looks_once_per_lane() {
+    for (keys, looked) in [(vec![], 2), (vec![(0.0, -10.0)], 1)] {
+        let mut h = guessed_lane(&keys);
+        let t = &mut h.app.session.as_mut().unwrap().tracks[0];
+        t.auto.lane_h = 140.0;
+        let more = t.lane_for("fx.0.thr_mid").expect("a lane");
+        t.auto.params[more].shown = true;
+        h.app.session_push("Shown");
+        h.frames(3);
+        for _ in 0..2 {
+            let before = crate::dsp::AUTO_PARAMS_CALLS.with(|c| c.get());
+            h.frames(1);
+            assert_eq!(crate::dsp::AUTO_PARAMS_CALLS.with(|c| c.get()) - before, looked, "{keys:?}");
+        }
     }
 }
 

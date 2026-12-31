@@ -523,8 +523,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.add_space(((ui.available_width() - 3.0 * 30.0) / 2.0).max(0.0));
             let playing = self.files_preview.is_some();
-            let sel = self.selected_file.or(self.current);
-            let can = sel.is_some() || playing;
+            let can = playing || self.preview_next().is_some();
             let (icon, tip) = if playing { ("square", "Stop") } else { ("play", "Play the selected file") };
             if craft_ui::buttons::IconButton::new(craft_behavior::IconId::new(icon))
                 .label(tip)
@@ -534,11 +533,7 @@ impl App {
                 .clicked()
                 && can
             {
-                if playing {
-                    self.stop_file_preview();
-                } else if let Some(id) = sel {
-                    self.start_file_preview(id);
-                }
+                self.toggle_file_preview();
             }
             let before = self.files_loop;
             craft_ui::buttons::ToggleButton::new("Loop playback", Bind::bound(&mut self.files_loop))

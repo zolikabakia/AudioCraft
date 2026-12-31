@@ -8936,6 +8936,11 @@ fn issue496_waveform_marker_commands_are_not_promised_undo() {
         assert!(!h.app.mcp_undoable(&call(id)), "{id}");
     }
     assert!(h.app.mcp_undoable(&call("process.reverse")), "an edit still has its undo");
+    // (Repeat Last Command: as what it repeats; ISSUES #1008)
+    for (last, undoable) in [("process.mark_audio", false), ("process.reverse", true)] {
+        h.app.last_cmd = Some(last.into());
+        assert_eq!(h.app.mcp_undoable(&call("edit.repeat_last")), undoable, "{last} again");
+    }
 }
 
 /// ISSUES #499: a request that waited past the limit gets an error answer, never an empty one.

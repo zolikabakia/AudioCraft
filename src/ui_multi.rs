@@ -3930,8 +3930,9 @@ impl App {
         }
 
         // ---------- automation lanes, opened under their tracks by the chevron left of Read
-        // (track index, lane rect, the edited envelope's line on screen)
-        let mut auto_lanes: Vec<(usize, Rect, Vec<egui::Pos2>)> = vec![];
+        // (track index, lane rect, the edited envelope's line on screen, and its scale where it is a
+        // setting's: a lane's setting is looked at once per frame; ISSUES #1005)
+        let mut auto_lanes: Vec<(usize, Rect, Vec<egui::Pos2>, Option<VKind>)> = vec![];
         {
             let s = self.session.as_ref().unwrap();
             for (ti, t) in s.tracks.iter().enumerate() {
@@ -3947,7 +3948,7 @@ impl App {
                 let r = full_r.shrink2(vec2(0.0, 3.0));
                 let read = t.io.automation != 0;
                 let a = &t.auto;
-                let mut edit_line = vec![];
+                let (mut edit_line, mut edit_kind) = (vec![], None);
                 // the extra parameters (Mute, rack, Track EQ, effect settings) under the main pair
                 for (pi, prm) in a.params.iter().enumerate() {
                     if !prm.shown {
@@ -3980,7 +3981,7 @@ impl App {
                             FontId::proportional(9.5),
                             col,
                         );
-                        edit_line = line;
+                        (edit_line, edit_kind) = (line, Some(kind));
                     }
                     key_views.push(KeyView {
                         target: EnvTarget::TrackParam(t.id, pi as u32),
@@ -4045,7 +4046,7 @@ impl App {
                         theme::text_dim(),
                     );
                 }
-                auto_lanes.push((ti, full_r, edit_line));
+                auto_lanes.push((ti, full_r, edit_line, edit_kind));
             }
         }
 
@@ -4221,7 +4222,7 @@ impl App {
         let mut auto_hist: Option<&'static str> = None;
         let snap_rate = self.session_rate();
         let snap_time = |x: f32| -> f64 { (t_of(x).max(0.0) * snap_rate).round() / snap_rate };
-        for (ti, full_r, line) in &auto_lanes {
+        for (ti, full_r, line, kind) in &auto_lanes {
             let r = full_r.shrink2(vec2(0.0, 3.0));
             // 3 points short of each edge: the borders over and under the lane (registered
             // earlier) keep their whole zones, so a press right on a border resizes; the
@@ -4233,8 +4234,8 @@ impl App {
             );
             let (target, kind, locked) = {
                 let t = &self.session.as_ref().unwrap().tracks[*ti];
-                let (tg, k) = crate::lanes::edited(t);
-                (tg, k, t.auto.lock)
+                let kind = kind.unwrap_or_else(|| crate::lanes::edited(t).1);
+                (crate::lanes::edited_target(t), kind, t.auto.lock)
             };
             let on_line = |p: egui::Pos2| !line.is_empty() && dist_to_line(line, p) < 6.0;
             if let Some(hp) = aresp.hover_pos() {
@@ -4256,8 +4257,10 @@ impl App {
             if aresp.clicked()
                 && let Some(pp) = aresp.interact_pointer_pos() {
                     if on_line(pp) && !locked {
-                        let i = self.session.as_mut().and_then(|s| add(s, pp));
-                        if let Some(i) = i {
+                        if let Some(s) = self.session.as_mut()
+                            && let Some(i) = add(s, pp)
+                        {
+                            crate::lanes::settle_edited(&mut s.tracks[*ti]);
                             self.multi_drag.key_sel.only(target, i);
                         }
                         auto_hist = Some("Add Automation Keyframe");
@@ -4295,13 +4298,16 @@ impl App {
                             }
                             s.touch();
                         }
-
-                        auto_hist = Some("Edit Automation");
                     }
             if aresp.drag_stopped()
                 && matches!(self.multi_drag.drag, MDrag::AutoPoint { track, .. } if track == *ti)
             {
                 self.multi_drag.drag = MDrag::None;
+                // (one undo step, with the range the lane has from now on)
+                if let Some(t) = self.session.as_mut().and_then(|s| s.tracks.get_mut(*ti)) {
+                    crate::lanes::settle_edited(t);
+                }
+                auto_hist = Some("Edit Automation");
             }
         }
         let stretch_mode = self.stretch_mode;
@@ -5794,12 +5800,12 @@ impl App {
                                 );
                                 s.touch();
                             }
-                            auto_hist = Some("Edit Master Volume Automation");
                         }
                 if aresp.drag_stopped()
                     && matches!(self.multi_drag.drag, MDrag::AutoPoint { track, .. } if track == usize::MAX)
                 {
                     self.multi_drag.drag = MDrag::None;
+                    auto_hist = Some("Edit Master Volume Automation");
                 }
             }
         }

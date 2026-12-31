@@ -713,13 +713,16 @@ pub struct HeldEdit {
 /// What an edit acts on, and the id of each when the edit arrived.
 pub type ActsOn = Vec<(Place, Option<u64>)>;
 
-/// What an edit acts on: the open session, the open file or the editor on screen, and what the
-/// numbers in its arguments count: a track, a clip on one, or an effect in a rack.
+/// What an edit acts on: the open session, the open file or the editor on screen, the file Play
+/// Selected File would play, the command Repeat Last Command would repeat, and what the numbers in
+/// its arguments count: a track, a clip on one, or an effect in a rack.
 #[derive(Clone, Copy)]
 pub enum Place {
     Session,
     File,
     Editor,
+    Preview,
+    LastCommand,
     Track(usize),
     Clip(usize, usize),
     Slot(crate::rack::RackTarget, usize),
@@ -1535,7 +1538,7 @@ impl App {
             let args = &p["arguments"];
             let on_file = args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file"));
             let waveform = self.mode == crate::app::Mode::Waveform;
-            let id = if name == "run_command" { args["id"].as_str().unwrap_or("") } else { "" };
+            let id = self.command_run(name, args);
             // commands with no undo step: recording, workspaces and preferences (ISSUES #393),
             // and in the Waveform editor markers and the file's rack (ISSUES #496)
             let no_undo = matches!(
@@ -1572,7 +1575,7 @@ impl App {
         if name == "set_curve"
             && let (Some(k), Some(param)) = (args.get("keyframe").and_then(|v| v.as_u64()), args.get("param").and_then(|v| v.as_str()))
             && let Some(mut s) = self.session.clone()
-            && let Ok(e) = env_target(&mut s, args, param, false)
+            && let Ok(e) = env_target(&mut s, args, param, None)
             && let Some(kf) = e.env.get(k as usize)
         {
             d.push_str(&format!(" (keyframe at {:.3} s)", kf.0));
@@ -1586,25 +1589,39 @@ impl App {
         // a command acts on the selection and the playhead as they are when it runs: they are
         // part of what is allowed (ISSUES.md #387)
         // (those of what it works on: another file's are none of a session command's; ISSUES #997)
-        if name == "run_command" && call_works_on(name, args) != WorksOn::Nothing {
-            let on_session = match call_works_on(name, args) {
-                WorksOn::Session => true,
-                WorksOn::File => false,
-                _ => self.mode == crate::app::Mode::Multitrack,
-            };
-            let (sel, at) = if on_session {
-                (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor))
-            } else {
-                (self.cur().and_then(|f| f.selection), self.cur().map(|f| f.cursor))
-            };
-            match sel {
-                Some((a, b)) => d.push_str(&format!(" (on the selection {a:.3}-{b:.3}")),
-                None => d.push_str(" (no selection"),
+        if name == "run_command" {
+            // the command Repeat Last Command repeats, and the file that would play (ISSUES #1007, #1008)
+            if args["id"] == REPEAT_LAST
+                && let Some(c) = self.last_cmd.as_deref().and_then(crate::commands::find)
+            {
+                d.push_str(&format!(" (repeats {})", c.title));
             }
-            if let Some(t) = at {
-                d.push_str(&format!(", playhead at {t:.3}"));
+            let of_session = || (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor));
+            let of_file = || (self.cur().and_then(|f| f.selection), self.cur().map(|f| f.cursor));
+            let on = match self.call_works_on(name, args) {
+                WorksOn::Session => Some(of_session()),
+                WorksOn::File => Some(of_file()),
+                WorksOn::Editor | WorksOn::Both => Some(if self.mode == crate::app::Mode::Multitrack { of_session() } else { of_file() }),
+                WorksOn::Preview => {
+                    match self.preview_next().and_then(|id| self.file(id)) {
+                        Some(f) => d.push_str(&format!(" (plays \"{}\")", one_line(&f.name))),
+                        None if self.files_preview.is_some() => d.push_str(" (stops the file that plays)"),
+                        None => {}
+                    }
+                    None
+                }
+                WorksOn::Nothing => None,
+            };
+            if let Some((sel, at)) = on {
+                match sel {
+                    Some((a, b)) => d.push_str(&format!(" (on the selection {a:.3}-{b:.3}")),
+                    None => d.push_str(" (no selection"),
+                }
+                if let Some(t) = at {
+                    d.push_str(&format!(", playhead at {t:.3}"));
+                }
+                d.push(')');
             }
-            d.push(')');
         }
         d
     }
@@ -2055,7 +2072,7 @@ impl App {
                 };
                 let s = self.session.as_mut().ok_or("no session is open")?;
                 let what = {
-                    let e = env_target(s, args, &param, false)?;
+                    let e = env_target(s, args, &param, None)?;
                     let n = e.env.len();
                     if k >= n {
                         return Err(format!("{} has {n} keyframes; there is no keyframe {k}", e.what));
@@ -2078,9 +2095,34 @@ impl App {
             Place::Session => self.session.as_ref().map(|s| s.uid),
             Place::File => self.cur().map(|f| f.id),
             Place::Editor => Some(u64::from(self.mode == crate::app::Mode::Multitrack)),
+            Place::Preview => self.preview_next(),
+            Place::LastCommand => crate::commands::all().position(|c| Some(c.id) == self.last_cmd.as_deref()).map(|i| i as u64),
             Place::Track(i) => track(i).map(|t| t.id),
             Place::Clip(i, c) => track(i)?.clips.get(c).map(|c| c.id),
             Place::Slot(rack, k) => self.rack_get(rack)?.1.get(k).map(|e| e.uid),
+        }
+    }
+
+    /// The command a run_command call runs: for Repeat Last Command the one it repeats (ISSUES #1008).
+    /// Empty for another tool.
+    fn command_run<'a>(&'a self, name: &str, args: &'a Value) -> &'a str {
+        match args["id"].as_str().filter(|_| name == "run_command") {
+            Some(REPEAT_LAST) => self.last_cmd.as_deref().unwrap_or(REPEAT_LAST),
+            id => id.unwrap_or(""),
+        }
+    }
+
+    /// What a tool call works on. A command not in the table may work on both (ISSUES #996, #997).
+    fn call_works_on(&self, name: &str, args: &Value) -> WorksOn {
+        match name {
+            // (only looking, or never run)
+            _ if call_level(name, args).is_none_or(|l| l == 0) => WorksOn::Nothing,
+            // the Script window's text
+            "write_script" => WorksOn::Nothing,
+            "run_command" => crate::commands::works_on(self.command_run(name, args)).unwrap_or(WorksOn::Both),
+            "add_marker" | "set_playhead" | "set_selection" => WorksOn::Editor,
+            _ if args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file")) => WorksOn::File,
+            _ => WorksOn::Session,
         }
     }
 
@@ -2088,14 +2130,16 @@ impl App {
     fn acts_on(&self, msg: &Value) -> ActsOn {
         let mut v = vec![];
         for (name, args) in each_request(msg).iter().filter_map(tool_call) {
-            v.extend_from_slice(match call_works_on(&name, &args) {
+            v.extend_from_slice(match self.call_works_on(&name, &args) {
                 WorksOn::Session => &[Place::Session],
                 WorksOn::File => &[Place::File],
                 WorksOn::Editor if self.mode == crate::app::Mode::Multitrack => &[Place::Editor, Place::Session],
                 WorksOn::Editor => &[Place::Editor, Place::File],
                 WorksOn::Both => &[Place::Session, Place::File],
+                WorksOn::Preview => &[Place::Preview],
                 WorksOn::Nothing => &[],
             });
+            v.extend((args["id"] == REPEAT_LAST).then_some(Place::LastCommand));
             if runs_script(&name, &args) {
                 for (i, t) in self.session.iter().flat_map(|s| &s.tracks).enumerate() {
                     v.push(Place::Track(i));
@@ -2498,19 +2542,8 @@ fn runs_script(name: &str, args: &Value) -> bool {
     name == "run_script" || name == "run_command" && args.get("id").and_then(Value::as_str) == Some("script.run")
 }
 
-/// What a tool call works on. A command not in the table may work on both (ISSUES #996, #997).
-fn call_works_on(name: &str, args: &Value) -> WorksOn {
-    match name {
-        // (only looking, or never run)
-        _ if call_level(name, args).is_none_or(|l| l == 0) => WorksOn::Nothing,
-        // the Script window's text
-        "write_script" => WorksOn::Nothing,
-        "run_command" => args["id"].as_str().and_then(crate::commands::works_on).unwrap_or(WorksOn::Both),
-        "add_marker" | "set_playhead" | "set_selection" => WorksOn::Editor,
-        _ if args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file")) => WorksOn::File,
-        _ => WorksOn::Session,
-    }
-}
+/// The command that repeats another one.
+const REPEAT_LAST: &str = "edit.repeat_last";
 
 /// The requests of a message: the batch's, or the one it is.
 fn each_request(msg: &Value) -> &[Value] {
@@ -2715,48 +2748,24 @@ struct EnvRef<'a> {
     /// On/off envelopes always hold.
     binary: bool,
     what: String,
-    /// A track's other parameter: its lane.
-    lane: Option<LaneRef<'a>>,
+    /// A track's other parameter: its automation key.
+    key: Option<String>,
 }
 
-/// The lane an envelope an assistant edits is on.
-struct LaneRef<'a> {
-    key: String,
-    /// What it is called now, and how far its setting goes.
-    name: String,
-    range: Option<Reach>,
-    /// What is kept with it.
-    kept: (&'a mut String, &'a mut f32, &'a mut f32),
+/// The keyframes about to come to an envelope, for the range its lane needs (`Track::settle_lane`).
+#[derive(Clone, Copy, Default)]
+struct Coming<'a> {
+    /// Their values. Empty: nothing comes yet.
+    asked: &'a [f32],
+    /// What the lane played before it was cleared to be drawn anew.
+    played: &'a [f32],
 }
 
-impl EnvRef<'_> {
-    /// Keyframes of `values` come (the envelope's own scale). While nobody knows how far a lane's
-    /// setting goes, no value is cut to a guess (ISSUES #988).
-    fn make_room(&mut self, values: impl Iterator<Item = f32>) {
-        if self.lane.as_ref().is_some_and(|l| l.range == Some(Reach::Unknown)) {
-            self.widen(values);
-        }
-    }
-
-    fn widen(&mut self, values: impl Iterator<Item = f32>) {
-        for v in values.filter(|v| v.is_finite()) {
-            (self.lo, self.hi) = (self.lo.min(v), self.hi.max(v));
-        }
-    }
-
-    /// It has keyframes: a lane's name and range are its own from now on.
-    fn settle(&mut self) {
-        if let Some(LaneRef { name, kept, .. }) = &mut self.lane {
-            (*kept.0, *kept.1, *kept.2) = (name.clone(), self.lo, self.hi);
-        }
-    }
-}
-
-/// The envelope `param` of the track/Master/clip that `args` names. With `create`, a track
+/// The envelope `param` of the track/Master/clip that `args` names. With keyframes `coming`, a track
 /// parameter without an envelope yet gets one.
-fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str, create: bool) -> Result<EnvRef<'a>, String> {
+fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str, coming: Option<Coming>) -> Result<EnvRef<'a>, String> {
     let p = param.trim().to_ascii_lowercase();
-    let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, lane: None };
+    let er = |env, hs, scale, lo, hi, tmax, what: String| EnvRef { env, hs, scale, lo, hi, tmax, binary: false, what, key: None };
     if matches!(args.get("track"), Some(Value::String(m)) if m.eq_ignore_ascii_case("master")) {
         // a clip given with the Master: never the Master's envelope edited (REVIEW item 88)
         if args.get("clip").is_some_and(|v| !v.is_null()) {
@@ -2791,7 +2800,7 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
             // (a lane without keyframes has no name of its own: only its key counts)
             let pi = match t.auto.params.iter().position(|a| same(&a.key, if a.env.is_empty() { &a.key } else { &a.label })) {
                 Some(pi) => pi,
-                None if create => automatable(t)
+                None if coming.is_some() => automatable(t)
                     .into_iter()
                     .find(|(k, l, ..)| same(k, l))
                     .and_then(|(k, ..)| t.lane_for(&k))
@@ -2809,7 +2818,7 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                     return Err(format!("track {i}'s {} has no usable range to automate", s.label));
                 }
                 Some((fx, _)) if *fx != a.fx_name && a.key.starts_with("fx.") => {
-                    if !create {
+                    if coming.is_none() {
                         return Err(format!("track {i}'s {} lane was for {}; that slot now holds {fx} (set_automation makes it afresh)", a.label, a.fx_name));
                     }
                     *a = crate::session::AutoParam { key: a.key.clone(), fx_name: fx.clone(), shown: a.shown, ..Default::default() };
@@ -2821,21 +2830,21 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                 }
                 _ => {}
             }
+            let drawn = coming.filter(|c| !c.asked.is_empty());
+            if let Some(c) = drawn {
+                t.settle_lane(pi, c.asked, c.played);
+            }
             let look = t.lane_look(&t.auto.params[pi]);
             let a = &mut t.auto.params[pi];
+            let (lo, hi) = if drawn.is_some() { (a.min, a.max) } else { (look.min, look.max) };
             Ok(EnvRef {
                 scale: 1.0,
-                lo: look.min,
-                hi: look.max,
+                lo,
+                hi,
                 tmax: None,
                 binary: a.binary(),
                 what: format!("track {i}: {}", look.label),
-                lane: Some(LaneRef {
-                    key: a.key.clone(),
-                    name: look.label,
-                    range: now.map(|(_, s)| s.range),
-                    kept: (&mut a.label, &mut a.min, &mut a.max),
-                }),
+                key: Some(a.key.clone()),
                 env: &mut a.env,
                 hs: &mut a.hs,
             })
@@ -3198,26 +3207,19 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
     let (n, curved, what, key) = {
         // every keyframe there goes: without them the lane is one of what its setting is now, in
         // name, unit and range (ISSUES #974, #987, #998)
-        let e = env_target(s, args, &param, true)?;
-        let old = std::mem::take(e.env);
+        let e = env_target(s, args, &param, Some(Coming::default()))?;
+        // (cut as it was played: a damaged file may hold any value; ISSUES #1003)
+        let played: Vec<f32> = std::mem::take(e.env).iter().map(|k| crate::audio::fit(k.1, e.lo, e.hi)).collect();
         e.hs.clear();
-        let param = e.lane.map_or(param.clone(), |l| l.key);
-        let mut e = env_target(s, args, &param, true)?;
-        e.make_room(specs.iter().map(|k| k.v));
-        // only its knob says how far the setting goes: a value the lane went to before is not cut
-        // (ISSUES #995)
-        if matches!(e.lane, Some(LaneRef { range: Some(Reach::Knob(..)), .. })) {
-            e.widen(old.iter().map(|k| k.1));
-        }
+        let param = e.key.unwrap_or(param.clone());
+        let asked: Vec<f32> = specs.iter().map(|k| k.v).collect();
+        let e = env_target(s, args, &param, Some(Coming { asked: &asked, played: &played }))?;
         let (env, hs) = build_env(specs, &e);
         let n = env.len();
         let curved = hs.iter().filter(|h| h.on || h.hold).count();
-        if n > 0 {
-            e.settle();
-        }
         *e.env = env;
         *e.hs = hs;
-        (n, curved, e.what, e.lane.map(|l| l.key))
+        (n, curved, e.what, e.key)
     };
     show_lane(s, args, &param, key.as_deref(), n);
     // (no touch here: `session_push` marks the session changed when something did;
@@ -3232,9 +3234,7 @@ pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> 
     let param = args.get("param").and_then(|v| v.as_str()).ok_or("param must be \"volume\" or \"pan\"")?;
     let k = key_spec(args.get("keyframe").unwrap_or(&Value::Null), None)?;
     let (n, key) = {
-        let mut e = env_target(s, args, param, true)?;
-        e.make_room(std::iter::once(k.v));
-        e.settle();
+        let e = env_target(s, args, param, Some(Coming { asked: &[k.v], played: &[] }))?;
         let v = crate::audio::fit(k.v / e.scale, e.lo, e.hi);
         match e.env.iter_mut().find(|p| (p.0 - k.t).abs() < 1e-6) {
             Some(p) => p.1 = v,
@@ -3242,7 +3242,7 @@ pub(crate) fn op_add_keyframe(s: &mut crate::session::Session, args: &Value) -> 
                 crate::curves::insert_key(e.env, e.hs, k.t, v);
             }
         }
-        (e.env.len(), e.lane.map(|l| l.key))
+        (e.env.len(), e.key)
     };
     show_lane(s, args, param, key.as_deref(), n);
     Ok(json!(n))

@@ -1158,6 +1158,14 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             (Waveform, "another session", "run_command", json!({"id": "process.invert"}), true),
             (Waveform, "another editor", "run_command", json!({"id": "process.invert"}), false),
             (Waveform, "another file", "run_command", json!({"id": "edit.clipboard_2"}), true),
+            // (Play Selected File plays the file picked in the Files panel; ISSUES #1007)
+            (Multitrack, "another pick", "run_command", json!({"id": "files.play"}), false),
+            (Multitrack, "another file", "run_command", json!({"id": "files.play"}), true),
+            (Waveform, "a file plays", "run_command", json!({"id": "files.play"}), false),
+            // (Repeat Last Command goes by what it repeats, here Silence Spectral Selection; #1008)
+            (Multitrack, "another file", "run_command", json!({"id": "edit.repeat_last"}), false),
+            (Multitrack, "another command", "run_command", json!({"id": "edit.repeat_last"}), false),
+            (Multitrack, "another session", "run_command", json!({"id": "edit.repeat_last"}), true),
         ] {
             let mut h = harness();
             for k in 0..2 {
@@ -1180,6 +1188,7 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             assert!(h.app.park_session());
             h.app.set_session(other, "Other");
             h.app.mode = editor;
+            h.app.last_cmd = Some("spectral.silence".into());
             let w = Wire::new(&mut h, 2, ask);
             h.frames(3);
             let at = egui::pos2(3.0, 3.0);
@@ -1193,11 +1202,12 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
                 let what = &h.app.mcp.pending[0].what;
                 let named = [what.contains("0.000-0.250, playhead at 0.125"), what.contains("1.000-2.000, playhead at 1.500"), what.contains("playhead")];
                 let want = match args["id"].as_str().unwrap() {
-                    "rack.apply" | "process.invert" => [true, false, true],
+                    "rack.apply" | "process.invert" | "edit.repeat_last" => [true, false, true],
                     "track.mute_all" => [false, true, true],
                     _ => [false; 3],
                 };
                 assert_eq!(named, want, "{editor:?}: {what}");
+                assert_eq!((what.contains("plays \"1.wav\""), what.contains("repeats Silence Spectral")), (args["id"] == "files.play", args["id"] == "edit.repeat_last"), "{what}");
             }
             match meanwhile {
                 // (and back to the same file)
@@ -1206,12 +1216,21 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
                     h.app.mode = editor;
                 }
                 "another file" => h.app.current = Some(h.app.files[0].id),
+                "another pick" => {
+                    let first = h.app.files[0].id;
+                    h.app.files_select(first, false, false);
+                },
+                "a file plays" => {
+                    let first = h.app.files[0].id;
+                    h.app.start_file_preview(first);
+                },
+                "another command" => h.app.last_cmd = Some("spectral.heal".into()),
                 "another editor" => h.app.mode = if editor == Multitrack { Waveform } else { Multitrack },
                 _ => {}
             }
             let content = |h: &Harness| {
                 let files: Vec<_> = h.app.files.iter().map(|f| (f.rack.clone(), f.markers.len(), f.data.ch[0][0])).collect();
-                (sess(h).hist_state(), h.app.extra.parked.iter().map(|p| p.session.hist_state()).collect::<Vec<_>>(), files)
+                (sess(h).hist_state(), h.app.extra.parked.iter().map(|p| p.session.hist_state()).collect::<Vec<_>>(), files, h.app.files_preview)
             };
             let before = content(&h);
             if ask {
@@ -1226,6 +1245,7 @@ fn issue990_a_waiting_edit_stays_in_its_session() {
             let refused = said.contains("ask again");
             assert_eq!(!refused, runs, "ask {ask}, {editor:?}, {meanwhile}, {tool} {args}: {said}");
             assert!(runs || content(&h) == before, "ask {ask}, {meanwhile}, {tool}: nothing is changed");
+            assert!(!runs || args["id"] != "files.play" || h.app.files_preview == Some(h.app.files[1].id), "the file that was picked plays");
         }
     }
 }
@@ -1278,7 +1298,7 @@ fn issue996_every_command_says_what_it_works_on() {
                 WorksOn::File => (false, true),
                 WorksOn::Editor => (mode == Mode::Multitrack, mode == Mode::Waveform),
                 WorksOn::Both => (true, true),
-                WorksOn::Nothing => (false, false),
+                WorksOn::Preview | WorksOn::Nothing => (false, false),
             };
             changed.0 += usize::from(after.0 != before.0);
             changed.1 += usize::from(after.1 != before.1);

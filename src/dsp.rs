@@ -317,6 +317,16 @@ pub enum Reach {
     Unknown,
 }
 
+impl Reach {
+    /// The lowest and the highest, where somebody says (and says a number).
+    pub fn known(self) -> Option<(f32, f32)> {
+        match self {
+            Reach::Own(lo, hi) | Reach::Knob(lo, hi) => (lo.is_finite() && hi.is_finite()).then_some((lo, hi)),
+            Reach::Unknown => None,
+        }
+    }
+}
+
 /// The range of a setting nothing is known about but its value now.
 fn range_by_value(v: f32) -> (f32, f32) {
     (v.min(0.0), v.max(1.0))
@@ -325,10 +335,15 @@ fn range_by_value(v: f32) -> (f32, f32) {
 /// A sensible automation range for a parameter, from its name, kept inside the setting's safe
 /// limits (`safe_value`) and widened to hold `v`.
 pub fn param_range(path: &str, v: f32) -> (f32, f32) {
+    let (lo, hi) = safe_range(path, usual_range(path).unwrap_or_else(|| range_by_value(v)));
+    (lo.min(v), hi.max(v))
+}
+
+/// `range` of the setting at `path` inside its safe limits (`safe_value`).
+fn safe_range(path: &str, (lo, hi): (f32, f32)) -> (f32, f32) {
     let last = path.rsplit('.').next().unwrap_or(path);
-    let (lo, hi) = usual_range(path).map_or_else(|| range_by_value(v), |(lo, hi)| (lo.min(v), hi.max(v)));
     let (slo, shi) = (safe_value(last, lo as f64) as f32, safe_value(last, hi as f64) as f32);
-    if slo < shi { (slo.min(v), shi.max(v)) } else { (lo, hi) }
+    if slo < shi { (slo, shi) } else { (lo, hi) }
 }
 
 /// Is the range of `e`'s setting at `path` more than a guess from its value?
@@ -343,7 +358,7 @@ pub(crate) fn range_is_known(e: &Effect, path: &str) -> bool {
 
 /// The range settings of this name have. None for a name that says nothing about it: the setting's
 /// is in `Effect::knob_range` then.
-fn usual_range(path: &str) -> Option<(f32, f32)> {
+pub(crate) fn usual_range(path: &str) -> Option<(f32, f32)> {
     // a list's item (a numbered last part): its range comes from the list it is in (REVIEW
     // item 124): Graphic EQ bands in dB, notch and curve-point frequencies in Hz, curve values
     let parts: Vec<&str> = path.split('.').collect();
@@ -1054,7 +1069,7 @@ impl Effect {
             out.retain(|r| !hidden.contains(&r.0.as_str()));
         }
         for row in out.iter_mut() {
-            if let Some((lo, hi)) = self.point_value_range(&row.0).or_else(|| self.knob_range(&row.0, extra)) {
+            if let Some((lo, hi)) = self.point_value_range(&row.0).or_else(|| self.full_range(&row.0, extra)) {
                 row.3 = lo.min(row.2);
                 row.4 = hi.max(row.2);
             }
@@ -1076,9 +1091,17 @@ impl Effect {
         Some(Setting { label, value, range: Reach::Knob(lo, hi) })
     }
 
-    /// The range of the knob of the setting at `path`, where it goes past what its name says
-    /// (`usual_range`) or the name says nothing: a lane's keyframes and an assistant's values were cut
-    /// there (ISSUES #995). `classic`: the effect is a Classic version.
+    /// The range of the setting at `path` where its name does not say all of it: as far as the name says
+    /// (`usual_range`) and as its knob goes, so that a lane's keyframes and an assistant's values are cut
+    /// to neither (ISSUES #995, #1004).
+    fn full_range(&self, path: &str, classic: bool) -> Option<(f32, f32)> {
+        let knob = self.knob_range(path, classic)?;
+        let (lo, hi) = usual_range(path).unwrap_or(knob);
+        Some(safe_range(path, (lo.min(knob.0), hi.max(knob.1))))
+    }
+
+    /// The range of the knob of the setting at `path`, where it goes past what its name says or the
+    /// name says nothing. `classic`: the effect is a Classic version.
     fn knob_range(&self, path: &str, classic: bool) -> Option<(f32, f32)> {
         use crate::fxcraft::top;
         Some(match (self, path) {

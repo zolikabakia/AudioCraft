@@ -10,6 +10,42 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.9 (2026-12-31)
+
+Fixes for what the review of 1.7.8 found, most of them about how far an automation lane goes.
+
+### Fixed: automation
+- A lane never plays a value it cut before: drawing it anew, or adding a keyframe, let a far too high value
+  in a damaged session through, which could be suddenly loud (#1003).
+- A lane with keyframes grows to its setting's full range when it gets another one, from a script or with the
+  mouse; new keyframes were cut to an old, narrower range (#995, #1001).
+- A lane first shown before its plug-in was scanned is saved with the plug-in's real range (#998, #1002).
+- A value far too large that an assistant or a script gave a lane of a missing plug-in is forgotten when the
+  lane is cleared or drawn anew; the lane stayed that high (#999, #1006).
+- Dragging a new keyframe on a track's or the Master's lane is one undo step; it made one for every frame
+  (#1009).
+- An open lane takes less work per frame: the picker and the lane's tools no longer go through the effect's
+  settings (#1005).
+
+### Changed: how far settings go
+- Settings of AudioCraft's own effects go as far again as before 1.7.8, and as far as their knobs: 1.7.8 cut
+  some at the knob's end, such as DeHummer Q below 5, Notch Q below 1, Noise Gate Threshold above 0 dB and
+  Compressor Makeup below -20 dB. Saved sessions, presets and lanes stay as they are (#1004).
+
+### Fixed: AI assistants
+- A waiting Play Selected File is refused when another file was picked, or one started, meanwhile, and runs
+  when only the current file changed. The Allow question names the file (#996, #1007).
+- A waiting Repeat Last Command goes by the command it repeats, and is refused when that is another one by
+  then. The Allow question names it, and promises Undo only where that command has it (#1008).
+
+### Code removed
+- The assistant tools' own way to widen and keep a lane's range; they use the one the mouse uses.
+- The second place that decided whether Play Selected File plays or stops, and a second copy of cutting a
+  range to what is safe.
+- The lane picker's own look at each lane's name in every frame.
+- The renders of every effect at three settings and of a session with busses, sends, automation, track
+  groups and clip groups (77 checksums) are identical to the last bit to 1.7.8's.
+
 ## 1.7.8 (2026-12-31)
 
 Fixes for what the review of 1.7.7 found. An automation lane without keyframes no longer keeps a name and a

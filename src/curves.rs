@@ -175,6 +175,15 @@ pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bo
     true
 }
 
+/// The keyframes kept within `lo..=hi`, and with their handles the curve between them.
+pub fn keep_within(env: &mut [(f64, f32)], hs: &mut [Handles], lo: f32, hi: f32) {
+    let fit = |v| crate::audio::fit(v, lo, hi);
+    env.iter_mut().for_each(|k| k.1 = fit(k.1));
+    for (k, h) in env.iter().zip(hs) {
+        (h.in_dv, h.out_dv) = (fit(k.1 + h.in_dv) - k.1, fit(k.1 + h.out_dv) - k.1);
+    }
+}
+
 pub fn insert_key(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, t: f64, v: f32) -> usize {
     fit(hs, env.len());
     let idx = env.iter().position(|e| e.0 > t).unwrap_or(env.len());

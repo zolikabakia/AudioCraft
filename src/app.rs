@@ -3103,6 +3103,20 @@ impl App {
         self.files_preview = Some(id);
     }
 
+    /// The file Play Selected File plays: the selected one, or else the current one. None: there is
+    /// none, or one is playing and it stops that.
+    pub fn preview_next(&self) -> Option<u64> {
+        self.selected_file.or(self.current).filter(|_| self.files_preview.is_none())
+    }
+
+    /// Play Selected File: play it, or stop the file that plays.
+    pub fn toggle_file_preview(&mut self) {
+        match self.preview_next() {
+            Some(id) => self.start_file_preview(id),
+            None => self.stop_file_preview(),
+        }
+    }
+
     pub fn stop_file_preview(&mut self) {
         self.files_preview = None;
         self.engine.lock().files_preview = None;
@@ -6870,6 +6884,7 @@ pub fn session_json(
         .map(|p| crate::library::relative(dir, p).map(crate::library::dot_slash))
         .collect();
     let lib = crate::library::relative(dir, &crate::library::library_root(dir, &abs));
+    let tracks: Vec<Track> = tracks.iter().map(Track::for_file).collect();
     let mut v = serde_json::json!({
         "format": "AudioCraft Session 1",
         "name": s.name,

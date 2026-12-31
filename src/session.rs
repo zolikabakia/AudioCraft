@@ -175,9 +175,21 @@ pub struct AutoParam {
     pub shown: bool,
     pub min: f32,
     pub max: f32,
+    /// The range without the values it was widened to while nobody knew how far the setting goes: the
+    /// lane's again when its keyframes go (ISSUES #1006).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<(f32, f32)>,
 }
 
 impl AutoParam {
+    /// The range kept with the lane, where it is one: what it draws in, or drew in before its
+    /// keyframes went.
+    fn kept_range(&self) -> Option<(f32, f32)> {
+        let drawn = !self.env.is_empty();
+        let (a, b) = self.before.filter(|_| !drawn).unwrap_or((self.min, self.max));
+        (a.is_finite() && b.is_finite() && (drawn || a != b)).then(|| (a.min(b), a.max(b)))
+    }
+
     /// On/off parameters (their keyframes hold, and 0.5 is the switch point).
     pub fn binary(&self) -> bool {
         self.key == "mute" || self.key == "rack.power"
@@ -201,6 +213,11 @@ pub struct LaneLook {
     pub min: f32,
     pub max: f32,
     pub value: Option<f32>,
+}
+
+/// `range`, as far as each of `values` that is a number.
+fn reaching(range: (f32, f32), values: impl IntoIterator<Item = f32>) -> (f32, f32) {
+    values.into_iter().filter(|v| v.is_finite()).fold(range, |(lo, hi), v| (lo.min(v), hi.max(v)))
 }
 
 /// The rack slot and the setting (its automation path) an effect's lane is for, by its key.
@@ -760,6 +777,12 @@ impl Track {
         Some((name, s))
     }
 
+    /// The setting lane `p` moves. None: there is none, or it is one of another effect than the lane was
+    /// made for.
+    fn lane_setting(&self, p: &AutoParam) -> Option<Setting> {
+        self.setting(&p.key).filter(|(fx, _)| fx_place(&p.key).is_none() || *fx == p.fx_name).map(|(_, s)| s)
+    }
+
     /// The name and the range of lane `p`. With keyframes they are its own: an old Bit Crusher's rate
     /// goes on in Hz (`played_rack`). Without, they are what its setting has now, so nothing kept with
     /// the lane can go out of date (ISSUES #974, #987, #994, #998 to #1000). Only while nobody knows
@@ -767,23 +790,16 @@ impl Track {
     /// the lane, as it was when that was known, and to the setting's value.
     pub fn lane_look(&self, p: &AutoParam) -> LaneLook {
         let drawn = !p.env.is_empty();
-        let kept = (p.min.is_finite() && p.max.is_finite() && (drawn || p.min != p.max)).then(|| (p.min.min(p.max), p.max.max(p.min)));
+        let kept = p.kept_range();
         if let Some((min, max)) = kept.filter(|_| drawn) {
             return LaneLook { label: p.label.clone(), min, max, value: None };
         }
-        // (a lane for the effect that was in the slot before is not one of what is there now)
-        let now = self.setting(&p.key).filter(|(fx, _)| fx_place(&p.key).is_none() || *fx == p.fx_name).map(|(_, s)| s);
+        let now = self.lane_setting(p);
         let value = now.as_ref().map(|s| s.value).filter(|v| v.is_finite());
-        let (mut min, mut max) = match now.as_ref().map(|s| s.range) {
-            Some(Reach::Own(lo, hi) | Reach::Knob(lo, hi)) if lo.is_finite() && hi.is_finite() => (lo, hi),
-            _ => {
-                let (lo, hi) = kept.unwrap_or((0.0, 1.0));
-                value.map_or((lo, hi), |v| (lo.min(v), hi.max(v)))
-            }
-        };
-        for (_, v) in p.env.iter().filter(|k| k.1.is_finite()) {
-            (min, max) = (min.min(*v), max.max(*v));
-        }
+        let (min, max) = now
+            .as_ref()
+            .and_then(|s| s.range.known())
+            .unwrap_or_else(|| reaching(kept.unwrap_or((0.0, 1.0)), p.env.iter().map(|k| k.1).chain(value)));
         let label = now.filter(|_| !drawn).map_or_else(|| p.label.clone(), |s| s.label);
         LaneLook { label, min, max, value }
     }
@@ -795,23 +811,60 @@ impl Track {
             return Some(i);
         }
         let (fx, s) = self.setting(key)?;
-        let (lo, hi) = match s.range {
-            Reach::Own(lo, hi) | Reach::Knob(lo, hi) => (lo, hi),
-            Reach::Unknown => (0.0, 1.0),
-        };
+        let (lo, hi) = s.range.known().unwrap_or((0.0, 1.0));
         Some(self.auto.param_mut(key, &s.label, &fx, lo, hi))
     }
 
-    /// Lane `i` gets its first keyframe: its name and range are its own from now on.
-    pub fn settle_lane(&mut self, i: usize) {
-        let look = self.lane_look(&self.auto.params[i]);
+    /// Lane `i` gets a keyframe: its name and range are its own from the first one on, and with each the
+    /// range grows to as far as the setting goes (ISSUES #1001), never for a lane in another unit (an old
+    /// Bit Crusher's rate in Hz). While nobody knows how far that is, it grows to `asked`, the values an
+    /// assistant or a script gives (ISSUES #988); where only a knob says it, to `played`, what the lane
+    /// played before it was drawn anew (ISSUES #995). Nothing there already gets louder by it: what was
+    /// cut to the range so far stays cut (ISSUES #1003).
+    pub fn settle_lane(&mut self, i: usize, asked: &[f32], played: &[f32]) {
+        let old = crate::craftfx::is_old_rate;
+        let p = &self.auto.params[i];
+        let look = self.lane_look(p);
+        let reach = self.lane_setting(p).filter(|s| p.env.is_empty() || old(&p.label) == old(&s.label)).map(|s| s.range);
+        let was = (look.min, look.max);
+        let (range, before) = match reach {
+            Some(Reach::Unknown) => {
+                let range = reaching(was, asked.iter().copied());
+                let before = p.before.or_else(|| p.kept_range()).unwrap_or((0.0, 1.0));
+                (range, (before != range).then_some(before))
+            }
+            Some(r) => {
+                let more = if matches!(r, Reach::Knob(..)) { played } else { &[] };
+                let (lo, hi) = r.known().unwrap_or(was);
+                (reaching(was, more.iter().copied().chain([lo, hi])), None)
+            }
+            None => (was, p.before),
+        };
         let p = &mut self.auto.params[i];
-        (p.label, p.min, p.max) = (look.label, look.min, look.max);
+        if range != was {
+            curves::keep_within(&mut p.env, &mut p.hs, was.0, was.1);
+        }
+        (p.label, p.min, p.max, p.before) = (look.label, range.0, range.1, before);
     }
 
-    /// The lanes with keyframes of a session just opened: one whose range is no number gets one that
-    /// holds its keyframes (ISSUES #994), and one still named for an old Bit Crusher's rate in Hz, on
-    /// which 1.7.3 drew divides, is one of divides: it never leaves their range (ISSUES #974).
+    /// The track as a session file holds it: a lane without keyframes says how far its plug-in lets the
+    /// setting go, for when the session is opened before the plug-in is found (ISSUES #1002).
+    pub fn for_file(&self) -> Track {
+        let mut t = self.clone();
+        for (p, q) in self.auto.params.iter().zip(&mut t.auto.params).filter(|(p, _)| p.env.is_empty()) {
+            if let Some(r @ Reach::Own(..)) = self.lane_setting(p).map(|s| s.range)
+                && let Some((lo, hi)) = r.known()
+            {
+                (q.min, q.max, q.before) = (lo, hi, None);
+            }
+        }
+        t
+    }
+
+    /// The lanes with keyframes of a session just opened: one whose range is no number gets its setting's,
+    /// or one that holds its keyframes when nobody knows that (ISSUES #994), and one still named for an
+    /// old Bit Crusher's rate in Hz, on which 1.7.3 drew divides, is one of divides: it never leaves
+    /// their range (ISSUES #974).
     fn repair_lanes(&mut self) {
         let old = crate::craftfx::is_old_rate;
         for i in 0..self.auto.params.len() {
@@ -820,9 +873,9 @@ impl Track {
                 continue;
             }
             if !p.min.is_finite() || !p.max.is_finite() {
-                self.settle_lane(i);
+                self.settle_lane(i, &[], &[]);
             } else if old(&p.label)
-                && let Some((_, s)) = self.setting(&p.key).filter(|(fx, s)| *fx == p.fx_name && !old(&s.label))
+                && let Some(s) = self.lane_setting(p).filter(|s| !old(&s.label))
                 && let Reach::Own(lo, hi) = s.range
                 && p.env.iter().all(|k| (lo..=hi).contains(&k.1))
             {
@@ -4826,6 +4879,7 @@ mod binary_lane_tests {
             shown: true,
             min: 0.0,
             max: 1.0,
+            before: None,
         });
         let m = track_mix_auto(&t, 0);
         assert_eq!(m.mute, env);

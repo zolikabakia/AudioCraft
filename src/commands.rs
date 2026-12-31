@@ -25,6 +25,8 @@ pub enum WorksOn {
     Editor,
     /// The session and the current file.
     Both,
+    /// The file Play Selected File plays (`App::preview_next`).
+    Preview,
     /// Neither: tools, panels, windows, looks, clipboards.
     Nothing,
 }
@@ -50,7 +52,7 @@ pub fn works_on(id: &str) -> Option<WorksOn> {
             _ => Editor,
         },
         "files" => match id {
-            "files.play" => File,
+            "files.play" => Preview,
             _ => Nothing,
         },
         "file" => match id {
@@ -68,8 +70,10 @@ pub fn works_on(id: &str) -> Option<WorksOn> {
             "edit.crop" | "edit.convert" | "edit.zero_cross_in" | "edit.zero_cross_out" | "edit.enable_left" | "edit.enable_right" | "edit.extract_mono"
             | "edit.interpret_sample_rate" | "edit.frequency_band_splitter" => File,
             "edit.undo" | "edit.redo" | "edit.cut" | "edit.copy" | "edit.paste" | "edit.mix_paste" | "edit.delete" | "edit.ripple_delete"
-            | "edit.select_all" | "edit.deselect" | "edit.insert_silence" | "edit.repeat_last" | "edit.copy_to_new" | "edit.select_view"
+            | "edit.select_all" | "edit.deselect" | "edit.insert_silence" | "edit.copy_to_new" | "edit.select_view"
             | "edit.select_to_start" | "edit.select_to_end" => Editor,
+            // (what it repeats says what it works on; without a last command it does nothing)
+            "edit.repeat_last" => Nothing,
             "edit.paste_new" | "edit.preferences" | "edit.keyboard_shortcuts" | "edit.export_shortcut_set" | "edit.import_shortcut_set" => Nothing,
             _ if id.starts_with("edit.clipboard_") => Nothing,
             _ => return None,
@@ -1767,13 +1771,10 @@ impl App {
             }
             "view.spectral_pitch" => self.pitch_display = !self.pitch_display,
             "files.play" => {
-                if self.files_preview.is_some() {
-                    self.stop_file_preview();
-                } else if let Some(id) = self.selected_file.or(self.current) {
-                    self.start_file_preview(id);
-                } else {
+                if self.preview_next().or(self.files_preview).is_none() {
                     return Err("No file is selected".into());
                 }
+                self.toggle_file_preview();
             }
             "files.loop" => {
                 self.files_loop = !self.files_loop;
