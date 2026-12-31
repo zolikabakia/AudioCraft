@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(111).md](ISSUES(111).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(124).md](ISSUES(124).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -202,6 +202,8 @@ Cycle 3, 2026-12-30 (the person: a cycle may start every 2.5 hours): two medium 
 Cycle 4, 2026-12-31: two medium reviews of 1.7.3's fixes (`ee6e947b..66c0790e`), interface and scripts (#960-#964) and effects and engine (#965-#967): 8 new, none High. #953, #955, #956 and #958 go back to fixed in part. 104 on the list. Fix run 1.7.4 (`6abeb74b`): #960-#967 and the four that came back set to Fixed, and #968 (a timing test) found and fixed; not validated yet. As the builder reported: Windows 1293 passed (the loopback tests the firewall blocks were skipped), Linux 1314 passed, clippy clean, effect sounds bit-identical, stress the same verdicts as 1.7.3. 105 on the list: 8 open, 12 fixed in part, 85 fixed and waiting for validation.
 
 Cycle 5, 2026-12-31: two medium reviews of 1.7.4's fixes (`f737873b..6abeb74b`; 1.7.4 is released, CI green on all four), files and interface (#969-#972) and effects and engine (#973, #974): 6 new, none High. #961, #966 and #967 go back to fixed in part. 111 on the list. Fix run 1.7.5 (`1046077c`, `30732606`): #969-#974 and the three that came back set to Fixed, not validated yet; zbus renewed for two security notices; four pool tests (#799, #806-#808) no longer depend on how busy the computer is. As the builder reported: Windows 1301 passed (the loopback tests the firewall blocks were skipped), Linux 1322 passed, clippy clean, 1596 sound comparisons identical to 1.7.4, stress no worse. 111 on the list: 8 open, 12 fixed in part, 91 fixed and waiting for validation.
+
+Cycle 6, 2026-12-31: two medium reviews of 1.7.5's fixes (`98c728aa..30732606`), files and interface (#975-#984) and automation and assistant (#985-#987): 13 new, none High, most of them side effects of new tracks being removed when their file fails. #961, #969, #970 and #974 go back to fixed in part. 124 on the list.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

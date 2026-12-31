@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-31: 111 open issues** (8 High, 67 Medium, 36 Low; 8 open, 12 fixed in part, 91 fixed and not verified yet).
+**On 2026-12-31: 124 open issues** (8 High, 74 Medium, 42 Low; 21 open, 16 fixed in part, 87 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -36,7 +36,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 936 | MCP | Medium | A batch that writes the script and runs it shows the wrong code in the Allow window | Fixed | 2026-12-30 | 2026-12-30 |
 | 937 | MCP | Medium | The Allow window shows track and clip names with invisible characters as they are | Fixed | 2026-12-30 | 2026-12-30 |
 | 938 | MCP | Medium | The Allow window shows list and object arguments with invisible characters as they are | Fixed | 2026-12-30 | 2026-12-30 |
-| 970 | MCP | Medium | An assistant's edit can hit the wrong track when a late file lands | Fixed | 2026-12-31 | 2026-12-31 |
+| 970 | MCP | Medium | An assistant's edit can hit the wrong track when a late file lands | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 980 | MCP | Medium | An assistant's edit can hit the wrong track when a file fails and its track is removed | Open | 2026-12-31 |  |
+| 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Open | 2026-12-31 |  |
+| 986 | MCP | Low | Held edits that name no track are refused when the person reorders tracks | Open | 2026-12-31 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -74,7 +77,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 966 | Effects and plug-ins | Medium | A value a lane has already left can still be played when the slot has a second lane or its rack is edited | Fixed | 2026-12-31 | 2026-12-31 |
 | 967 | Effects and plug-ins | Medium | An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set | Fixed | 2026-12-31 | 2026-12-31 |
 | 973 | Effects and plug-ins | Medium | Two slow lanes on one effect: the second stands still while the first moves | Fixed | 2026-12-31 | 2026-12-31 |
-| 974 | Effects and plug-ins | Medium | New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values | Fixed | 2026-12-31 | 2026-12-31 |
+| 974 | Effects and plug-ins | Medium | New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 987 | Effects and plug-ins | Low | An automation lane without keyframes keeps an outdated range after its setting is raised past it | Open | 2026-12-31 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -96,12 +100,21 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 957 | Interface | Medium | Several files put on new tracks land in the order they finish loading | Fixed | 2026-12-30 | 2026-12-30 |
 | 958 | Interface | Medium | Holding Ctrl+Enter still runs a script that was not in sight | Fixed | 2026-12-30 | 2026-12-31 |
 | 960 | Interface | Medium | A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so | Fixed | 2026-12-31 | 2026-12-31 |
-| 961 | Interface | Medium | Files already read are lost when the session is switched or unused media closed while they wait behind a slow one | Fixed | 2026-12-31 | 2026-12-31 |
+| 961 | Interface | Medium | Files already read are lost when the session is switched or unused media closed while they wait behind a slow one | Fixed in part | 2026-12-31 | 2026-12-31 |
 | 962 | Interface | Medium | Waiting files are put into the session while the Save Changes question about it is up | Fixed | 2026-12-31 | 2026-12-31 |
 | 963 | Interface | Low | A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame | Fixed | 2026-12-31 | 2026-12-31 |
-| 969 | Interface | Medium | A held track knob or fader can jump to another track when a late file lands | Fixed | 2026-12-31 | 2026-12-31 |
+| 969 | Interface | Medium | A held track knob or fader can jump to another track when a late file lands | Fixed in part | 2026-12-31 | 2026-12-31 |
 | 971 | Interface | Medium | A file waiting for a session put aside is lost when it is relinked from another session | Fixed | 2026-12-31 | 2026-12-31 |
 | 972 | Interface | Low | Insert into a new session asks about a mismatch with the session just made for that file | Fixed | 2026-12-31 | 2026-12-31 |
+| 975 | Interface | Medium | A stereo file plays in mono when its new track was changed while the file was being read | Open | 2026-12-31 |  |
+| 976 | Interface | Medium | Answering the Sample Rate Mismatch question after its track is gone changes another clip's speed | Open | 2026-12-31 |  |
+| 977 | Interface | Medium | A second file put on a track still waiting for its first can play in mono or leave the track empty | Open | 2026-12-31 |  |
+| 978 | Interface | Medium | Redo brings back an empty track for a file that can no longer arrive | Open | 2026-12-31 |  |
+| 979 | Interface | Medium | A file that fails to read throws away the person's Redo steps | Open | 2026-12-31 |  |
+| 981 | Interface | Medium | A file that fails to read closes the Rack Effect window open on another track | Open | 2026-12-31 |  |
+| 982 | Interface | Low | One Undo after inserting several files already read leaves an empty track | Open | 2026-12-31 |  |
+| 983 | Interface | Low | A track removed while its border or colour strip is dragged can leave the drag switched on | Open | 2026-12-31 |  |
+| 984 | Interface | Low | Two tracks with the same id in a session file share their controls | Open | 2026-12-31 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -175,7 +188,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-## MCP (23: 2 High, 19 Medium, 2 Low)
+## MCP (26: 2 High, 20 Medium, 4 Low)
 
 ### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
 
@@ -494,10 +507,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 970. An assistant's edit can hit the wrong track when a late file lands (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #980
 - **Fixed:** 2026-12-31, 1.7.5: with #969 a file's landing changes no index. An edit held during a drag keeps the tracks' ids (and their clips') as they were when it arrived, and is refused with "call list_tracks and ask again" when they changed since; what comes in after the last one is no change. Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for` (messages through the assistant's queue: a file lands, a track or clip moved, gone, added).
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `30732606`: a track removed because its file failed still shifts the numbers an assistant uses; and held edits are refused too often (#985, #986).
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #980
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/app.rs:6152`: `land` puts a new track between others, but the assistant's tools name tracks by index. Edits held while the person drags run later with their old index, and a file waiting for the same drag lands when it ends.
@@ -505,6 +520,42 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Failure:** The assistant reads list_tracks and sends set_track {track: 5, mute: true} while the person drags a clip, so it goes into `mcp.held`. A slow file for a new track before track 5 waits for the same drag. The mouse is let go, the file's track goes in at place 5 and the held edit then mutes the new track. The same happens without a drag when the file lands between list_tracks and the edit.
 
 **Fix:** Remove the cause for #969 and #970 together: make the new tracks at once, in the order of the files, when they are inserted or dropped (one undo step), and let each file land on its own track by the track's id (`Place::On`) when it is read. No track is then ever put between others later, so `Place::New { before }`, the order kept in `land` and the wait for the drag can go. Mind: a track made for a file that cannot be read, is left out at the Sample Rate Mismatch question or is closed goes again if it is still empty and untouched; mono or stereo is set when the file lands, if nothing else is on the track; Undo of the insert while files wait; a session switched or closed meanwhile. Also: an edit held during a drag is refused with a clear message when the session's `track_ids()` changed since it arrived (the drag itself may move tracks). **Test:** the failure above, and a held edit after the person moved a track; failing without the fix.
+
+### - [ ] 980. An assistant's edit can hit the wrong track when a file fails and its track is removed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6208` (rest of #970): `leave_out` deletes a track that may sit between others, so every later index drops by one. The held-edit check covers only edits held during a drag.
+
+**Failure:** Three files go on new tracks 5, 6 and 7, and the first is damaged. The assistant calls list_tracks and sees all three. File 5 then fails and its track is removed. The assistant sends set_track {track: 6, mute: true}, meant for the second file, and mutes the third file's track.
+
+**Fix:** See #978: with no track removed no number changes. **Test:** the failure above, failing without the fix.
+
+### - [ ] 985. An assistant's held clip edit is refused although its clip did not move (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:1129` (#970's fix goes too far): `names_clip` makes the check compare the clip lists of every track, not only the one the edit names.
+
+**Failure:** The assistant sends set_clip {track: 0, clip: 0, gain_db: -7} while the person drags a clip from track 5 to track 6. On release the edit on track 0 is refused with "the tracks or clips changed", though its numbers still mean the same clip.
+
+**Fix:** One rule for #985 and #986: compare only what the call names by a number, resolved to ids when it is held: the tracks in `track`, `to_track`, `output`, `send_to` and the clip in `clip`; a call that names nothing by number runs; a script runs only if nothing it could number has changed. **Test:** the failure above, failing without the fix.
+
+### - [ ] 986. Held edits that name no track are refused when the person reorders tracks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:1130` (#970's fix goes too far): the track order is checked for every held message, whatever its arguments.
+
+**Failure:** The person drags track 1 below track 3. Meanwhile the assistant sends add_marker {seconds: 12} or set_effect {track: "file", slot: 0, ...}. On release the call is refused with "its numbers may mean others now", although it holds no track or clip number.
+
+**Fix:** See #985. **Test:** the failure above, failing without the fix.
 
 ## Files: open, import, export (2: 2 Low)
 
@@ -533,7 +584,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (36: 4 High, 26 Medium, 6 Low)
+## Effects and plug-ins (37: 4 High, 26 Medium, 7 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -1070,10 +1121,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 974. New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #987
 - **Fixed:** 2026-12-31, 1.7.5: one rule in one place (`Session::name_empty_lanes`, after every edit): a lane without keyframes takes the setting's name and range of now; `set_automation`, which replaces all keyframes, asks for it between clearing and drawing. A 1.7.3 session whose lane has the old name but only values a Rate Divide can have is read as divides (a lane in Hz that never left 1 to 50 Hz is taken for one too: the file cannot tell them apart). The Show Envelopes menu and `get_automation` name a drawn one in Hz as that. Test: `tests_fxcraft::issue974_an_old_rates_lane_drawn_anew_is_one_of_divides`, `issue974_the_menu_names_a_lane_for_what_it_holds`.
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `30732606`: other empty lanes no longer follow their setting's range.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #987
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/session.rs:1887` (#967's fix): the unit goes by the lane's stored label, but that label is only refreshed in `rack_set`, and only for lanes that are empty at that moment. Lanes emptied later, or refilled through `set_automation`, keep `sample_rate` and its 0-8000 range.
@@ -1082,7 +1135,19 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** One rule in one place: a lane without keyframes takes the setting's present name and range whenever it is about to get one (the lane editor, `set_automation` that replaces all, recording), and when a session opens. A lane that still has its old keyframes stays in Hz, and what the lane shows (name, range, values) must say so. **Test:** each way of the failure above, failing without the fix.
 
-## Interface (27: 21 Medium, 6 Low)
+### - [ ] 987. An automation lane without keyframes keeps an outdated range after its setting is raised past it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:721` (#974's fix): the removed `refit_empty_lanes` refreshed the name and range of every empty lane on each rack change; `rename_rate_lanes` does so only for lanes whose label ends in `sample_rate`.
+
+**Failure:** Settings without a known range (imported or missing plug-ins) get 0 to max(1, value). The person shows such a lane while the setting is 0.5 (range 0..1), then raises the setting to 5. The lane stays 0..1, so drawn keyframes cannot reach the setting's own value; `set_automation` clamps 5 to 1, while `automatable` tells the assistant 0..5.
+
+**Fix:** `name_empty_lanes` refreshes every empty effect lane, called from `rack_set` too as before 1.7.5; the rule for old rates stays for lanes with keyframes only. **Test:** the failure above, failing without the fix.
+
+## Interface (36: 27 Medium, 9 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -1399,12 +1464,14 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 961. Files already read are lost when the session is switched or unused media closed while they wait behind a slow one (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #978
 - **Fixed:** 2026-12-31, 1.7.5: files go on the tracks made for them when they are inserted, by the track's id (#969), stay with their session, and a relink from another session reaches them (#971). A file whose track was deleted, or whose insert was undone, waits as long as an undo step has that track. Test: `tests_groups::issue961_a_late_file_goes_on_its_own_track`, `issue961_the_track_of_a_file_left_out`, `issue961_waiting_files_stay_with_their_session`, `issue971_a_relink_reaches_the_sessions_put_aside`.
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Fixed before, in part:** 2026-12-31, 1.7.4: no file waits for another: each lands as soon as it is read, and the earlier ones still being read remember the new track they go before, which keeps the order. The files on their way are kept with their session when it is switched away and land when it is back, and closing unused media leaves them open. The second list (`mismatch_queue`) is gone. Test: `tests_groups::issue961_waiting_files_stay_with_their_session`, `issue961_a_late_files_new_track_goes_where_it_can`, `issue957_new_tracks_are_in_the_order_of_the_files`.
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `30732606`: redo brings back an empty track for a file that can no longer arrive.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #978
 - **Note:** 2026-12-31, validation (the review session, not the fixer) at `6abeb74b`: a file waiting for a session put aside is still lost when it is relinked from another session.
 - **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #971
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
@@ -1445,10 +1512,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 969. A held track knob or fader can jump to another track when a late file lands (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #975
 - **Fixed:** 2026-12-31, 1.7.5: the cause is gone: files put on new tracks have them at once, in their order, as one undo step, and each lands on its own by the track's id, so no track comes in between others later (`Place::New`, the order kept in `land` and the wait for the drag are removed). A track whose file is left out goes again if nothing was done with it. The track headers, group headers, borders and Mixer strips (their faders too, which went by their place on screen) are known by the track's id, so a track an assistant adds takes nothing over either. Test: `tests_groups::issue969_a_held_control_stays_with_its_track` (header volume, Mixer fader, border, name), `issue957_new_tracks_are_in_the_order_of_the_files`.
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `30732606`: a stereo file plays in mono when its new track was touched while the file was read.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #975
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/app.rs:6110`: `place_waiting` only waits for `multi_drag.drag`. The knobs in the track headers and the Mixer's faders and pan knobs are not in it, and their egui ids come from a counter over the track rows (`new_child` with no salt, `ui_multi.rs:2456`, and `strip`), so a track put in above shifts them all by one. Typing in a track's name field has the same problem.
@@ -1484,6 +1553,114 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** Open a long 44.1 kHz 16-bit WAV and, while it says Importing, choose Insert into > New Multitrack Session. When the file is read, the question says it is 44100 Hz and the session is 48000 Hz. Choosing the first button (Convert) resamples the person's file for a session that has nothing else in it. Cancel leaves an empty session.
 
 **Fix:** Let an empty, untouched session made for the file take the file's rate and bit depth when it lands, with no question. **Test:** the failure above, and one with another clip added meanwhile (then the question is right); failing without the fix.
+
+### - [ ] 975. A stereo file plays in mono when its new track was changed while the file was being read (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6193`: the track is made from the one-channel placeholder, so it starts mono, and `land` only corrects `stereo` when `is_as_made` finds the whole track untouched apart from its height.
+
+**Failure:** Insert Files puts a long stereo FLAC on a new track. While it is read, the person turns the track's volume knob or types a name. The track stays mono and the stereo file is summed to mono in playback and export with no message.
+
+**Fix:** A small mark on the waiting entry ("the track's width follows the file") is enough: on landing, a track made by the insert that has no clips yet takes the file's width, whatever else changed, unless the person set mono or stereo themselves. **Test:** the failure above, failing without the fix.
+
+### - [ ] 976. Answering the Sample Rate Mismatch question after its track is gone changes another clip's speed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6191`: `land` returns without placing anything when the track is missing, but the "Keep it as it is" answer (`dialogs.rs`, answer 3) goes on to edit `s.selected_clip`, taking it for the clip just landed.
+
+**Failure:** A 44.1 kHz file on its own new track raises the question in a 48 kHz session where clip A is selected. Ctrl+Z removes the new track. "Keep it as it is" inserts nothing, but clip A gets a new speed and length and a "Keep Sample Rate" step. With the other answers the file is converted, or the session's rate is changed, for a file that is not inserted.
+
+**Fix:** `land_asked` returns the id of the clip it placed, and nothing further is done when there is none; the question closes when its track goes, before any answer can convert the file or change the session. **Test:** the failure above, failing without the fix. All three answers.
+
+### - [ ] 977. A second file put on a track still waiting for its first can play in mono or leave the track empty (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6204`: `leave_out` returns early because another file is on its way to the track, and the `made` record goes with the removed entry; the second entry has `made: None`.
+
+**Failure:** slow.flac waits on new track T, and the person drops b.wav (stereo, still being read) onto T. slow.flac fails to decode and T stays, still mono, so b.wav is summed to mono when it lands.
+
+**Fix:** With #975's mark kept for the track and not for the one file (whichever file lands first on it sets the width), and #978's change, this needs nothing of its own. **Test:** the failure above, failing without the fix.
+
+### - [ ] 978. Redo brings back an empty track for a file that can no longer arrive (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6201`: when the insert was undone and the file then fails or is closed, `place_waiting` calls `leave_out`, which drops the waiting entry but finds no track in the live session to remove. The later undo step still holds that track.
+
+**Failure:** Insert Files with a slow file, then Ctrl+Z while it is read. The file turns out to be damaged. Redo restores the "Insert Files" step: an empty track appears and nothing says why.
+
+**Fix:** One change for #978 to #981: AudioCraft never removes a track by itself. A file that cannot be read, is closed or is left out at its question leaves its new track where it is, empty, and the status (or the message shown already) names the file and says that its track stays. `leave_out`, `is_as_made`, the kept copy of the track (`made`) and the wait for a drag before removing then go. Redo then brings back what the step held, as any redo does; the failure was already told when it happened. **Test:** the failure above, failing without the fix.
+
+### - [ ] 979. A file that fails to read throws away the person's Redo steps (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6210`: `leave_out` calls `session_push("Remove Empty Track")` from the frame loop, which cuts off the history after the current step.
+
+**Failure:** The person inserts a slow file, moves a clip, and presses Ctrl+Z to compare. The slow file then fails to decode: Redo can no longer bring the clip move back, and the next Ctrl+Z only makes the failed file's empty track reappear.
+
+**Fix:** See #978: with no track removed there is no step. **Test:** the failure above, failing without the fix.
+
+### - [ ] 981. A file that fails to read closes the Rack Effect window open on another track (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6209`: `leave_out` calls `forget_track_windows`, which closes any track's rack window, clears the picked effects and drops a rack drag in progress, now by itself from the frame loop.
+
+**Failure:** The person is adjusting a compressor on track 1 while two files import onto new tracks. One file is damaged; its empty track is removed and the compressor window closes in the middle of the adjustment.
+
+**Fix:** See #978: with no track removed no window needs closing. **Test:** the failure above, failing without the fix.
+
+### - [ ] 982. One Undo after inserting several files already read leaves an empty track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6112`: `place_files` makes all the tracks first, then each file lands with its own "Insert Clip" step, so the first step holds every new track and the later ones only their clip.
+
+**Failure:** Three WAVs already open in the Files panel are inserted on new tracks. Ctrl+Z removes the third clip but its new track stays, empty.
+
+**Fix:** The tracks and every file that lands at once are one "Insert Files" step; a file that lands later has its own step. **Test:** the failure above, failing without the fix. One undo takes away tracks and clips, one redo brings them back.
+
+### - [ ] 983. A track removed while its border or colour strip is dragged can leave the drag switched on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/ui_multi.rs:4129` (from reading, not seen running): the drag now belongs to the track's id, and `MDrag::TrackH`, `LaneH` and `TrackMove` are cleared only by that same widget's `drag_stopped`.
+
+**Failure:** The person holds the border of track 2 for over 5 seconds, so held assistant edits run (`HOLD_WHILE_DRAGGING`), and one of them deletes track 2. No widget with that id is drawn again, so the drag stays set after release.
+
+**Fix:** In one place, each frame: no mouse button down and no drag ending in this frame means no drag (`MDrag::None`). **Test:** the failure above, failing without the fix.
+
+### - [ ] 984. Two tracks with the same id in a session file share their controls (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/ui_multi.rs:2412`: control ids are made from `track.id` alone, but loading an .acsession never checks that track ids are unique: `try_load_session` only takes the highest id, and `normalize_track_groups` repairs group ids only.
+
+**Failure:** A hand-edited or damaged .acsession holds two tracks with id 5. Dragging one fader also drives the other track, typing in one name field types in both, and a file waiting for the second track lands on the first.
+
+**Fix:** Give repeated track ids (and clip ids, if they have the same problem) a fresh id when a session is loaded, in the place that repairs the groups, as each repair of a damaged file. **Test:** the failure above, failing without the fix.
 
 ## Tests and startup (11: 1 Medium, 10 Low)
 
