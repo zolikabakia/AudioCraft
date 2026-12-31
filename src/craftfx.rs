@@ -232,13 +232,18 @@ pub fn save_value(params: &mut Vec<(String, f32)>, param: &str, value: f32) {
     }
 }
 
+/// Is `label` the name of a lane drawn for the old rate in Hz?
+pub fn is_old_rate(label: &str) -> bool {
+    label.ends_with(OLD_CRUSH_RATE)
+}
+
 /// In the settings `params` as they play: where a lane named `label`, on the setting at `path`, was
 /// drawn for the old rate in Hz and a Rate Divide has taken that setting's place since
 /// (`save_value`), the old one is back, at `hz`. What the lane says stays what it was, down to 0 Hz
 /// (ISSUES #967).
 pub fn follow_old_rate(params: &mut [(String, f32)], path: &str, label: &str, hz: f32) {
     let place = path.strip_prefix("p.").and_then(|i| i.parse::<usize>().ok());
-    if label.ends_with(OLD_CRUSH_RATE)
+    if is_old_rate(label)
         && let Some(p) = place.and_then(|i| params.get_mut(i)).filter(|p| p.0 == RATE_DIVIDE)
     {
         *p = (OLD_CRUSH_RATE.to_string(), hz);

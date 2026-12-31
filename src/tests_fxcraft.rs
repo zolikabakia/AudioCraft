@@ -1172,3 +1172,137 @@ fn issue967_an_old_rates_lane_stays_in_hz() {
         assert_eq!(h.app.session.as_ref().unwrap().tracks[0].rack[0].effect, slot(&old));
     }
 }
+
+/// ISSUES #973: two lanes on slow settings of one effect both follow while they move, in the live
+/// path: neither waits for the other to stand still, and nothing is allocated.
+#[test]
+fn issue973_two_slow_lanes_of_one_effect_both_follow() {
+    let points = vec![(20.0, 0.0), (200.0, 0.0), (1000.0, 0.0), (20_000.0, 0.0)];
+    for (e, names) in [
+        (Effect::FftFilter { points }, ["points.1.1", "points.2.1"]),
+        (rack_plugin("craft:fft_filter", &[("p3_freq", 200.0), ("p4_freq", 1000.0)]), ["p3_gain", "p4_gain"]),
+    ] {
+        let paths = names.map(|n| path_of(&e, n));
+        let (mut s, data) = lane_session(&e, &paths[0], &[(0.0, 0.0), (2.0, -20.0)]);
+        let i = s.tracks[0].auto.param_mut(&format!("fx.0.{}", paths[1]), names[1], e.name(), -30.0, 0.0);
+        s.tracks[0].auto.params[i].env = vec![(0.0, 0.0), (2.0, -30.0)];
+        let mut l = LiveLane::new(&s, &data);
+        let mut seen = [vec![], vec![]];
+        for k in 0..187 {
+            let (_, n) = l.block();
+            assert!(k < 20 || n == 0, "{}: block {k}: {n} allocations on the audio thread", e.name());
+            for (seen, path) in seen.iter_mut().zip(&paths) {
+                let v = l.plays(path);
+                if seen.last() != Some(&v) {
+                    seen.push(v);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        for ((seen, name), end) in seen.iter().zip(names).zip([-20.0, -30.0]) {
+            assert!(seen.len() > 5, "{} {name}: it follows its lane: {seen:?}", e.name());
+            let half = seen[seen.len() / 2] / end;
+            assert!((0.1..0.9).contains(&half), "{} {name}: on its way, not only at the end: {seen:?}", e.name());
+        }
+        // both at the end when the lanes stand still
+        for _ in 0..40 {
+            l.block();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        assert!((l.plays(&paths[0]) + 20.0).abs() < 0.01 && (l.plays(&paths[1]) + 30.0).abs() < 0.01, "{}: the lanes' last values", e.name());
+    }
+}
+
+/// A Bit Crusher from before 1.7.0 whose rate in Hz was changed to a Rate Divide since, in the
+/// first rack of a session with a lane on it named for the rate in Hz.
+fn old_rate_session(lane: &[(f64, f32)]) -> crate::session::Session {
+    let mut set = [("bits", 6.0f32), ("sample_rate", 8000.0), ("mix", 100.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    crate::craftfx::save_value(&mut set, "rate_divide", 2.0);
+    let e = Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params: set, state: None };
+    let (mut s, _) = lane_session(&e, "p.1", lane);
+    s.tracks[0].clips.clear();
+    let p = &mut s.tracks[0].auto.params[0];
+    (p.label, p.min, p.max, p.shown) = ("Bit Crusher: sample_rate".into(), 0.0, 48_000.0, true);
+    s
+}
+
+/// The name, range and values of the first lane of the first track of `s`.
+fn first_lane(s: &crate::session::Session) -> (String, f32, f32, Vec<f32>) {
+    let p = &s.tracks[0].auto.params[0];
+    (p.label.clone(), p.min, p.max, p.env.iter().map(|k| k.1).collect())
+}
+
+/// ISSUES #974: a lane drawn for an old Bit Crusher's rate in Hz is one of Rate Divides as soon as it
+/// is drawn anew, whichever way: by the assistant, or with its keyframes cleared (and Undo puts
+/// them back in Hz); and one 1.7.3 drew divides on is read as divides, never one in Hz.
+#[test]
+fn issue974_an_old_rates_lane_drawn_anew_is_one_of_divides() {
+    use crate::tests_app::Harness;
+    let hz = [(0.0, 8000.0), (1.0, 4000.0)];
+    let was = first_lane(&old_rate_session(&hz));
+    let open = |s: crate::session::Session| {
+        let mut h = Harness::new(false, true);
+        h.app.session = Some(s);
+        h.app.session_push("Open");
+        h.app.prefs.mcp_level = 2;
+        h.app.prefs.mcp_confirm = false;
+        h
+    };
+    let lane = |h: &Harness| first_lane(h.app.session.as_ref().unwrap());
+    // the assistant reads that the lane is in Hz, and draws it anew in divides
+    let mut h = open(old_rate_session(&hz));
+    let ctx = h.ctx.clone();
+    let read = h.app.mcp_call("get_automation", &serde_json::json!({"track": 0}), &ctx).expect("read").to_string();
+    assert!(read.contains("sample_rate (Hz, from an older version") && read.contains("rate_divide"), "{read}");
+    h.app.mcp_call("set_automation", &serde_json::json!({"track": 0, "param": "fx.0.p.1", "keyframes": [[0.0, 4.0], [1.0, 20.0]]}), &ctx).expect("drawn");
+    let anew = ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![4.0, 20.0]);
+    assert_eq!(lane(&h), anew, "the assistant's lane");
+    let read = h.app.mcp_call("get_automation", &serde_json::json!({"track": 0}), &ctx).expect("read").to_string();
+    assert!(!read.contains("sample_rate"), "{read}");
+    h.app.undo();
+    assert_eq!(lane(&h), was, "Undo: in Hz as before");
+    // cleared by the person, then a keyframe drawn; and Undo
+    h.app.session.as_mut().unwrap().tracks[0].auto.params[0].env.clear();
+    h.app.session.as_mut().unwrap().touch();
+    h.app.session_push("Clear Automation Keyframes");
+    assert_eq!(lane(&h), ("Bit Crusher: rate_divide".to_string(), 1.0, 50.0, vec![]), "cleared: one of divides");
+    h.app.undo();
+    assert_eq!(lane(&h), was, "Undo of the clearing");
+    // a session saved by 1.7.3: divides drawn on the lane with the old name; or still in Hz
+    let d = crate::tests_app::test_dir("old-rate974");
+    for (keys, want) in [(vec![(0.0, 4.0), (1.0, 20.0)], anew.clone()), (hz.to_vec(), was.clone()), (vec![(0.0, 40.0), (1.0, 0.0)], (was.0.clone(), was.1, was.2, vec![40.0, 0.0]))] {
+        let path = d.join("old.acsession");
+        let mut h = open(old_rate_session(&keys));
+        h.app.session.as_mut().unwrap().path = Some(path.clone());
+        h.app.save_session(false);
+        let mut h = Harness::new(false, false);
+        h.app.try_load_session(&path).expect("opens");
+        assert_eq!(lane(&h), want, "opened with {keys:?}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #974: the Show Envelopes menu lists a lane drawn in Hz under that name, and one of divides
+/// under the setting's name now.
+#[test]
+fn issue974_the_menu_names_a_lane_for_what_it_holds() {
+    for (lane, want) in [(vec![(0.0, 8000.0)], "Bit Crusher: sample_rate  \u{25c6}"), (vec![], "Bit Crusher: rate_divide")] {
+        let old = old_rate_session(&[(0.0, 8000.0)]).tracks.remove(0);
+        let mut h = crate::tests_app::border_session(&[(false, true, false)], |s| {
+            (s.tracks[0].rack, s.tracks[0].auto.params) = (old.rack, old.auto.params);
+            s.tracks[0].auto.params[0].env = lane;
+        });
+        h.app.session.as_mut().unwrap().touch();
+        let click = |h: &mut crate::tests_app::Harness, text: &str, but: &[egui::Rect]| {
+            let r = h.painted_texts().into_iter().find(|(t, r)| t == text && !but.contains(r)).unwrap_or_else(|| panic!("{text}")).1;
+            h.click(r.center());
+            h.frames(3);
+        };
+        // (its name is in the rack too)
+        let elsewhere: Vec<egui::Rect> = h.painted_texts().into_iter().filter(|t| t.0 == "Bit Crusher").map(|t| t.1).collect();
+        click(&mut h, "Show Envelopes", &[]);
+        click(&mut h, "Bit Crusher", &elsewhere);
+        let names: Vec<String> = h.painted_texts().into_iter().map(|t| t.0).filter(|t| t.contains("Bit Crusher")).collect();
+        assert!(names.iter().any(|n| n == want), "{want}: {names:?}");
+    }
+}

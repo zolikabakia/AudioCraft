@@ -1198,7 +1198,8 @@ impl App {
             .and_then(|p| ctx.layer_id_at(p))
             .is_some_and(|l| l.order != egui::Order::Background);
         let multi = !browser_drop && !over_float && self.mode == Mode::Multitrack && self.session.is_some();
-        let mut target = self.multitrack_drop_target(drop_pos);
+        let target = self.multitrack_drop_target(drop_pos);
+        let mut onto_tracks = vec![];
         for p in dropped {
             let ext = crate::library::ext_lower(&p);
             let is_session = matches!(ext.as_str(), "sesx" | "acsession" | "audiocraft")
@@ -1212,10 +1213,12 @@ impl App {
                 self.open_path(&p);
                 continue;
             }
-            match &mut target {
-                Some((track, at)) => *track = self.insert_path(&p, *track, *at),
-                None => self.status = crate::ui_multi::FOLDED_DROP.into(),
-            }
+            onto_tracks.push(p);
+        }
+        match target {
+            _ if onto_tracks.is_empty() => {}
+            Some((track, at)) => self.insert_paths(&onto_tracks, track, at, false),
+            None => self.status = crate::ui_multi::FOLDED_DROP.into(),
         }
     }
 

@@ -479,6 +479,11 @@ pub fn clip_file_ids(tracks: &[Track]) -> impl Iterator<Item = u64> + '_ {
     tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file_id))
 }
 
+/// Does a clip of `tracks` play file `id`?
+pub fn plays_file(tracks: &[Track], id: u64) -> bool {
+    clip_file_ids(tracks).any(|f| f == id)
+}
+
 /// A track's routing to a bus is kept by the bus's id ("bus:<id>"), so renaming a bus never
 /// breaks it. The bus id a routing name points at, if it is one.
 pub fn bus_ref(name: &str) -> Option<u64> {
@@ -710,13 +715,16 @@ impl Track {
         }
     }
 
-    /// The lanes without keyframes yet take the name and range their setting has now: a Rate
-    /// Divide in the place of an old rate in Hz is drawn as one (ISSUES #967).
-    pub fn refit_empty_lanes(&mut self) {
-        for p in self.auto.params.iter_mut().filter(|p| p.env.is_empty()) {
+    /// A lane named for an old Bit Crusher's rate in Hz whose setting is a Rate Divide now is one
+    /// of divides as soon as it has no keyframes (ISSUES #967, #974); one that has some stays in Hz
+    /// (`played_rack`), unless `drawn` says its keyframes are divides.
+    fn rename_rate_lanes(&mut self, drawn: impl Fn(&AutoParam, f32, f32) -> bool) {
+        for p in self.auto.params.iter_mut().filter(|p| crate::craftfx::is_old_rate(&p.label)) {
             let Some((slot, path)) = fx_place(&p.key) else { continue };
             let Some(e) = self.rack.get(slot).map(|s| &s.effect).filter(|e| e.name() == p.fx_name) else { continue };
-            if let Some((_, label, _, lo, hi)) = e.auto_params().into_iter().find(|q| q.0 == path) {
+            if let Some((_, label, _, lo, hi)) = e.auto_params().into_iter().find(|q| q.0 == path && !crate::craftfx::is_old_rate(&q.1))
+                && (p.env.is_empty() || drawn(p, lo, hi))
+            {
                 (p.label, p.min, p.max) = (format!("{}: {label}", p.fx_name), lo, hi);
             }
         }
@@ -1095,6 +1103,9 @@ impl Session {
                 b.q = crate::audio::fit_or(b.q, 0.01, 100.0, 1.0);
             }
             fix(&mut t.rack);
+            // 1.7.3 drew divides on a lane still named for the rate in Hz: such a lane never
+            // leaves the divides' range (ISSUES #974)
+            t.rename_rate_lanes(|p, lo, hi| p.env.iter().all(|k| (lo..=hi).contains(&k.1)));
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
             t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
             for c in t.clips.iter_mut() {
@@ -1220,6 +1231,19 @@ impl Session {
         // every edit leaves the track groups whole (a group's members side by side, no empty
         // group); free for a session without groups
         self.normalize_track_groups();
+        self.name_empty_lanes();
+    }
+
+    /// Is there no clip on any track?
+    pub fn is_empty(&self) -> bool {
+        self.tracks.iter().all(|t| t.clips.is_empty())
+    }
+
+    /// Lanes without keyframes are named, and have the range, for what their setting is now: none
+    /// is ever drawn in an old one's unit (ISSUES #974). `touch` does it after every edit; only an
+    /// edit made in several steps asks for it itself.
+    pub fn name_empty_lanes(&mut self) {
+        self.tracks.iter_mut().for_each(|t| t.rename_rate_lanes(|_, _, _| false));
     }
 
     /// Multitrack selection of clips: a plain click selects one clip on its own, Ctrl+click
@@ -1359,22 +1383,10 @@ impl Session {
     pub fn add_track_below(&mut self, i: usize) -> usize {
         // below a group's member: it joins that group
         let group = self.tracks.get(i).and_then(|o| o.group);
-        self.add_track_at(i + 1, true, group)
-    }
-
-    /// A fresh track right before track `i` (after the last one past the end); its index.
-    pub fn add_track_before(&mut self, i: usize, stereo: bool) -> usize {
-        // between two members of a group: it joins them, as a group's tracks stay together
-        let of = |i: usize| self.tracks.get(i).and_then(|t| t.group);
-        let group = i.checked_sub(1).and_then(of).filter(|g| of(i) == Some(*g));
-        self.add_track_at(i, stereo, group)
-    }
-
-    fn add_track_at(&mut self, i: usize, stereo: bool, group: Option<u64>) -> usize {
-        let at = self.add_track(stereo);
+        let at = self.add_track(true);
         let mut t = self.tracks.remove(at);
         t.group = group;
-        let to = i.min(at);
+        let to = (i + 1).min(at);
         self.tracks.insert(to, t);
         self.touch();
         to
@@ -4426,35 +4438,48 @@ fn track_signal(
                 entry.1.auto_last.resize(t.extra.fx.len(), f32::NAN);
             }
             let mut rebuild = false;
-            for (k, (slot, name, path, env)) in t.extra.fx.iter().enumerate() {
-                // on a loop, the read-ahead past its end takes the lanes at the loop's start,
-                // as the clips' audio does (REVIEW item 309)
-                let v = env_db(env, at(t0));
-                if entry.1.auto_last[k] == v {
-                    continue;
-                }
-                let Some(s) = entry.0.get_mut(*slot).filter(|s| s.effect.name() == name.as_str()) else {
-                    continue;
+            let (rack, chain) = (&mut entry.0, &mut entry.1);
+            for (i, s) in rack.iter_mut().enumerate() {
+                // the lanes that move this effect, each with its value now (on a loop, the
+                // read-ahead past its end takes the lanes at the loop's start, as the clips'
+                // audio does; REVIEW item 309)
+                let lanes = || {
+                    let on = t.extra.fx.iter().enumerate().filter(move |(_, l)| l.0 == i);
+                    on.map(|(k, (_, name, path, env))| (k, name, path, env_db(env, at(t0))))
                 };
-                let was = s.effect.num_mut(path).map(|x| *x);
-                if !s.effect.set_auto_param(path, v) {
-                    continue;
-                }
-                let applied = match entry.1.automate(s.uid, &s.effect, path, v) {
-                    Some(true) | None => true,
-                    Some(false) if scratch.live => entry.1.request_rebuild(s.uid, &s.effect, rate),
-                    Some(false) => {
-                        rebuild = true;
-                        true
+                // all of them are set before the effect is asked for any: a request carries every
+                // lane's newest value (asked one by one, the first lane's request kept the
+                // others standing still; ISSUES #973)
+                let mut due = false;
+                for (k, name, path, v) in lanes() {
+                    if chain.auto_last[k] != v && s.effect.name() == name {
+                        due |= s.effect.set_auto_param(path, v);
                     }
-                };
-                if applied {
-                    entry.1.auto_last[k] = v;
-                } else if let (Some(x), Some(was)) = (s.effect.num_mut(path), was) {
-                    // asked again next block, if the lane is still there: until then the copy holds
-                    // what was asked for or plays, as another lane of the slot or a change of the
-                    // rack sends the whole of it (ISSUES #966)
-                    *x = was;
+                }
+                if !due {
+                    continue;
+                }
+                let mut ask = false;
+                for (k, name, path, v) in lanes() {
+                    if chain.auto_last[k] != v && s.effect.name() == name && s.effect.set_auto_param(path, v) {
+                        let refused = chain.automate(s.uid, &s.effect, path, v) == Some(false);
+                        // (still owed: set again on the next block, wherever the lane is by then,
+                        // so a value it has left is never sent; ISSUES #966)
+                        chain.auto_last[k] = if refused { f32::NAN } else { v };
+                        ask |= refused;
+                    }
+                }
+                if !ask {
+                    continue;
+                }
+                if !scratch.live {
+                    rebuild = true;
+                } else if chain.request_rebuild(s.uid, &s.effect, rate) {
+                    for (k, name, _, v) in lanes() {
+                        if s.effect.name() == name {
+                            chain.auto_last[k] = v;
+                        }
+                    }
                 }
             }
             // offline renders (export, mixdown) may build in place

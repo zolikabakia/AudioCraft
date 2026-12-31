@@ -72,10 +72,12 @@ impl App {
         v
     }
 
-    /// Seconds of source audio the session's clips need from file `id`.
+    /// Seconds of source audio the clips need from file `id`, in every open session (a relink
+    /// changes them all; ISSUES #971).
     pub fn needed_secs(&self, id: u64) -> f64 {
         self.session
             .iter()
+            .chain(self.extra.parked.iter().map(|p| &p.session))
             .flat_map(|s| s.tracks.iter())
             .flat_map(|t| t.clips.iter())
             .filter(|c| c.file_id == id)
@@ -294,26 +296,31 @@ impl App {
             {
                 return Err(format!("{} is {len:.2} s long; its clips need {need:.2} s", path.display()));
             }
+            // in every open session: its clips; its undo steps' clips, as the placeholder closes,
+            // and an Undo brought back clips naming it, which played silence and could not be
+            // relinked (ISSUES.md #353); and the files on their way into it (ISSUES #960, #971)
+            let follow = |s: &mut crate::session::Session, hist: &mut [(String, crate::session::HistState)], waiting: &mut [crate::app::Waiting]| {
+                let on = |tracks: &mut [crate::session::Track]| {
+                    let clips = tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.file_id == id);
+                    clips.map(|c| c.file_id = other).count() > 0
+                };
+                if on(&mut s.tracks) {
+                    s.touch();
+                }
+                hist.iter_mut().for_each(|(_, h)| {
+                    on(&mut h.tracks);
+                });
+                waiting.iter_mut().filter(|w| w.file == id).for_each(|w| w.file = other);
+            };
             if let Some(s) = self.session.as_mut() {
-                for c in s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.file_id == id) {
-                    c.file_id = other;
-                }
-                s.touch();
+                follow(s, &mut self.session_hist, &mut self.pending_placements);
             }
-            // the undo steps' clips too: the placeholder closes, and an Undo brought back clips
-            // naming it, which played silence and could not be relinked (ISSUES.md #353)
-            for (_, h) in self.session_hist.iter_mut() {
-                for c in h.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.file_id == id) {
-                    c.file_id = other;
-                }
+            for p in self.extra.parked.iter_mut() {
+                follow(&mut p.session, &mut p.hist, &mut p.waiting);
             }
             // and a copied clip of it pastes the open file too (ISSUES #602)
             if let Some(c) = self.clip_clipboard.as_mut().filter(|c| c.file_id == id) {
                 c.file_id = other;
-            }
-            // and so does one on its way into the session (ISSUES #960)
-            for w in self.pending_placements.iter_mut().filter(|w| w.file == id) {
-                w.file = other;
             }
             self.offline.remove(&id);
             self.close_file(id);

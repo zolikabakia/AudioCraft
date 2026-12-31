@@ -141,7 +141,6 @@ pub enum MDrag {
     },
     /// Dragging a track by its colour strip to another place.
     TrackMove {
-        from: usize,
         /// Alt was held when the drag began: the track is copied, not moved.
         copy: bool,
     },
@@ -151,7 +150,6 @@ pub enum MDrag {
     },
     /// Dragging the border under a track to change its height.
     TrackH {
-        ti: usize,
         start_h: f32,
         start_y: f32,
         /// The track's height and minimized state before the drag: a drag that changed
@@ -165,7 +163,6 @@ pub enum MDrag {
     },
     /// Dragging the border under an open automation lane to change its height.
     LaneH {
-        ti: usize,
         start_h: f32,
         start_y: f32,
     },
@@ -1485,12 +1482,7 @@ fn fit_text(ui: &egui::Ui, text: &str, max_w: f32) -> String {
 
 /// Vertical fader in dB, over the track volume range (-60..+15). Returns (changed, released).
 fn fader(ui: &mut egui::Ui, rect: Rect, db: &mut f32) -> (bool, bool) {
-    let resp = ui.interact(
-        rect,
-        ui.scope_id()
-            .with(("fader", rect.min.x as i32, rect.min.y as i32)),
-        Sense::click_and_drag(),
-    );
+    let resp = ui.interact(rect, ui.scope_id().with("fader"), Sense::click_and_drag());
     let to_pos = |d: f32| -> f32 {
         let (lo, hi) = (crate::session::TRACK_DB_MIN, crate::session::TRACK_DB_MAX);
         let d = d.clamp(lo, hi);
@@ -2415,12 +2407,15 @@ impl App {
             }
             // the header's own click area goes first, so the buttons and knobs drawn on top of it
             // get their clicks (registered later = on top)
-            let hresp = ui.interact(head, ui.scope_id().with(("thead", ti)), Sense::click());
+            // (known by the track, not its place: a track that comes in above during a drag, or
+            // while a name is typed, takes nothing over; ISSUES #969)
+            let tid = self.session.as_ref().unwrap().tracks[ti].id;
+            let hresp = ui.interact(head, ui.scope_id().with(("thead", tid)), Sense::click());
             // the colour strip: an open hand says it can be dragged (to reorder the tracks);
             // double-click opens the colour picker
             let sresp = ui.interact(
                 strip.intersect(tracks_rect),
-                ui.scope_id().with(("tstrip", ti)),
+                ui.scope_id().with(("tstrip", tid)),
                 Sense::click_and_drag(),
             );
             if sresp.hovered() || sresp.dragged() {
@@ -2437,7 +2432,7 @@ impl App {
             if sresp.drag_started() {
                 // Alt+drag copies the track to where it is dropped
                 let copy = ui.input(|i| i.modifiers.alt);
-                self.multi_drag.drag = MDrag::TrackMove { from: ti, copy };
+                self.multi_drag.drag = MDrag::TrackMove { copy };
             }
             if matches!(self.multi_drag.drag, MDrag::TrackMove { copy: true, .. }) && sresp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
@@ -2446,14 +2441,15 @@ impl App {
                 "Drag to move the track (Alt+drag to copy it), double-click to change its colour",
             );
             if sresp.drag_stopped() {
-                if let (MDrag::TrackMove { from, copy }, Some(pp)) =
+                if let (MDrag::TrackMove { copy }, Some(pp)) =
                     (self.multi_drag.drag, sresp.interact_pointer_pos())
                 {
-                    track_drop = Some((from, pp.y, copy));
+                    track_drop = Some((ti, pp.y, copy));
                 }
                 self.multi_drag.drag = MDrag::None;
             }
-            let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
+            let header = egui::UiBuilder::new().scope_id(ui.scope_id().with(("track_header", tid)));
+            let mut hui = ui.new_child(header.max_rect(Rect::from_min_max(
                 pos2(head.left() + COLOR_STRIP_W + 5.0, head.top() + 4.0),
                 pos2(head.right() - 16.0, head.bottom() - 2.0),
             )));
@@ -2470,13 +2466,12 @@ impl App {
             let eq_open = &mut want_eq;
             let s = self.session.as_mut().unwrap();
             // the bus tracks this track can feed (never itself; a bus never one that leads back to it)
-            let own_id = s.tracks[ti].id;
             let is_bus = s.tracks[ti].bus;
             // a bus can feed another bus (a group into a mix bus), never one that leads back to it
             let busses: Vec<(u64, String)> = s
                 .busses()
                 .into_iter()
-                .filter(|(id, _)| *id != own_id)
+                .filter(|(id, _)| *id != tid)
                 .filter(|(id, _)| {
                     !is_bus
                         || s.tracks
@@ -3059,7 +3054,7 @@ impl App {
                             "Hide Automation Lane"
                         });
                     }
-                    if automation_combo(&mut aui, ("automode", ti), &mut tr.io.automation) {
+                    if automation_combo(&mut aui, "automode", &mut tr.io.automation) {
                         touched = true;
                     }
                 }
@@ -3114,7 +3109,7 @@ impl App {
                                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
                         );
                         sui.set_clip_rect(lclip);
-                        if crate::lanes::select_combo(&mut sui, ("autoparam", ti), tr, revision) {
+                        if crate::lanes::select_combo(&mut sui, "autoparam", tr, revision) {
                             touched = true;
                         }
                         crate::cw::text_as(&mut sui, "Select:", crate::cw::Look::new().muted());
@@ -3294,7 +3289,8 @@ impl App {
                     self.multi_drag.drag = MDrag::None;
                 }
                 let inner_h = 20.0f32.min(h - 4.0);
-                let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                let header = egui::UiBuilder::new().scope_id(ui.scope_id().with(("group_header", g.id)));
+                let mut hui = ui.new_child(header.max_rect(Rect::from_min_max(
                     pos2(head.left() + COLOR_STRIP_W + 5.0, row.center().y - inner_h * 0.5),
                     pos2(head.right() - 8.0, row.center().y + inner_h * 0.5),
                 )));
@@ -4108,9 +4104,9 @@ impl App {
         for (ti, lr) in lane_rects.iter().enumerate() {
             // a track off screen has no border: its zone lay on the border of the visible track
             // above it and, registered later, took that track's drags
-            if !self.session.as_ref().is_some_and(|s| s.on_screen(ti)) {
+            let Some(tid) = self.session.as_ref().filter(|s| s.on_screen(ti)).map(|s| s.tracks[ti].id) else {
                 continue;
-            }
+            };
             let cb = clip_rects
                 .get(ti)
                 .map(|r| r.bottom())
@@ -4130,7 +4126,7 @@ impl App {
                 }
                 let zr = ui.interact(
                     zone,
-                    ui.scope_id().with(("track_border", ti, lane_border)),
+                    ui.scope_id().with(("track_border", tid, lane_border)),
                     Sense::click_and_drag(),
                 );
                 if zr.hovered() || zr.dragged() {
@@ -4144,7 +4140,6 @@ impl App {
                     let t = self.session.as_ref().and_then(|s| s.tracks.get(ti));
                     self.multi_drag.drag = if lane_border {
                         MDrag::LaneH {
-                            ti,
                             start_h: t.map(|t| t.auto.lane_h).unwrap_or(120.0),
                             start_y: y0,
                         }
@@ -4159,7 +4154,6 @@ impl App {
                             })
                             .unwrap_or(96.0);
                         MDrag::TrackH {
-                            ti,
                             start_h: h,
                             start_y: y0,
                             before: t.map(|t| (t.height, t.minimized)).unwrap_or((h, false)),
@@ -4167,28 +4161,15 @@ impl App {
                     };
                 }
                 if zr.dragged()
-                    && let (Some(pp), Some(s)) = (zr.interact_pointer_pos(), self.session.as_mut())
+                    && let (Some(pp), Some(t)) = (zr.interact_pointer_pos(), self.session.as_mut().and_then(|s| s.tracks.get_mut(ti)))
                     {
                         match self.multi_drag.drag {
-                            MDrag::TrackH {
-                                ti: dti,
-                                start_h,
-                                start_y,
-                                ..
-                            } => {
-                                if let Some(t) = s.tracks.get_mut(dti) {
-                                    t.minimized = false;
-                                    t.height = (start_h + pp.y - start_y).clamp(40.0, 600.0);
-                                }
+                            MDrag::TrackH { start_h, start_y, .. } => {
+                                t.minimized = false;
+                                t.height = (start_h + pp.y - start_y).clamp(40.0, 600.0);
                             }
-                            MDrag::LaneH {
-                                ti: dti,
-                                start_h,
-                                start_y,
-                            } => {
-                                if let Some(t) = s.tracks.get_mut(dti) {
-                                    t.auto.lane_h = (start_h + pp.y - start_y).clamp(40.0, 600.0);
-                                }
+                            MDrag::LaneH { start_h, start_y } => {
+                                t.auto.lane_h = (start_h + pp.y - start_y).clamp(40.0, 600.0);
                             }
                             _ => {}
                         }
@@ -4196,11 +4177,11 @@ impl App {
                 if zr.drag_stopped() {
                     // a resized track is its own undo step, so undoing a later change keeps the
                     // height; a drag that changed nothing adds (or renames) no step
-                    if let MDrag::TrackH { ti: dti, before, .. } = self.multi_drag.drag
+                    if let MDrag::TrackH { before, .. } = self.multi_drag.drag
                         && self
                             .session
                             .as_ref()
-                            .and_then(|s| s.tracks.get(dti))
+                            .and_then(|s| s.tracks.get(ti))
                             .is_some_and(|t| (t.height, t.minimized) != before)
                     {
                         self.session_push("Resize Track");
@@ -5971,13 +5952,16 @@ impl App {
                         let selected = s.selected_track == ti;
                         let tr = &mut s.tracks[ti];
                         let mut touched = false;
+                        // (its controls are known by the track, not its place; ISSUES #969)
+                        let own = egui::UiBuilder::new().scope_id(ui.scope_id().with(("mixer_strip", tr.id)));
+                        let mut sui = ui.new_child(own.max_rect(rect));
                         // arming needs an input, as in the track header (ISSUES #560)
                         let can = tr.can_record();
                         if !can {
                             tr.arm = false;
                         }
                         if strip(
-                            ui,
+                            &mut sui,
                             rect,
                             &mut tr.name,
                             &mut tr.volume_db,

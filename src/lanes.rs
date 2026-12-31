@@ -218,10 +218,10 @@ fn param_item(
     let shown = cur.map(|p| p.shown).unwrap_or(false);
     let automated = cur.map(|p| !p.env.is_empty()).unwrap_or(false);
     let mut v = shown;
-    let text = if automated {
-        format!("{label}  \u{25c6}")
-    } else {
-        label.to_string()
+    let text = match cur.filter(|p| !p.env.is_empty()) {
+        // (under its own name: a Bit Crusher's may be of the old rate in Hz; ISSUES #974)
+        Some(p) => format!("{}  \u{25c6}", p.label),
+        None => label.to_string(),
     };
     let r = crate::cw::checkbox(ui, &mut v, text);
     let r = if automated {

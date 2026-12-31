@@ -1358,7 +1358,7 @@ impl App {
                     let (fname, (frate, fbits)) = self.file(*file_id).map(|f| (f.name.clone(), f.format())).unwrap_or_default();
                     let (srate, sbits) = self.session.as_ref().map(|s| (s.rate, s.bits)).unwrap_or((48000, 32));
                     let bt = |b: u16| if b == 32 { "32-bit (float)".to_string() } else { format!("{b}-bit") };
-                    let empty = self.session.as_ref().map(|s| s.tracks.iter().all(|t| t.clips.is_empty())).unwrap_or(true);
+                    let empty = self.session.as_ref().is_none_or(|s| s.is_empty());
                     let mut picked: u8 = 0;
                     let mut nothing = false;
                     craft_form(ui, &title, Footer::cancel_only(), &mut nothing, &mut close, |ui| {

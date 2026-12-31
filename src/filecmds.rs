@@ -992,8 +992,7 @@ impl App {
             .unwrap_or_default();
         // what the other open sessions play (or an undo step of theirs) stays open, except
         // when everything closes
-        // (a file on its way into one of them too: ISSUES #961)
-        let parked = |id: &u64| self.parked_uses(*id) || self.extra.parked.iter().any(|p| p.waiting.iter().any(|w| w.file == *id));
+        let parked = |id: &u64| self.parked_uses(*id);
         match after {
             CloseAfter::All => (true, self.files.iter().map(|f| f.id).collect()),
             CloseAfter::SessionAndMedia => (
@@ -1509,8 +1508,9 @@ impl App {
                 let Some(paths) = self.pick_audio_files() else {
                     return Ok(true);
                 };
+                let own_session = self.session.is_none();
                 self.ensure_session();
-                let (mut track, at) = self
+                let (track, at) = self
                     .session
                     .as_ref()
                     .map(|s| (s.on_screen_from(s.selected_track), s.cursor))
@@ -1522,9 +1522,7 @@ impl App {
                 if !sessions.is_empty() {
                     self.status = format!("{} session file(s) left out: Insert Files inserts audio (open a session with File > Open)", sessions.len());
                 }
-                for p in paths {
-                    track = self.insert_path(&p, track, at);
-                }
+                self.insert_paths(&paths, track, at, own_session);
             }
             "multitrack.bounce_track" | "multitrack.bounce_selection" => {
                 let whole_track = id == "multitrack.bounce_track";

@@ -696,9 +696,20 @@ pub struct McpState {
     pub next_seq: u64,
     /// What the project looked like when the list was last brought up to date.
     pub seen: Option<Snapshot>,
-    /// Edits that wait while the person drags something: (request, when it arrived).
-    pub held: VecDeque<(McpRequest, Instant)>,
+    /// Edits that wait while the person drags something.
+    pub held: VecDeque<HeldEdit>,
 }
+
+/// An edit that waits while the person drags something, with the ids of the tracks (and of each
+/// one's clips) as they were when it arrived: it names them by index.
+pub struct HeldEdit {
+    pub req: McpRequest,
+    pub at: Instant,
+    pub order: Vec<TrackOrder>,
+}
+
+/// A track's id and its clips', in their order.
+type TrackOrder = (u64, Vec<u64>);
 
 /// One change in the project: its number, who made it and what it was.
 #[derive(Clone, Debug)]
@@ -1056,7 +1067,7 @@ impl App {
             for p in std::mem::take(&mut self.mcp.pending) {
                 let _ = p.reply.send(refuse(&p.msg, "MCP settings changed"));
             }
-            for (r, _) in std::mem::take(&mut self.mcp.held) {
+            for HeldEdit { req: r, .. } in std::mem::take(&mut self.mcp.held) {
                 let _ = r.reply.send(refuse(&r.msg, "MCP settings changed"));
             }
             let mut started = true;
@@ -1108,12 +1119,24 @@ impl App {
         let mut ready = Vec::new();
         // held edits run once the mouse is let go or their time is up: straight to `ready`, never
         // held again (a long drag held them until it ended; REVIEW item 79)
-        if !dragging || self.mcp.held.front().is_some_and(|(_, at)| at.elapsed() > HOLD_WHILE_DRAGGING) {
-            ready.extend(self.mcp.held.drain(..).map(|(r, _)| r));
+        if !dragging || self.mcp.held.front().is_some_and(|h| h.at.elapsed() > HOLD_WHILE_DRAGGING) {
+            // one whose indices mean other tracks or clips by now (the drag moved some) would
+            // change the wrong one: it is refused (ISSUES #970)
+            let now = self.index_order();
+            for h in std::mem::take(&mut self.mcp.held) {
+                // (what came in after the last one changes no index)
+                let clips = names_clip(&h.req.msg);
+                let same = |(was, now): (&TrackOrder, &TrackOrder)| was.0 == now.0 && (!clips || now.1.starts_with(&was.1));
+                if now.len() >= h.order.len() && h.order.iter().zip(&now).all(same) {
+                    ready.push(h.req);
+                } else {
+                    let _ = h.req.reply.send(refuse(&h.req.msg, "the tracks or clips changed while this waited for the person's drag to end, so its numbers may mean others now: call list_tracks and ask again"));
+                }
+            }
         }
         for req in incoming.drain(..) {
             match while_dragging(dragging, self.mcp.held.len(), is_edit(&req.msg)) {
-                Held::Hold => self.mcp.held.push_back((req, Instant::now())),
+                Held::Hold => self.hold_edit(req, Instant::now()),
                 Held::Run => ready.push(req),
                 // never before the 64 held earlier (REVIEW item 213)
                 Held::Busy => {
@@ -1985,7 +2008,10 @@ impl App {
                     env_json("pan", "Pan", -1.0, 1.0, &t.auto.pan_env, &t.auto.pan_h, 100.0),
                 ];
                 for p in t.auto.params.iter().filter(|p| !p.env.is_empty()) {
-                    env.push(env_json(&p.key, &p.label, p.min, p.max, &p.env, &p.hs, 1.0));
+                    // (drawn for an old Bit Crusher: its setting is listed as a Rate Divide below)
+                    let old = crate::craftfx::is_old_rate(&p.label);
+                    let name = if old { format!("{} (Hz, from an older version; set_automation replaces it with a lane in the unit under automatable)", p.label) } else { p.label.clone() };
+                    env.push(env_json(&p.key, &name, p.min, p.max, &p.env, &p.hs, 1.0));
                 }
                 let automatable: Vec<Value> = automatable(t)
                     .into_iter()
@@ -2032,6 +2058,17 @@ impl App {
             }
             _ => Err(format!("unknown tool {name}")),
         }
+    }
+
+    /// The ids of the open session's tracks, each with its clips', in the order an index counts them.
+    fn index_order(&self) -> Vec<TrackOrder> {
+        self.session.iter().flat_map(|s| &s.tracks).map(|t| (t.id, t.clips.iter().map(|c| c.id).collect())).collect()
+    }
+
+    /// Keep an edit for when the person lets the mouse go (`at`: since when it waits).
+    pub(crate) fn hold_edit(&mut self, req: McpRequest, at: Instant) {
+        let order = self.index_order();
+        self.mcp.held.push_back(HeldEdit { req, at, order });
     }
 
     /// The rack a tool's arguments name (see `mcp_rack`), its `slot` and its effects, the slot
@@ -2404,6 +2441,11 @@ fn is_edit(msg: &Value) -> bool {
         }
     };
     each_request(msg).iter().any(one)
+}
+
+/// Does a tool call of the message name a clip by its index?
+fn names_clip(msg: &Value) -> bool {
+    each_request(msg).iter().filter_map(tool_call).any(|(_, args)| args.get("clip").is_some_and(|c| !c.is_null()))
 }
 
 /// The requests of a message: the batch's, or the one it is.
@@ -3064,6 +3106,13 @@ pub(crate) fn op_set_automation(s: &mut crate::session::Session, args: &Value) -
     };
     let specs = raw.iter().map(|k| key_spec(k, default_curve)).collect::<Result<Vec<_>, String>>()?;
     let (n, curved, what, key) = {
+        // every keyframe there goes: a lane drawn in an old setting's unit is one of what its
+        // setting is now before it gets new ones (ISSUES #974)
+        let e = env_target(s, args, &param, true)?;
+        e.env.clear();
+        e.hs.clear();
+        let param = e.key.unwrap_or(param.clone());
+        s.name_empty_lanes();
         let e = env_target(s, args, &param, true)?;
         let (env, hs) = build_env(specs, &e);
         let n = env.len();

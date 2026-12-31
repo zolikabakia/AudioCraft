@@ -359,7 +359,7 @@ fn the_assistants_script_tools() {
     let msg = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "run_script", "arguments": {"code": "session.track(2).mute = true\nlocal t0 = os.clock()\nwhile os.clock() - t0 < 0.1 do end", "name": "Mute Bass"}}});
     let (tx, rx) = std::sync::mpsc::channel();
     let old = Instant::now().checked_sub(Duration::from_secs(10)).unwrap();
-    h.app.mcp.held.push_back((crate::mcp::McpRequest { msg: msg.clone(), reply: tx, arrived: Instant::now() }, old));
+    h.app.hold_edit(crate::mcp::McpRequest { msg: msg.clone(), reply: tx, arrived: Instant::now() }, old);
     h.frames(1);
     assert!(rx.try_recv().is_err() && h.app.extra.script.is_some(), "still running after a frame: the window was not held up");
     let mut answer = None;
@@ -377,7 +377,7 @@ fn the_assistants_script_tools() {
     // never in a batch (it would hold the window up)
     let (tx, rx) = std::sync::mpsc::channel();
     let batch = json!([msg]);
-    h.app.mcp.held.push_back((crate::mcp::McpRequest { msg: batch, reply: tx, arrived: Instant::now() }, old));
+    h.app.hold_edit(crate::mcp::McpRequest { msg: batch, reply: tx, arrived: Instant::now() }, old);
     h.frames(2);
     let a = rx.try_recv().expect("answered").expect("a body");
     assert!(a.to_string().contains("not in a batch"), "{a}");
@@ -1122,4 +1122,78 @@ fn issue909_run_script_is_announced_truthfully() {
     let v = a.try_recv().expect("answered").expect("a body");
     let tool = v.pointer("/result/tools").and_then(|t| t.as_array()).and_then(|t| t.iter().find(|t| t["name"] == "run_script")).expect("listed").clone();
     assert_eq!((&tool["annotations"]["destructiveHint"], &tool["annotations"]["idempotentHint"]), (&json!(true), &json!(false)));
+}
+
+// ---- cycle 5 of the fix runs (#970): edits held while the person drags
+
+/// ISSUES #970: an assistant's edit held while the person drags changes the track (and clip) it was
+/// meant for: it runs when a file landed on its new track meanwhile, or a clip came in after the
+/// last, and is refused, with nothing changed, when the drag moved a track (or, for a clip's edit, a
+/// clip) or one is gone.
+#[test]
+fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
+    let p = std::env::temp_dir().join(format!("ac-held970-{}.wav", std::process::id()));
+    crate::audio::save_wav(&p, &crate::audio::AudioData { rate: 48_000, ch: vec![vec![0.1; 24_000]; 2] }, 32, true).unwrap();
+    let on_track = ("set_track", json!({"track": 2, "volume_db": -7.0}));
+    let on_clip = ("set_clip", json!({"track": 2, "clip": 1, "gain_db": -7.0}));
+    for (what, (tool, args), runs) in [
+        ("a file lands", on_track.clone(), true),
+        ("a file lands", on_clip.clone(), true),
+        ("a track moves", on_track.clone(), false),
+        ("a track moves", on_clip.clone(), false),
+        ("a track goes", on_track.clone(), false),
+        ("a clip goes", on_track.clone(), true),
+        ("a clip goes", on_clip.clone(), false),
+        ("a clip comes", on_clip.clone(), true),
+    ] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, 2, false);
+        h.frames(3);
+        // a file on its way into the session, on a track of its own
+        h.app.open_path(&p);
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        let file = h.app.file_at(&p).expect("open");
+        let (go, gate) = std::sync::mpsc::channel();
+        h.app.imports.start_after(file, p.clone(), gate);
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.app.session.as_mut().unwrap().bits = h.app.file(file).unwrap().format().1;
+        h.app.place_file(file, crate::app::NEW_TRACK, 0.0);
+        h.frames(2);
+        let (track, clip) = (sess(&h).tracks[2].id, sess(&h).tracks[2].clips[1].id);
+        // the mouse is down
+        let at = egui::pos2(3.0, 3.0);
+        h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+        let answer = w.call(&mut h, tool, args.clone());
+        h.frames(2);
+        assert!(answer.try_recv().is_err() && h.app.mcp.held.len() == 1, "{what}, {tool}: held");
+        let s = h.app.session.as_mut().unwrap();
+        match what {
+            "a file lands" => {
+                go.send(()).unwrap();
+                crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+                assert!(sess(&h).tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == file)), "(it landed)");
+            }
+            "a track moves" => assert!(s.move_track_to(0, 3, None)),
+            "a track goes" => drop(s.delete_track(0)),
+            "a clip goes" => drop(s.tracks[2].clips.remove(0)),
+            _ => {
+                let id = s.id();
+                s.tracks[2].clips.push(Clip::test(id, 1, 50.0, 1.0));
+            }
+        }
+        h.app.session.as_mut().unwrap().touch();
+        h.app.session_push("The Person");
+        let labels_before = labels(&h).len();
+        h.frames_with(3, vec![crate::tests_app::primary(at, false)]);
+        let said = text_of(&answer);
+        let s = sess(&h);
+        let changed: Vec<u64> = s.tracks.iter().filter(|t| t.volume_db == -7.0).map(|t| t.id).chain(s.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.gain_db == -7.0).map(|c| c.id)).collect();
+        if runs {
+            assert_eq!(changed, [if tool == "set_track" { track } else { clip }], "{what}, {tool}: the one it was meant for: {said}");
+        } else {
+            assert!(changed.is_empty() && labels(&h).len() == labels_before, "{what}, {tool}: nothing changed");
+            assert!(said.contains("call list_tracks and ask again"), "{what}, {tool}: {said}");
+        }
+    }
+    let _ = std::fs::remove_file(&p);
 }

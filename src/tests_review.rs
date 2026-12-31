@@ -8942,7 +8942,7 @@ fn issue499_a_stale_request_gets_an_error_answer() {
     let (tx, rx) = std::sync::mpsc::channel();
     let msg = serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_state", "arguments": {}}});
     let old = Instant::now().checked_sub(crate::mcp::REPLY_WAIT + Duration::from_secs(1)).expect("a time in the past");
-    h.app.mcp.held.push_back((crate::mcp::McpRequest { msg, reply: tx, arrived: old }, old));
+    h.app.hold_edit(crate::mcp::McpRequest { msg, reply: tx, arrived: old }, old);
     let ctx = h.ctx.clone();
     h.app.mcp_service(&ctx);
     let answer = rx.try_recv().expect("answered").expect("an answer with a body");

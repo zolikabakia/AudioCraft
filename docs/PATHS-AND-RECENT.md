@@ -112,6 +112,9 @@ person is told.
   with the length check on the worker). `App::finish_relink` swaps it into the same entry
   when it arrives. The file keeps its id, so every clip follows, and keeps its effects rack
   and markers.
+- Relinked to a file that is open already, every open session's clips, undo steps and files on
+  their way into it take that file, also those of the sessions put aside, and the length asked for
+  is what all of them need (ISSUES #353, #960, #971).
 - An arriving result is used only if it is the path asked for **last**, for the session
   **still open**. An older import or relink for that file is dropped, and so is a normal
   import for a file that has since been pointed at another path.

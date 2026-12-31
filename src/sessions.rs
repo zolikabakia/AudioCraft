@@ -245,12 +245,11 @@ impl App {
             .map(|p| p.session.uid)
     }
 
-    /// Does a parked session play file `id`, in its clips now or in a step of its undo history?
+    /// Does a parked session play file `id`, in its clips now or in a step of its undo history, or
+    /// is the file on its way into one?
     pub fn parked_uses(&self, id: u64) -> bool {
-        self.extra.parked.iter().any(|p| {
-            p.session.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id))
-                || p.hist.iter().any(|(_, h)| h.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)))
-        })
+        let plays = |tracks: &[crate::session::Track]| crate::session::plays_file(tracks, id);
+        self.extra.parked.iter().any(|p| plays(&p.session.tracks) || p.hist.iter().any(|(_, h)| plays(&h.tracks)) || p.waiting.iter().any(|w| w.file == id))
     }
 
     /// Open session `p` (and put `files` into it): one already open is brought forward

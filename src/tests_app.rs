@@ -6698,6 +6698,10 @@ fn project_folders_mismatches_and_answered_closes() {
     assert_eq!(h.app.pending_placements.len(), 1, "(it waits for its question)");
     h.app.load_session(&sess);
     assert!(h.app.pending_placements.is_empty());
+    // nor is one closed while the session put aside waits for it (ISSUES #971)
+    h.app.close_file(ids[0]);
+    assert!(h.app.file(ids[0]).is_some() && matches!(h.app.dialog.take(), Some(Dialog::Message(t, _)) if t == "File in use"));
+    h.app.extra.parked.iter_mut().for_each(|p| p.waiting.clear());
     // a Ctrl+W close answered, then Cancel on a later question: the answered file stays closed
     h.app.screenshot = None;
     for id in &ids {

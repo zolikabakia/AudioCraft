@@ -2327,6 +2327,7 @@ impl App {
             .iter()
             .flat_map(|s| crate::session::clip_file_ids(&s.tracks))
             .collect();
+        let mut new = vec![];
         for p in files {
             if crate::video::is_video_path(&p) {
                 self.open_path(&p);
@@ -2337,12 +2338,11 @@ impl App {
                 // already in the session, or met earlier in this same open
                 continue;
             }
-            // a new track after the last, made when the clip lands: a file that fails to decode
-            // leaves no empty track
             if self.imports.is_pending(id) || self.file(id).is_some_and(|f| f.data.frames() > 0) {
-                self.place_file(id, NEW_TRACK, 0.0);
+                new.push(id);
             }
         }
+        self.place_files(&new, NEW_TRACK, 0.0, false);
     }
 
     /// Folders become the media inside them (sub-folders too, sorted by path); files stay as
@@ -3110,15 +3110,11 @@ impl App {
             self.stop_file_preview();
         }
 
-        if let Some(s) = &self.session
-            && s.tracks
-                .iter()
-                .any(|t| t.clips.iter().any(|c| c.file_id == id))
-            {
-                self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
-                return;
-            }
-        // another open session plays it (or an undo step of one does)
+        if self.session.as_ref().is_some_and(|s| crate::session::plays_file(&s.tracks, id)) {
+            self.message("File in use", "This file is used by clips in the multitrack session. Remove those clips first.");
+            return;
+        }
+        // another open session plays it (or an undo step of one does), or waits for it
         if self.parked_uses(id) {
             self.message(
                 "File in use",
@@ -3129,7 +3125,7 @@ impl App {
         // an undo step's clips play it too: closed, Undo brought back clips that played silence
         // and Relink could not find (ISSUES.md #601)
         if self.session.is_some()
-            && self.session_hist.iter().any(|(_, h)| h.tracks.iter().any(|t| t.clips.iter().any(|c| c.file_id == id)))
+            && self.session_hist.iter().any(|(_, h)| crate::session::plays_file(&h.tracks, id))
         {
             self.message(
                 "File in use",
@@ -5933,21 +5929,15 @@ The take is still open; save it with File > Save As."
             return;
         }
         let stereo = f.data.channels() > 1;
-        let (rate, bits) = f.format();
-        let importing = self.being_read(file_id);
-        // No session yet: make one now, with the file's own sample rate and bit depth, before
-        // any clip is placed. Switching the view alone never creates a session, so the old
-        // `unwrap()` here panicked when a file was inserted from an empty Files panel.
-        if self.session.is_none() {
-            let mut s = Session::new("Untitled Session 1", rate, 6);
-            s.bits = bits;
-            self.set_session(s, "New Session");
+        let own_session = self.session.is_none();
+        if own_session {
+            self.new_session_for(file_id, "Untitled Session 1");
         }
         // A file that is still decoding has no duration yet. Queue the drop and let the import
         // worker's completion place it, instead of adding a zero-length clip that never plays.
-        if importing {
+        if self.being_read(file_id) {
             let track = self.session.as_ref().map(|s| s.on_screen_from(s.selected_track)).unwrap_or(0);
-            self.place_file(file_id, track, 0.0);
+            self.place_files(&[file_id], track, 0.0, own_session);
             self.stop();
             self.mode = Mode::Multitrack;
             self.status = format!("Queued {name} for insertion when decoding finishes");
@@ -6002,13 +5992,12 @@ The take is still open; save it with File > Save As."
             return;
         }
         self.current = Some(fid);
-        let rate = self.cur().map(|f| f.data.rate).unwrap_or(48000);
-        if new_session || self.session.is_none() {
+        let own_session = new_session || self.session.is_none();
+        if own_session {
             // the session being edited stays open, put aside
             let name = self.untitled_session_name();
             self.park_session();
-            let s = Session::new(&name, rate, 6);
-            self.set_session(s, "New Session");
+            self.new_session_for(fid, &name);
         }
         let (track, at) = self
             .session
@@ -6016,11 +6005,20 @@ The take is still open; save it with File > Save As."
             .map(|s| (s.on_screen_from(s.selected_track), s.cursor))
             .unwrap_or((0, 0.0));
         if self.offline.contains_key(&fid) || self.being_read(fid) {
-            self.place_file(fid, track, at);
+            self.place_files(&[fid], track, at, own_session);
         } else {
             self.add_clip_at(fid, track, at);
         }
         self.switch_mode(Mode::Multitrack);
+    }
+
+    /// A session of six tracks for file `id`, at its sample rate and bit depth, before any clip is
+    /// placed. (Of one still being read they are not known yet: `Waiting::own_session`.)
+    fn new_session_for(&mut self, id: u64, name: &str) {
+        let (rate, bits) = self.file(id).map_or((48000, 32), |f| f.format());
+        let mut s = Session::new(name, rate, 6);
+        s.bits = bits;
+        self.set_session(s, "New Session");
     }
 
     /// Make a mono file from each channel of the current file.
@@ -6048,15 +6046,17 @@ The take is still open; save it with File > Save As."
         self.status = "Channels extracted to mono files".into();
     }
 
-    /// Open the audio file `p` (or take the one already open) and put it into the session at
-    /// (track, time). The track for the next file: the next one on screen, or a new one.
-    pub fn insert_path(&mut self, p: &std::path::Path, track: usize, at: f64) -> usize {
-        let id = self.file_to_place(p, true);
+    /// Open the audio files `paths` (or take the ones open already) and put them into the session
+    /// at `at`: on `track` and the next ones on screen, then on new ones. `own_session`: it was made
+    /// for them.
+    pub fn insert_paths(&mut self, paths: &[PathBuf], track: usize, at: f64, own_session: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        let ids: Vec<u64> = paths.iter().filter_map(|p| self.file_to_place(p, true)).collect();
         // opening must not leave Multitrack
         self.mode = Mode::Multitrack;
-        let Some(id) = id else { return track };
-        self.place_file(id, track, at);
-        self.session.as_ref().map_or(track, |s| s.on_screen_from(track.saturating_add(1)))
+        self.place_files(&ids, track, at, own_session);
     }
 
     /// The file `p` as it goes into the session: the one open already, or opened now (`activate`:
@@ -6081,10 +6081,37 @@ The take is still open; save it with File > Save As."
 
     /// Put a file into the session at (track, time), now or as soon as it can be (`place_waiting`).
     pub fn place_file(&mut self, file: u64, track: usize, at: f64) {
-        let on = self.session.as_ref().and_then(|s| s.tracks.get(track)).map(|t| t.id);
-        let to = on.map_or(Place::New { before: None }, Place::On);
-        self.pending_placements.push(Waiting { file, to, at, asked: false });
+        self.place_files(&[file], track, at, false);
+    }
+
+    /// `place_file` for several: from `track` on, each on the next track on screen, or on a new one
+    /// after the last. The new tracks are made here, in the order of the files, whichever is read
+    /// first: no track comes in between others later, under what the person holds or an assistant
+    /// has counted (ISSUES #957, #961, #969, #970).
+    pub fn place_files(&mut self, files: &[u64], mut track: usize, at: f64, own_session: bool) {
+        let mut made_any = false;
+        for &file in files {
+            let Some(f) = self.file(file) else { continue };
+            let stereo = f.data.channels() >= 2;
+            if self.offline.contains_key(&file) && !self.being_read(file) {
+                self.status = format!("{}{OFFLINE_NOT_INSERTED}", f.name);
+                continue;
+            }
+            let Some(s) = self.session.as_mut() else { return };
+            let new = track >= s.tracks.len();
+            if new {
+                track = s.add_track(stereo);
+                made_any = true;
+            }
+            let on = &s.tracks[track];
+            self.pending_placements.push(Waiting { file, track: on.id, at, asked: false, made: new.then(|| on.clone()), own_session });
+            track = s.on_screen_from(track + 1);
+        }
         self.place_waiting();
+        // the new tracks are one step, unless a file landing at once has them in its own
+        if made_any && self.session.as_ref().is_some_and(|s| s.revision != self.session_hist_seen) {
+            self.session_push("Insert Files");
+        }
     }
 
     /// Put the waiting files that can be into the session, each as soon as it is ready (each
@@ -6096,33 +6123,53 @@ The take is still open; save it with File > Save As."
         if self.question_up() {
             return;
         }
-        // a question closed with no answer: its file is left out
         let asking = matches!(self.dialog, Some(Dialog::RateMismatch { .. }));
-        self.pending_placements.retain(|w| asking || !w.asked);
+        // (a drag on the tracks knows them by place: none is taken away under it)
+        let dragging = self.multi_drag.drag != crate::ui_multi::MDrag::None;
         let mut k = 0;
-        while let Some(&w) = self.pending_placements.get(k) {
-            let Some(f) = self.file(w.file) else {
-                // it could not be read, or was closed meanwhile
+        while let Some(w) = self.pending_placements.get(k) {
+            let (id, asked) = (w.file, w.asked);
+            let has = |tracks: &[crate::session::Track]| tracks.iter().any(|t| t.id == w.track);
+            let there = self.session.as_ref().is_some_and(|s| has(&s.tracks));
+            // its track was removed, or the insert undone: it goes along, and comes back with it
+            // while an undo step still has that track
+            if !there && !self.session_hist.iter().any(|(_, h)| has(&h.tracks)) {
                 self.pending_placements.remove(k);
                 continue;
-            };
-            // a new track between others waits for the drag on them to end: it knows them by place
-            let dragging = matches!(w.to, Place::New { before: Some(_) }) && self.multi_drag.drag != crate::ui_multi::MDrag::None;
-            if w.asked || dragging || self.being_read(w.file) {
+            }
+            let file = self.file(id);
+            let offline = self.offline.contains_key(&id);
+            if self.being_read(id) || asked && asking {
                 k += 1;
-            } else if self.offline.contains_key(&w.file) {
-                self.status = format!("{}{OFFLINE_NOT_INSERTED}", f.name);
-                self.pending_placements.remove(k);
-            } else if self.session.as_ref().is_none_or(|s| (s.rate, s.bits) == f.format()) {
+            } else if file.is_none() || offline || asked {
+                // it could not be read or was closed meanwhile, or its question was closed with no
+                // answer: it is left out
+                if dragging && w.made.is_some() {
+                    k += 1;
+                    continue;
+                }
+                if let Some(f) = file.filter(|_| offline) {
+                    self.status = format!("{}{OFFLINE_NOT_INSERTED}", f.name);
+                }
+                self.leave_out(k);
+            } else if !there {
+                k += 1;
+            } else if self.takes_format(w) || file.zip(self.session.as_ref()).is_some_and(|(f, s)| f.format() == (s.rate, s.bits)) {
                 self.land(k);
             } else {
                 if !self.screen_busy() && self.extra.dialog_queue.is_empty() {
                     self.pending_placements[k].asked = true;
-                    self.dialog = Some(Dialog::RateMismatch { file_id: w.file, choice: 0 });
+                    self.dialog = Some(Dialog::RateMismatch { file_id: id, choice: 0 });
                 }
                 k += 1;
             }
         }
+    }
+
+    /// The session was made for waiting file `w` and still has nothing in it: it takes the file's
+    /// sample rate and bit depth, with nothing to ask (ISSUES #972).
+    fn takes_format(&self, w: &Waiting) -> bool {
+        w.own_session && self.session.as_ref().is_some_and(|s| s.is_empty())
     }
 
     /// The file asked about (Sample Rate Mismatch) goes into the session, the question answered.
@@ -6132,34 +6179,36 @@ The take is still open; save it with File > Save As."
         }
     }
 
-    /// Waiting file `k` goes into the session. New tracks are in the order the files were given,
-    /// whichever is read first (ISSUES #957): the files given earlier that still wait remember to go
-    /// before this one's, and none waits for another (ISSUES #961).
+    /// Waiting file `k` goes into the session, on its track.
     fn land(&mut self, k: usize) {
         let w = self.pending_placements.remove(k);
-        let stereo = self.file(w.file).is_some_and(|f| f.data.channels() >= 2);
+        let takes_format = self.takes_format(&w);
+        let Some((format, stereo)) = self.file(w.file).map(|f| (f.format(), f.data.channels() >= 2)) else { return };
         let Some(s) = self.session.as_mut() else { return };
-        let place = |id: u64| s.tracks.iter().position(|t| t.id == id);
-        let before = match w.to {
-            Place::On(id) => match place(id) {
-                Some(track) => return self.add_clip_at(w.file, track, w.at),
-                // that track was removed meanwhile
-                None => None,
-            },
-            Place::New { before } => before,
-        };
-        let at = before.and_then(place).filter(|&i| s.on_screen(i)).unwrap_or(s.tracks.len());
-        let track = s.add_track_before(at, stereo);
-        let made = s.tracks[track].id;
-        if track + 1 < s.tracks.len() {
-            self.forget_track_picks();
+        if takes_format {
+            (s.rate, s.bits) = format;
         }
-        for e in self.pending_placements[..k].iter_mut() {
-            if e.to == (Place::New { before }) {
-                e.to = Place::New { before: Some(made) };
-            }
+        let Some(track) = s.tracks.iter().position(|t| t.id == w.track) else { return };
+        // (how many channels it has was not known when its track was made)
+        if w.is_as_made(&s.tracks[track]) {
+            s.tracks[track].stereo = stereo;
         }
         self.add_clip_at(w.file, track, w.at);
+    }
+
+    /// Waiting file `k` does not go into the session, nor does the track made for it stay, unless
+    /// the person has done something with it or another file is on its way there.
+    fn leave_out(&mut self, k: usize) {
+        let w = self.pending_placements.remove(k);
+        let Some(s) = self.session.as_mut() else { return };
+        if self.pending_placements.iter().any(|o| o.track == w.track) {
+            return;
+        }
+        if let Some(i) = s.tracks.iter().position(|t| w.is_as_made(t)) {
+            s.delete_track(i);
+            self.forget_track_windows();
+            self.session_push("Remove Empty Track");
+        }
     }
 
     pub fn add_clip_at(&mut self, file_id: u64, track: usize, at: f64) {
@@ -6733,23 +6782,27 @@ impl PreCache {
 pub const NEW_TRACK: usize = usize::MAX;
 
 /// A file on its way into the session (`App::place_waiting`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Waiting {
     pub file: u64,
-    pub to: Place,
+    /// The id of the track it goes on (its place may change meanwhile).
+    pub track: u64,
     /// Its time in the session.
     pub at: f64,
     /// The Sample Rate Mismatch question on screen is about it.
     pub asked: bool,
+    /// That track as it was made for this file.
+    pub made: Option<crate::session::Track>,
+    /// The session was made for this file, before its sample rate and bit depth were known.
+    pub own_session: bool,
 }
 
-/// Where a waiting file goes: tracks by id, as their places change meanwhile.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Place {
-    On(u64),
-    /// A track of its own, before the track given (the one of a file given later that was ready
-    /// first), or after the last.
-    New { before: Option<u64> },
+impl Waiting {
+    /// Is `t` the track made for this file, with nothing done to it since (its height aside: Fit
+    /// all tracks changes everyone's)?
+    fn is_as_made(&self, t: &crate::session::Track) -> bool {
+        self.made.as_ref().is_some_and(|m| m.id == t.id && crate::session::Track { height: t.height, ..m.clone() } == *t)
+    }
 }
 
 /// Said after the name of a file that is not there to be put into the session.
@@ -6883,7 +6936,7 @@ impl App {
         let Some(s) = self.session.as_ref() else {
             return;
         };
-        if s.tracks.iter().all(|t| t.clips.is_empty()) {
+        if s.is_empty() {
             return;
         }
         let fp = s.content_fp();

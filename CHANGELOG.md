@@ -10,6 +10,48 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.7.5 (2026-12-31)
+
+Fixes for what the review of 1.7.4 found: nothing on the screen moves under your hand when a file lands,
+and two automation lanes of one effect move together.
+
+### Fixed: files put into the session
+- Files put on new tracks have their tracks at once, in the order you gave, as one undo step; each
+  file lands on its own when it is read. No track comes in between others later, so a knob, a fader or
+  a track name you hold stays that track's (#957, #961, #969). The track of a file that is left out
+  goes again, unless you have done something with it.
+- Controls in the track headers and the Mixer belong to their track, also when a track comes in above
+  them (#969).
+- Relink Media reaches every open session: clips, undo steps and files still on their way into a
+  session you have put aside (#971).
+- A session made for a file (Insert into New Multitrack Session, or Insert Files with none open) takes
+  the file's sample rate and bit depth, also when the file is still being read: nothing is asked
+  (#972).
+
+### Fixed: effects
+- Two lanes on slow settings of one effect, such as two points of the FFT Filter, both follow while
+  they move. The second stood still until the first stopped (#966, #973).
+- Automation of an older session's Bit Crusher rate that is drawn anew after Rate Divide is set is
+  read as Rate Divide, whoever draws it. A lane still in Hz says so in the menu and to an assistant
+  (#967, #974).
+
+### Fixed: AI assistants
+- An assistant's change that waited while you dragged is refused, with the reason, when you moved the
+  tracks or clips it names by number (#970).
+
+### Security
+- The D-Bus crates of the Linux version are updated for two published advisories (RUSTSEC-2026-0740,
+  RUSTSEC-2026-0741): zbus and zbus_macros 5.19.2, zvariant 5.15.2, zvariant_utils 4.2.1.
+
+### Code removed
+- The order of late files kept in the waiting list, the wait of a new track for the end of a drag,
+  and adding a track between others for it.
+- The rule that put a refused automation value back, and the second place that renamed empty lanes.
+- The track numbers kept during a track drag; the Mixer's faders known by their place on the screen.
+- Copies merged into one: whether a clip plays a file (four times), whether a session is empty (three
+  times), making a session for a file (twice), and following a relinked file.
+- The sound of every effect was compared before and after: the same to the bit.
+
 ## 1.7.4 (2026-12-31)
 
 Fixes for what the review of 1.7.3 found: files put into a session land at once and never get lost, and
