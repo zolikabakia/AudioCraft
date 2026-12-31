@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-30: 96 open issues** (8 High, 56 Medium, 32 Low; 8 open, 12 fixed in part, 76 fixed and not verified yet).
+**On 2026-12-31: 104 open issues** (8 High, 62 Medium, 34 Low; 16 open, 16 fixed in part, 72 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -65,10 +65,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 935 | Effects and plug-ins | Low | A DeHummer lane returning to 50 or 60 Hz rings out old hum | Fixed | 2026-12-30 | 2026-12-30 |
 | 951 | Effects and plug-ins | High | A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves | Fixed | 2026-12-30 | 2026-12-30 |
 | 952 | Effects and plug-ins | Medium | Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve | Fixed | 2026-12-30 | 2026-12-30 |
-| 953 | Effects and plug-ins | Medium | An FFT Filter lane that swings quickly copies the effect on the audio thread | Fixed | 2026-12-30 | 2026-12-30 |
+| 953 | Effects and plug-ins | Medium | An FFT Filter lane that swings quickly copies the effect on the audio thread | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 954 | Effects and plug-ins | Medium | Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window | Fixed | 2026-12-30 | 2026-12-30 |
-| 955 | Effects and plug-ins | Medium | Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs | Fixed | 2026-12-30 | 2026-12-30 |
-| 956 | Effects and plug-ins | Medium | A reverb room or FFT curve can still be built under the engine lock when a track worker is late | Fixed | 2026-12-30 | 2026-12-30 |
+| 955 | Effects and plug-ins | Medium | Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs | Fixed in part | 2026-12-30 | 2026-12-30 |
+| 956 | Effects and plug-ins | Medium | A reverb room or FFT curve can still be built under the engine lock when a track worker is late | Fixed in part | 2026-12-30 | 2026-12-30 |
+| 965 | Effects and plug-ins | Medium | A seek while a track worker is late can play the new place through the effects from before an edit | Open | 2026-12-31 |  |
+| 966 | Effects and plug-ins | Medium | A value a lane has already left can still be played when the slot has a second lane or its rack is edited | Open | 2026-12-31 |  |
+| 967 | Effects and plug-ins | Medium | An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set | Open | 2026-12-31 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -88,7 +91,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 948 | Interface | Medium | Dropping several files can put the later ones on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 949 | Interface | Low | The Track EQ graph in the track header is blank for some equalizer settings | Fixed | 2026-12-30 | 2026-12-30 |
 | 957 | Interface | Medium | Several files put on new tracks land in the order they finish loading | Fixed | 2026-12-30 | 2026-12-30 |
-| 958 | Interface | Medium | Holding Ctrl+Enter still runs a script that was not in sight | Fixed | 2026-12-30 | 2026-12-30 |
+| 958 | Interface | Medium | Holding Ctrl+Enter still runs a script that was not in sight | Fixed in part | 2026-12-30 | 2026-12-30 |
+| 960 | Interface | Medium | A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so | Open | 2026-12-31 |  |
+| 961 | Interface | Medium | Files already read are lost when the session is switched or unused media closed while they wait behind a slow one | Open | 2026-12-31 |  |
+| 962 | Interface | Medium | Waiting files are put into the session while the Save Changes question about it is up | Open | 2026-12-31 |  |
+| 963 | Interface | Low | A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame | Open | 2026-12-31 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -98,6 +105,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 939 | Tests and startup | Low | The #911 test times blocks and can fail on a busy machine | Fixed | 2026-12-30 | 2026-12-30 |
 | 950 | Tests and startup | Low | Some track group checks cannot fail | Fixed | 2026-12-30 | 2026-12-30 |
 | 959 | Tests and startup | Low | The #948 test does not cover Insert Files | Fixed | 2026-12-30 | 2026-12-30 |
+| 964 | Tests and startup | Low | Parts of the #957 and #958 fixes have no test that fails without them | Open | 2026-12-31 |  |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -504,7 +512,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (31: 4 High, 21 Medium, 6 Low)
+## Effects and plug-ins (34: 4 High, 24 Medium, 6 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -909,10 +917,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 953. An FFT Filter lane that swings quickly copies the effect on the audio thread (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #966
 - **Fixed:** 2026-12-30, 1.7.3: a lane back at a value taken in place marks the build that is out as dropped (`Rebuild::drop_asked`) instead of forgetting it: the next request waits for its answer, which brings the copy back and is not played. A change of the rack does the same, so no builds pile up there either. Test: `tests_fxcraft::issue953_fast_swings_while_a_build_is_out` (five swings with the builder held: nothing allocated, one build, the last value heard).
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: with a second lane on the slot, or an edit of its rack, a refused value the lane has left is still played.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #966
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/dsp.rs:4608` (#932's fix): `automate` clears `asked` when the value goes back in place, but the slot's spare is still out with the cancelled build. The next move finds no spare and `asked == 0`, so `request_rebuild` skips both the wait and the reserve copy and runs `e.clone()`.
@@ -937,10 +947,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 955. Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #967
 - **Fixed:** 2026-12-30, 1.7.3: the divide itself is kept, in the old entry's place under the name `rate_divide`. The lanes are not converted, which is where this leaves the plan: a value past every divide (over 50) in that entry is a rate in Hz, so an older lane's keyframes go on meaning what they meant at any device rate, and undo has nothing else to put back. Test: `tests_fxcraft::issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone` (four device rates; lanes on the entry and after it, also through `render_mix`).
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a lane in Hz that goes down to 50 Hz or lower is read as a divide.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #967
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/craftfx.rs:222` (#929's fix): `save_value` turns the divide into Hz with the dialog's rate, which is the file's or session's (`src/rack.rs:1071`), while the live processor turns it back at the device's rate.
@@ -951,10 +963,12 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 956. A reverb room or FFT curve can still be built under the engine lock when a track worker is late (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #965
 - **Fixed:** 2026-12-30, 1.7.3: `ChainCache::wants` says None when the workers are busy (`Ready::unknown`), and `sync_mix_chains_with` then leaves the sync owed to the next frame, which asks again and builds outside the lock. Test: `tests_review::issue956_a_sync_that_could_not_ask_waits`.
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a flush owed together with the sync is made before it, so a seek plays through the old effects (#856 again).
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #965
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/session.rs:2801` (#930's fix): `ChainCache::wants` returns an empty list while late workers are busy, and the caller cannot tell that from 'nothing needed'. If the workers finish before the second lock, `sync_with` goes ahead with an empty `Ready` and makes every processor there. The same gap is between `owed_wants` and `catch_up_owed` (`src/engine.rs:2190`).
@@ -963,7 +977,43 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Have `wants` say 'busy' (an Option) and keep the sync owed for the next frame in that case, in both `ready_mix` and `ready_owed`. **Test:** a cache that is busy at `wants` and free at the sync builds nothing under the lock and catches up on a later frame; failing without the fix.
 
-## Interface (20: 16 Medium, 4 Low)
+### - [ ] 965. A seek while a track worker is late can play the new place through the effects from before an edit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/engine.rs:356` (#956's fix, brings #856 back): `catch_up_owed` calls `sync_mix_chains_with`, which now returns early and leaves the sync owed when `ready.unknown` is set. `catch_up_flush` on the next line still runs and clears `flush_owed`, the only thing keeping the transport silent.
+
+**Failure:** A worker is late while a multitrack session plays. The person changes a rack and seeks, so both a sync and a flush are owed. On the next frame `ready_owed` finds the workers busy, and they finish before `top_up` takes the lock. The sync is put off again but the flush is made, so audio callbacks play the new position through the old chains until a later frame makes the sync.
+
+**Fix:** In `catch_up_owed`, return without flushing while `mix_sync_owed` is still set, as `waker_step` does; best is the check inside `catch_up_flush`, one rule for both callers. **Test:** the #956 test with a flush owed too: nothing plays before the sync is made; failing without the fix.
+
+### - [ ] 966. A value a lane has already left can still be played when the slot has a second lane or its rack is edited (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:4390`: `render_mix` writes the lane's value into `entry.0` before asking for a rebuild. If the rebuild is refused and the lane then returns to `auto_last`, the `continue` skips it, so the refused value stays in `entry.0`. The next `automate` of another lane on that slot, or `ChainCache::due` (which copies lane values from `entry.0`), sends that value to the processor.
+
+**Failure:** A rack Convolution Reverb has lanes on Room Size and Mix. Room Size goes 100, 20 (build requested), 100 (taken in place, build dropped), 20 (refused, the dropped build is still out), then 100 and holds. `auto_last` is already 100, so the lane is skipped and `entry.0` keeps 20. When the Mix lane next moves, a room of 20 is built and faded in, and stays until the Room Size lane moves again.
+
+**Fix:** Put the old value back in `entry.0` when `request_rebuild` refuses (no allocation), so `entry.0` always holds what was asked for or played. **Test:** through `render_mix`, two lanes on one slot with the steps above, and the same with a rack edit in place of the second lane; failing without the fix.
+
+### - [ ] 967. An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/craftfx.rs:207` (#955's fix): `crush_hz` treats a value in the `rate_divide` entry as Hz only above 50, but a lane made on the old `sample_rate` entry has the range 0 to its value (`auto_params_with` finds no range for that name). Its lowest keyframes are then read as divides.
+
+**Failure:** An older session has `sample_rate` 8000 with a lane that sweeps from 8000 down to 0. The person moves Rate Divide in the dialog, which renames the entry to `rate_divide`. The sweep crushes harder down to divide 50, stays there until 50 Hz, then runs the divide back from 50 to 1: at the bottom keyframe the sound is not rate-reduced at all. Before, 0 Hz played as divide 50.
+
+**Fix:** Tell the lane's unit apart by something other than the value: convert the lane's keyframes to divides when the entry is renamed (one undo step puts both back), at the session's rate, or keep a mark that the entry is still driven in Hz. Simplest that is right wins; remove what it makes needless. **Test:** a lane 8000 to 0 before and after Rate Divide is set, and Undo; failing without the fix.
+
+## Interface (24: 19 Medium, 5 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -1248,10 +1298,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 958. Holding Ctrl+Enter still runs a script that was not in sight (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #963
 - **Fixed:** 2026-12-30, 1.7.3: `run_key` knows a held key's repeats and gives them no script; a key taken before egui saw it is marked as held by the app, also when the editor gets the keys meanwhile. A held key runs a script once, not again and again. Test: `tests_script_window::issue958_a_held_key_is_one_press`.
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a repeat that arrives in the same frame as the key's release still runs the script.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #963
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/layout.rs:736`: Holding Ctrl+Enter a moment too long still runs a script the person has not seen, so #947 is not fully fixed. The first press shows the Script window, and the keyboard's auto-repeat then counts as the next press. Neither `claim_button_keys`, `action_of_press` nor `take_pressed` looks at the event's `repeat` flag.
@@ -1260,7 +1312,55 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Ignore repeated presses (`repeat: true`) for `script.run` and `script.trial`, and add a repeated press to the #947 test. **Test:** the failure above, failing without the fix.
 
-## Tests and startup (9: 1 Medium, 8 Low)
+### - [ ] 960. A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6076`: `insert_path` finds the placeholder with `file_at`, so it never calls `open_path`, which would read the file into the placeholder. `place_waiting` then holds the file for as long as it is in `offline`. Before 1.7.3 a clip was made at once.
+
+**Failure:** A session opens while `D:/kick.wav` is missing, so it gets an Offline placeholder. The person puts the file back and drops it on track 2: no clip appears, nothing is read and the status says nothing. If the media is relinked much later, a clip suddenly lands on track 2 with an undo step of its own. If Relink points the clips at another open file, `close_file` removes the placeholder and the waiting drop is lost.
+
+**Fix:** In `insert_path`, start the import when the id is offline and not pending (as `open_path_with` does), and drop the waiting entry with a message when that import fails. **Test:** an offline placeholder whose file is back, dropped and inserted; and one whose file is still missing (message, nothing waiting); failing without the fix.
+
+### - [ ] 961. Files already read are lost when the session is switched or unused media closed while they wait behind a slow one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:6077` (#957's fix): ready files sit only in `pending_placements`, where they were placed at once before. Switching or parking the session clears that list, and Close Unused Media closes the waiting files because no clip uses them yet.
+
+**Failure:** Insert Files puts a 2-hour FLAC and nine short WAVs on new tracks. The nine are read in a second but wait for the FLAC. The person switches to another open session and back: none of the ten is in the session, where 1.7.2 had already placed the nine. Close Unused Media during the wait closes the nine files, and `place_file` then returns silently for each.
+
+**Fix:** Better than making files wait: give each file its place when it is inserted (its order kept), so a ready file lands at once and in the right order. If they must wait: count files in `pending_placements` and `mismatch_queue` as used in `close_targets`, and keep the list with its session in `park_session`. **Test:** both failures above, failing without the fix.
+
+### - [ ] 962. Waiting files are put into the session while the Save Changes question about it is up (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/app.rs:2655`: `tick_imports` calls `place_waiting` every frame, and neither it nor `place_file` checks `question_up()` when the rates match. Files still being read could already do this; #957's fix also holds back files that are ready, so many more can land then.
+
+**Failure:** Five files go on new tracks and the first is slow to read. The person closes the session and the Save Changes question shows. The first file finishes, and all five clips are added with five undo steps behind the question: the rule at `question_up` says nothing is inserted into the session the answer is about.
+
+**Fix:** Return early from `place_waiting` while `question_up()` is true; the files land after the answer when the session stays. **Test:** a file that finishes while the question is up, with Cancel and with Close; failing without the fix.
+
+### - [ ] 963. A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/script_panel.rs:1091` (#958's fix): `claim_button_keys` removes Enter from `claimed_keys` before the frame, so the editor's check finds nothing. egui never saw the original press, so it does not mark the event as a repeat either.
+
+**Failure:** Ctrl+Enter shows the closed Script window and the key stays down. The person clicks into the editor, and a slow frame delivers one repeat and the release together. `held` is false for that frame, so the draft runs although Ctrl+Enter was pressed only once.
+
+**Fix:** Decide `held` per event in `claim_button_keys`, in event order, and mark or drop the repeats there before the release clears the claim. **Test:** a frame with a repeat and the release, the editor focused; failing without the fix.
+
+## Tests and startup (10: 1 Medium, 9 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -1404,6 +1504,18 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 **Failure:** Put `s.selected_track` back in place of `s.on_screen_from(s.selected_track)` at `filecmds.rs:1513`: Insert Files puts its first file on a folded track again, and `issue948_several_files_skip_the_tracks_off_screen` still passes.
 
 **Fix:** Run `multitrack.insert_files` with a folded or hidden current track and check where each file lands, or correct the comment and the issue's entry. **Test:** the failure above, failing without the fix.
+
+### - [ ] 964. Parts of the #957 and #958 fixes have no test that fails without them (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/tests_script_window.rs:665`: Enter is always claimed first, so no test reaches the repeat flag that `take_pressed` now returns, and `tests_app.rs:7694` drops it. The clearing on `WindowFocused(false)`, the `offline` check in `place_waiting` and the new-track order in `add_into_session` are not tested either.
+
+**Failure:** Put `out.push((a, false))` back at `shortcuts.rs:442`: a person who bound Run Script to F5 and holds it runs an unseen draft again, and every test still passes. The same holds for removing the `claimed.clear()` or `offline` lines.
+
+**Fix:** Add a held-key test with `script.run` bound to another key such as F5, a focus-loss test, an offline drop, and a session opened with a slow and a fast file. **Test:** each fails when its line is undone.
 
 ## Build and release (0)
 
