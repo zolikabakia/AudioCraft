@@ -52,6 +52,10 @@ and two automation lanes of one effect move together.
   times), making a session for a file (twice), and following a relinked file.
 - The sound of every effect was compared before and after: the same to the bit.
 
+### Tests
+- Four tests of the track workers no longer depend on how busy the computer is (#799, #806, #807,
+  #808): on a loaded one, no worker got to a track within their few blocks.
+
 ## 1.7.4 (2026-12-31)
 
 Fixes for what the review of 1.7.3 found: files put into a session land at once and never get lost, and

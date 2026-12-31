@@ -6042,6 +6042,7 @@ fn issue799_live_tracks_render_on_the_pool_and_sound_the_same() {
         let (mut out, mut tmp, mut peaks) = (Vec::new(), Vec::new(), Vec::new());
         let mut all: Vec<f32> = Vec::new();
         for k in 0..40 {
+            unhurried(&mut cache, k < 10);
             crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 256.0 / rate as f64, 256, &mut out, &mut tmp, &mut peaks);
             all.extend(out[0].iter().chain(out[1].iter()));
         }
@@ -10315,6 +10316,7 @@ fn issue806_the_pools_workers_allocate_nothing_while_playing() {
     bufs.block(&mix, rate, &mut cache, 1, 512);
     let mut here = 0;
     for k in 2..60 {
+        unhurried(&mut cache, k < 12);
         let ((), a) = crate::alloc_count::count(|| bufs.block(&mix, rate, &mut cache, k, 512));
         here += a;
     }
@@ -10337,13 +10339,19 @@ fn issue807_a_worker_held_past_the_block_is_counted_as_late() {
     let _ = cache.take_late();
     hold(&cache, 30);
     let before = cache.pool.as_ref().unwrap().by_workers();
-    for k in 5..15 {
+    // the tracks are the workers' (else the audio thread, on a busy computer, had rendered them all
+    // before a worker woke), and it can take more than these blocks until one gets to a track
+    cache.pool.as_ref().unwrap().audio_claims(false);
+    let (until, mut k, mut late) = (Instant::now() + Duration::from_secs(20), 5, 0);
+    while k < 15 || late == 0 && Instant::now() < until {
         pool_block(&mix, rate, &mut cache, k);
+        late += cache.take_late();
+        k += 1;
     }
     // (the workers finish what they hold; the blocks meanwhile went out silent, ISSUES #821)
     release(&mut cache);
     assert!(cache.pool.as_ref().unwrap().by_workers() > before, "(a held worker took tracks)");
-    assert!(cache.take_late() > 0, "a block that waited past its time is counted as late");
+    assert!(late > 0, "a block that waited past its time is counted as late");
 }
 
 /// ISSUES #807: late blocks reach the person: the engine's count rising while playing is said
@@ -10453,6 +10461,7 @@ fn issue808_the_pools_workers_take_the_tests_switches() {
     let (_, before) = crate::dsp::builder_counts();
     let blocks = 6;
     for k in 0..blocks {
+        unhurried(&mut cache, k < blocks / 2);
         crate::session::render_mix(&mix, &mut cache, rate as f32, k as f64 * 512.0 / rate as f64, 512, &mut out, &mut tmp, &mut peaks);
     }
     crate::dsp::BUILD_REFUSED_TEST.with(|c| c.set(false));
@@ -10698,6 +10707,16 @@ fn warm_cache(mix: &crate::session::Mix, rate: u32) -> crate::session::ChainCach
         pool_block(mix, rate, &mut cache, k);
     }
     cache
+}
+
+/// `cache`'s next block waits for its workers as long as they need, and they render every track of
+/// it (`workers_only`) or share them with the audio thread: what a test then looks at does not hang
+/// on how busy the computer is (without this no worker woke within a test's few blocks).
+fn unhurried(cache: &mut crate::session::ChainCache, workers_only: bool) {
+    (cache.block_start, cache.block_time) = (Some(Instant::now()), 30.0);
+    if let Some(p) = &cache.pool {
+        p.audio_claims(!workers_only);
+    }
 }
 
 /// Renders block `k` (256 frames) of `mix` through `cache`; the sum of its sound's magnitude.
