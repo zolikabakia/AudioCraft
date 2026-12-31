@@ -10,6 +10,27 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.8.0 (2026-12-31)
+
+AudioCraft on the newest CraftLibs (`9a8bdc58`, 2026-12-31; before `5e1c6624`, 2026-12-24), with its egui
+and winit forks. Sound, shortcuts and saved sessions, presets and settings stay as they were: every
+effect, a full session and every file format compared sound bit for bit the same as 1.7.9.
+
+### Changed
+- On Windows the preferences and the hand-over file, which can hold access tokens, are readable by your
+  account and the system alone, whatever their folder allows.
+- Preferences opens in the middle of the window; Help, the Console and Convert Unsupported Files open a few
+  pixels from where they did.
+
+### Fixed
+- Text with some Hebrew letters could stop the window for good, with fonts that carry no hints of their own
+  (#1011).
+- Unused pictures leave the graphics memory without waiting for the next time a window is drawn.
+
+### For developers
+- `Cargo.toml` names the patched copies craft-libs builds with (`linesweeper`, `usvg`, `simplecss`, `kurbo`,
+  `skrifa`), and `scripts/check-build-files.py` checks that list against craft-libs' own. No test changed.
+
 ## 1.7.9 (2026-12-31)
 
 Fixes for what the review of 1.7.8 found, most of them about how far an automation lane goes.

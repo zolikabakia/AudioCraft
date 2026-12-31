@@ -58,6 +58,29 @@ ws = ROOT / "vendor" / "craft-libs" / "Cargo.toml"
 if not ws.is_file():
     problems.append("vendor/craft-libs/Cargo.toml (the craft-libs workspace) is missing")
 
+
+def patches(manifest: pathlib.Path) -> dict:
+    """The entries of a manifest's [patch.crates-io]: crate name to its path or git revision."""
+    section = manifest.read_text(encoding="utf-8").partition("\n[patch.crates-io]\n")[2]
+    section = re.split(r"\n\[", section)[0]
+    return {m.group(1): m.group(2) for m in re.finditer(r'^([\w-]+)\s*=\s*\{.*?(?:path|rev)\s*=\s*"([^"]+)"', section, re.M)}
+
+
+# Cargo ignores a dependency's [patch.crates-io], so AudioCraft's own has to name craft-libs' forks
+# at the same revisions, and those of its patched copies that AudioCraft's build contains (1.8.0)
+if ws.is_file():
+    ours, theirs = patches(ROOT / "Cargo.toml"), patches(ws)
+    lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
+    for name, source in theirs.items():
+        copy = ws.parent / source / "Cargo.toml"
+        if copy.is_file():
+            version = re.search(r'^version = "([^"]+)"', copy.read_text(encoding="utf-8"), re.M).group(1)
+            wanted = f"vendor/craft-libs/{source}"
+            if f'name = "{name}"\nversion = "{version}"\n' in lock and ours.get(name) != wanted:
+                problems.append(f'Cargo.toml: [patch.crates-io] needs {name} = {{ path = "{wanted}" }}, as craft-libs has')
+        elif name in ours and ours[name] != source:
+            problems.append(f"Cargo.toml: [patch.crates-io] has {name} at {ours[name]}, craft-libs at {source}")
+
 # what a packaged copy gets
 listing = ROOT / "build-files.txt"
 listed = []

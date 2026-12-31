@@ -7,8 +7,8 @@ these crates yet, so the exact source is recorded here.
 | | |
 |---|---|
 | Source | `vendor/craft-libs`: the whole craft-libs repository at that commit (its workspace `Cargo.toml`, licences, `crates/`, `vendor/`, docs and design files), without its `.git` folder, fetched from github.com/storytold/craft-libs |
-| Commit | `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main, 2026-12-24; before it `2c4ea92c`, 2026-12-22, `d3625865`, 2026-12-13, and `1f5cb949`, 2026-11-25) |
-| Forks it pins | `storytold/egui` at `3825167ffcd80f99c1c72993f084d7cd86c50ba9` and `storytold/winit` at `60d49bec0ab21a0f085dd0f89587771d42fdeda4`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
+| Commit | `9a8bdc583807628fa0502dbe5f7becd07b5023c5` (main, 2026-12-31; before it `5e1c6624`, 2026-12-24, `2c4ea92c`, 2026-12-22, `d3625865`, 2026-12-13, and `1f5cb949`, 2026-11-25) |
+| Forks it pins | `storytold/egui` at `1934b1694837761c72bc078cf4ea737ff24d76aa` and `storytold/winit` at `b760984a9ed185e0ad3458b5f958f03a05a4cc61`; AudioCraft's `[patch.crates-io]` uses the same (move them together) |
 | How it is linked | Cargo `path` dependencies. The crates inherit `version`, `edition`, `license`, `rust-version`, `lints` and some dependency versions from the craft-libs workspace `Cargo.toml`. Cargo resolves those from the craft-libs folder, so the folder must stay whole. |
 | Rust | craft-libs needs 1.95 or newer (this machine: 1.99.1) |
 
@@ -19,7 +19,8 @@ packaged folder) builds on its own with `cargo build --offline`. To move to a ne
 copy the new workspace over `vendor/craft-libs` (keep it whole: the crates inherit from its
 `Cargo.toml`), record the commit above, set the egui and winit revisions in AudioCraft's
 `[patch.crates-io]` and `.cargo/config.toml` to the ones its workspace `[patch.crates-io]` pins,
-and run `cargo vendor vendor/crates` once (it needs the internet) so that
+name there each of its patched copies (`vendor/craft-libs/vendor/...`) that AudioCraft's build
+contains (`scripts/check-build-files.py` says which one is missing), and run `cargo vendor vendor/crates` once (it needs the internet) so that
 `cargo build --offline --locked` works. `scripts/check-build-files.py` lists any path the
 build reads outside the folder.
 
@@ -353,6 +354,53 @@ checked to be `2c4ea92c` unchanged.
   waveforms, because the demo melody is played through the Reverb, which is craft's now (shorter
   tails). Those two README images were taken again.
 
+## Update to 9a8bdc58 (2026-12-31, 1.8.0)
+
+craft-libs moved from `5e1c6624` (2026-12-24) to `9a8bdc583807628fa0502dbe5f7becd07b5023c5` (main,
+2026-12-31, 5,989 commits later), the egui fork from `3825167f` to `1934b169` and the winit fork from
+`60d49bec` to `b760984a`. The copy was made with `git archive` (exactly the commit's files, each
+compared by its hash); the old copy was first checked to be `5e1c6624` unchanged (seven test e-mails
+of `crates/smime` had other line ends, nothing else).
+
+- **What broke:** one thing, outside AudioCraft's own code. `craft-pathops` (behind craft-ui's icons)
+  now calls functions that only craft-libs' patched copy of `linesweeper` has, and Cargo ignores the
+  `[patch.crates-io]` of a dependency. As craft-libs' own notes say, AudioCraft's `Cargo.toml` names
+  the copies now: `linesweeper`, and with it the four others its build contains, which it had used
+  unpatched until now: `usvg`, `simplecss`, `kurbo` and `skrifa` (without its patch some Hebrew
+  letters could stop the window for good, ISSUES #1011). They come from `vendor/craft-libs/vendor`.
+  `scripts/check-build-files.py` compares AudioCraft's list and fork revisions with craft-libs' own.
+- **Nothing in AudioCraft's code had to change**, and no test: all 1327 run on Windows passed as they
+  were.
+- **Dependencies:** `vendor/crates` was vendored again (680 to 676 crates; the five above come
+  from craft-libs now). New: `exacl` (MIT, macOS access lists), and three craft crates
+  (`craft-http-log`, `craft-owner-only`, `craft-png`). No version of
+  another crate changed. `scripts/third-party-licenses.py` lists 728 crates, every licence of a kind
+  already accepted.
+- **The forks:** egui frees unused textures without waiting for a paint, forgets the focus of widgets
+  and windows that are gone, and starts a new text run where the script changes. winit's changes are
+  for macOS (Korean text, the Space key), Linux (dragging out of a window, X11 window level) and
+  Windows input methods. AudioCraft's keys, focus, drops, popups and drawing are the same in its tests.
+- **`vendor/craft-audio-dsp`** was refreshed; upstream changed one test in it and nothing else. Its
+  FFT is still private, so the copy stays.
+- **Sound:** bit for bit the same as 1.7.9: every effect at three settings, a session with buses,
+  sends, track and clip groups and automation lanes, every fixture decoded as sound and as a video
+  (its pictures too), and WAV, AIFF, FLAC, MP3 and M4A as written. In the crates used here craft
+  changed only the AC-3 and H.264 encoders and the MXF reader, which AudioCraft doesn't use.
+- **Look:** the six main screenshots differ in icon edges (by a shade) and the status bar's live
+  numbers only, so the README's images were not taken again. Of 41 windows compared
+  (35 dialogs, six effects), four open a few
+  pixels higher or lower: Preferences (now in the middle), Help, Console and Convert Unsupported Files.
+- **New for the person:** on Windows the files with access tokens (the preferences and the hand-over
+  file) are readable by their account and the system alone, whatever their folder allows; on macOS
+  they don't take a folder's access list either. craft-atomic's own tests cover it.
+- **Not needed any more, for later:** `audio::write_private` tightens an old file by hand before it
+  replaces it (Unix); `WriteOptions::with_private_replacement(true)` does that now.
+- **Still needed:** the tool windows' own answer to craft's measuring runs (`cw::tool_window`), the
+  Escape rules of Preferences, and Save Changes and the export progress of our own (`JobProgress`
+  still always shows Cancel).
+- `tools/craftui-compare` got the same revisions and copies; its lockfile refreshes the next time it
+  is built online.
+
 ## The Effects menu on craft-libs' effects (1.5.0, the person's decision, 2026-12-25)
 
 The person chose craft's effects over AudioCraft's own ("freely implement those effects instead
@@ -685,6 +733,11 @@ and why); the look may become craft-libs'.
   message parsing onto `craft-midi`'s decoder.
 
 ### Taken off this list (2026-12-24: no reasonable way onto craft-libs; checked at `5e1c6624`)
+
+Checked again at `9a8bdc58` (2026-12-31): nothing here became possible. The FFT is still `pub(crate)`;
+`peak_file.rs`, `craft-midi`, `craft-mcp`, `craft-mcp-server` and `craft-sf2` had no commit; craft-audio-dsp
+got no new effect; craft-timeline is still changing (27 commits); the new `craft-plugin-ui` draws panels
+of an app's own plug-ins and hosts no CLAP or VST3.
 
 - **Using `crates/audio-dsp` itself (old task 5):** its `fft` is still `pub(crate)` and no other
   public FFT exists; the copy stays and is refreshed instead (task 8).

@@ -1,6 +1,6 @@
 [package]
 name = "audiocraft"
-version = "1.7.9"
+version = "1.8.0"
 edition = "2024"
 license = "MIT"
 description = "AudioCraft: native Rust audio editor and multitrack mixer"
@@ -28,7 +28,7 @@ serde_json = "1.0.157"
 # access tokens and secrets from the system's random source (REVIEW item 9); already vendored
 getrandom = "0.3"
 # craft-libs (storytold/craft-libs), vendored in vendor/craft-libs (the whole workspace) at commit
-# 5e1c66240d9cc3be49eada8ebda1db44fda304be (main, 2026-12-24) (see docs/CRAFT-LIBS.md)
+# 9a8bdc583807628fa0502dbe5f7becd07b5023c5 (main, 2026-12-31) (see docs/CRAFT-LIBS.md)
 # audio files, and since task 1 of docs/CRAFT-LIBS.md also the sound of videos and the MP3 / AAC /
 # Opus encoders behind MP3 and AAC export and Export Video with Mix
 craft-audio = { path = "vendor/craft-libs/crates/audio", features = ["decode", "flac-decode", "encode", "peaks"] }
@@ -54,19 +54,28 @@ craft-window = { path = "vendor/craft-libs/crates/window" }
 
 # craft-ui is built against storytold's egui fork (craft-libs docs/craft-framework.md 3.7);
 # the fork is egui 0.37 with additions, so AudioCraft's own panels compile against it too.
-# The revisions are the ones craft-libs at 5e1c6624 pins in its own workspace [patch]
+# The revisions are the ones craft-libs at 9a8bdc58 pins in its own workspace [patch]
 # (move egui and winit together: the fork's egui-winit needs that winit's additions).
 [patch.crates-io]
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61" }
+# craft-libs' own patched copies of crates.io crates, the ones of them AudioCraft's build contains.
+# Cargo ignores a dependency's patches, so the app names them itself (their README.craft.md says so);
+# craft-pathops does not compile with the crates.io linesweeper. After an update compare this list
+# with craft-libs' own [patch.crates-io].
+linesweeper = { path = "vendor/craft-libs/vendor/linesweeper" }
+usvg = { path = "vendor/craft-libs/vendor/usvg" }
+simplecss = { path = "vendor/craft-libs/vendor/simplecss" }
+kurbo = { path = "vendor/craft-libs/vendor/kurbo" }
+skrifa = { path = "vendor/craft-libs/vendor/skrifa" }
 
 [dev-dependencies]
 # the FFT used before craft-audio-dsp's, kept only to check that the new one gives the same transforms

@@ -596,8 +596,8 @@ effects (six that craft has nothing of the same kind for stay AudioCraft's; `doc
 compares their sound), with its loudness meter measuring. Since 1.7.0 AudioCraft's own, original
 versions of 28 of them are there too, as "<Name> Classic" beside craft's, on purpose (the person's
 choice). They are used unmodified from the
-copy in `vendor/craft-libs` at commit `5e1c66240d9cc3be49eada8ebda1db44fda304be` (main,
-2026-12-24; see `docs/CRAFT-LIBS.md`; `craft-audio-dsp` from a copy whose FFT is public),
+copy in `vendor/craft-libs` at commit `9a8bdc583807628fa0502dbe5f7becd07b5023c5` (main,
+2026-12-31; see `docs/CRAFT-LIBS.md`; `craft-audio-dsp` from a copy whose FFT is public),
 licensed MIT OR Apache-2.0. Its Apache-2.0 NOTICE reads:
 
 > craft-libs
