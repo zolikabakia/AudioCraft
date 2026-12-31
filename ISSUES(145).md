@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-31: 137 open issues** (8 High, 83 Medium, 46 Low; 8 open, 12 fixed in part, 117 fixed and not verified yet).
+**On 2026-12-31: 145 open issues** (8 High, 90 Medium, 47 Low; 16 open, 16 fixed in part, 113 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -42,8 +42,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 986 | MCP | Low | Held edits that name no track are refused when the person reorders tracks | Fixed | 2026-12-31 | 2026-12-31 |
 | 988 | MCP | Medium | An assistant that redraws an automation lane can have its values cut to a smaller range | Fixed | 2026-12-31 | 2026-12-31 |
 | 990 | MCP | Medium | An assistant's held edit can run in another session when the person switches meanwhile | Fixed | 2026-12-31 | 2026-12-31 |
-| 996 | MCP | Medium | An allowed or held Apply Effects Rack can process a different file | Fixed | 2026-12-31 | 2026-12-31 |
+| 996 | MCP | Medium | An allowed or held Apply Effects Rack can process a different file | Fixed in part | 2026-12-31 | 2026-12-31 |
 | 997 | MCP | Medium | Session commands sent from the Waveform editor are refused needlessly or run in another session | Fixed | 2026-12-31 | 2026-12-31 |
+| 1007 | MCP | Medium | An allowed or held Play Selected File can play a different file, or be refused needlessly | Open | 2026-12-31 |  |
+| 1008 | MCP | Medium | An allowed or held Repeat Last Command can edit a different file from the Multitrack editor | Open | 2026-12-31 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -84,10 +86,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 974 | Effects and plug-ins | Medium | New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values | Fixed | 2026-12-31 | 2026-12-31 |
 | 987 | Effects and plug-ins | Low | An automation lane without keyframes keeps an outdated range after its setting is raised past it | Fixed | 2026-12-31 | 2026-12-31 |
 | 989 | Effects and plug-ins | Medium | Dragging a clip can stutter when a session has automation lanes without keyframes | Fixed | 2026-12-31 | 2026-12-31 |
-| 995 | Effects and plug-ins | Medium | Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range | Fixed | 2026-12-31 | 2026-12-31 |
-| 998 | Effects and plug-ins | Medium | An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet | Fixed | 2026-12-31 | 2026-12-31 |
-| 999 | Effects and plug-ins | Low | An empty lane on a setting of unknown range only ever grows | Fixed | 2026-12-31 | 2026-12-31 |
+| 995 | Effects and plug-ins | Medium | Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 998 | Effects and plug-ins | Medium | An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 999 | Effects and plug-ins | Low | An empty lane on a setting of unknown range only ever grows | Fixed in part | 2026-12-31 | 2026-12-31 |
 | 1000 | Effects and plug-ins | Medium | After Undo or Redo an empty lane can keep an outdated name and range | Fixed | 2026-12-31 | 2026-12-31 |
+| 1001 | Effects and plug-ins | Medium | A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word | Open | 2026-12-31 |  |
+| 1002 | Effects and plug-ins | Medium | An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions | Open | 2026-12-31 |  |
+| 1003 | Effects and plug-ins | Medium | Redrawing a lane can let values through that playback used to cut, which can be suddenly loud | Open | 2026-12-31 |  |
+| 1004 | Effects and plug-ins | Medium | Some settings of AudioCraft's own effects reach less far than in 1.7.7 | Open | 2026-12-31 |  |
+| 1006 | Effects and plug-ins | Low | A lane on a setting of unknown range drawn by an assistant or a script still only ever grows | Open | 2026-12-31 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -128,6 +135,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 992 | Interface | Low | Opening a damaged session with a repeated track id can lose a bus's sound | Fixed | 2026-12-31 | 2026-12-31 |
 | 993 | Interface | Low | A cancelled Sample Rate Mismatch question can come back to close another file's question | Fixed | 2026-12-31 | 2026-12-31 |
 | 994 | Interface | Low | A damaged session's empty automation lane can keep an infinite range and cannot be used | Fixed | 2026-12-31 | 2026-12-31 |
+| 1005 | Interface | Medium | The lane picker and the lane's tools walk an effect's settings several times per frame again | Open | 2026-12-31 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -201,7 +209,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-## MCP (30: 2 High, 24 Medium, 4 Low)
+## MCP (32: 2 High, 26 Medium, 4 Low)
 
 ### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
 
@@ -618,9 +626,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 996. An allowed or held Apply Effects Rack can process a different file (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1007
 - **Fixed:** 2026-12-31, 1.7.8: `commands::works_on` says for every command what it works on: the session, the file, what the editor on screen shows, both or nothing; Apply Effects Rack works on the file in either editor. Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `issue996_every_command_says_what_it_works_on` (runs the commands in both editors and compares what changed with the table).
 - **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `f3feffe0`: `files.play` and `edit.repeat_last` (#1008) are entered with the wrong place.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #1007
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: the test that runs every command found one more: Crop works on the current file in the Multitrack editor too. The table says so; what Crop does is not changed.
@@ -644,6 +654,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Failure:** In the Waveform editor the assistant sends run_command {id: "track.mute_all"} and it waits for Allow. (1) The person clicks another file: Allow answers "the session or the script changed" although the session is the same. (2) The person instead switches to session B and goes back to the same file: the check passes and session B's tracks are muted.
 
 **Fix:** See #996. **Test:** the failure above, failing without the fix. Both ways.
+
+### - [ ] 1007. An allowed or held Play Selected File can play a different file, or be refused needlessly (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/commands.rs:53` (rest of #996): `works_on` says `File` (the current file), but the command plays `self.selected_file.or(self.current)`, and a click in the Files panel changes only the selected file.
+
+**Failure:** A.wav is current and selected. The assistant sends run_command {id: "files.play"} and it waits for Allow. The person clicks B.wav once in the Files panel and presses Allow: B.wav plays. The other way round, B stays selected while the current file changes: refused, though it would still play B.
+
+**Fix:** Remember the file the command would play (`selected_file.or(current)`), from one function that the command uses too. **Test:** the failure above, failing without the fix. Both ways.
+
+### - [ ] 1008. An allowed or held Repeat Last Command can edit a different file from the Multitrack editor (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/commands.rs:71` (rest of #996): `works_on` says `Editor` for `edit.repeat_last`, so in the Multitrack editor only the session is remembered. The last command may be one that changes the current file in either editor (`spectral.silence`, `spectral.heal`, `spectral.attenuate`).
+
+**Failure:** The person runs Silence Spectral Selection on A.wav and goes to the Multitrack editor. The assistant sends edit.repeat_last and it waits for Allow. The current file becomes B.wav, which has a spectral selection of its own. Allow silences part of B.wav.
+
+**Fix:** Repeat Last Command works on what the command it repeats works on; remember that command too, so that Allow never repeats another one than was asked for. **Test:** the failure above, failing without the fix.
 
 ## Files: open, import, export (2: 2 Low)
 
@@ -672,7 +706,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (42: 4 High, 30 Medium, 8 Low)
+## Effects and plug-ins (47: 4 High, 34 Medium, 9 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -1262,9 +1296,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 995. Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1001
 - **Fixed:** 2026-12-31, 1.7.8: every setting of AudioCraft's own effects whose name says nothing or too little about its range has its knob's (`Effect::knob_range`), and a redraw may go back to where the lane went before. Test: `tests_fxcraft::issue995_a_lane_reaches_where_its_knob_does` (it also looks through every effect for a setting whose range is a guess).
 - **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `f3feffe0`: a script's single keyframe on a lane that already has keyframes is still cut to the old guessed range.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #1001
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: `set_effect` takes the same ranges, so an assistant can now set these settings as far as their knobs go. The gains of the Parametric Equalizer's number boxes (typed values up to 96 dB) keep the usual range of a gain, widened to the value now.
@@ -1277,9 +1313,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 998. An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1002
 - **Fixed:** 2026-12-31, 1.7.8: a lane without keyframes has no name or range of its own; they come from its setting where they are needed (`Track::lane_look`) and become the lane's at its first keyframe (`settle_lane`). Only while nobody knows how far the setting goes is it the range kept with the lane, widened to the value now. Test: `tests_fxcraft::issue998_a_lane_keeps_its_range_while_its_plugin_is_not_found`.
 - **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `f3feffe0`: an empty lane first shown before its plug-in was scanned keeps 0..1 in the saved session.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #1002
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: other than the plan: what a file holds for an empty lane is not ignored while its plug-in is not found: it is the only place that remembers the setting's own range. A file of 1.7.7 that holds a range grown too wide keeps it only as long as the plug-in is missing. That values are kept inside the plug-in's own range when they are sent was so already (the CLAP and VST3 hosts clamp them, craft's plug-ins sanitize them).
@@ -1292,9 +1330,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 999. An empty lane on a setting of unknown range only ever grows (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1006
 - **Fixed:** 2026-12-31, 1.7.8: see #998: the range is worked out from the value now each time, and a value that came and went is not kept with the lane. Test: `tests_fxcraft::issue999_an_empty_lane_shrinks_again`.
 - **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Note:** 2026-12-31, validation (the review session, not the fixer) at `f3feffe0`: a lane that got one far too large value from an assistant or a script keeps the wide range.
+- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #1006
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
@@ -1318,7 +1358,67 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** See #998: with nothing stored there is nothing to go out of date. **Test:** the failure above, failing without the fix.
 
-## Interface (40: 28 Medium, 12 Low)
+### - [ ] 1001. A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:3236`, `op_add_keyframe` (rest of #988 and #995): `make_room` widens only when the setting's range is unknown. For a lane with keyframes `lane_look` gives the stored range, also when the setting's real range is known to be wider.
+
+**Failure:** A session saved by 1.7.7 has a Multiband Compressor `thr_low` lane of -18..1 with one keyframe at -18. A script adds the keyframe [2.0, -40]: it is stored as -18 and reported as added, though the knob goes to -60. The same on a lane drawn at 0..1 while its plug-in was not scanned, once the plug-in (20..20000) is found.
+
+**Fix:** When a lane with keyframes gets another one, from a script, an assistant or the mouse, and the setting's range is known (`Own` or `Knob`), widen the lane's range to it first; never for an old Bit Crusher lane in Hz. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1002. An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:802`, `lane_for` (rest of #998): the range kept with an empty lane is written only when the lane is made. Made while the plug-in is unknown, it stays 0..1 in the file for good.
+
+**Failure:** The person ticks an envelope of a VST3 plug-in before the scan ends (0..1 is kept). The plug-in is found (20..20000) and the session saved. Next time it opens before the scan with the setting at 200: the lane is drawn as 0..200, and a keyframe clicked at the top is 200 instead of 20000. That keyframe makes 0..200 the lane's own range.
+
+**Fix:** When a session is written, put the setting's own range (`Reach::Own`) with its empty lanes on the copy that is written, so that neither Undo nor the unsaved mark changes. The lane widening of #1001 then mends a lane drawn meanwhile. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1003. Redrawing a lane can let values through that playback used to cut, which can be suddenly loud (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:3210`, `op_set_automation`: the lane is widened by the old keyframes' raw values, but playback cuts those to the lane's own range (`bake_within`), and a session file may hold anything.
+
+**Failure:** A damaged or hand-edited session has an Amplify `gain_db` lane of -40..24 with a keyframe at 140, which plays at +24 dB. The assistant reads the lane (it shows 140), moves another keyframe and sends the list back. The lane becomes -60..140 and plays at +140 dB: `safe_value` lets up to 150 dB through.
+
+**Fix:** Cut each old value to the old lane's own range before widening, so only what the lane really played counts. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1004. Some settings of AudioCraft's own effects reach less far than in 1.7.7 (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs:1093`, `knob_range` (#995's fix) replaces the usual range (`usual_range`) instead of joining it. Cut now: DeHummer Q below 5 and Notch Q below 1 (0.1 before), Noise Gate Threshold and Floor above 0 dB, Compressor makeup below -20 dB, Speech Leveler Max Gain below 0 and Gate above -20 dB, and others where the knob is the narrower one. The changelog speaks only of going further.
+
+**Failure:** A script sets the DeHummer's `q` to 2 with set_effect, or draws a `q` lane down to 2. 1.7.7 kept 2; now it becomes 5, and the same script gives another sound.
+
+**Fix:** Join the two ranges (inside `safe_value`), as `knob_range`'s own comment says. **Test:** for every built-in setting the range holds 1.7.7's usual range and the knob's, but where `safe_value` says otherwise.
+
+### - [ ] 1006. A lane on a setting of unknown range drawn by an assistant or a script still only ever grows (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:3206` (rest of #999): `make_room` widens the lane to the values given and `settle` stores that. The next redraw, or the lane after a clear, starts from the stored range.
+
+**Failure:** A plug-in is missing and its setting is at 0.5. The assistant sends 5000 by mistake, then the right values between 0 and 1. The lane stays 0..5000, also when the person clears it: the curve lies flat on the bottom and no keyframe between 0 and 1 can be placed with the mouse. It is saved with the session.
+
+**Fix:** A redraw starts from the range the lane had without the values given before. Simplest that is right: what is kept with a lane says whether it is the setting's own range or was only widened by values, and the second kind is forgotten when all keyframes go (with older versions still opening the file). If that takes more than a few lines, say so and leave this one open: it is rare. **Test:** the failure above, failing without the fix.
+
+## Interface (41: 29 Medium, 12 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -1913,6 +2013,18 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** A damaged .acsession has a lane without keyframes on a missing plug-in's setting, with "max": 1e39, which reads as infinity. `lanes::kind_of` hands an infinite range to the drawing and to keyframes placed by mouse, and set_automation refuses the lane with "has no usable range to automate". (From reading, not run.)
 
 **Fix:** See #998. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1005. The lane picker and the lane's tools walk an effect's settings several times per frame again (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/lanes.rs:322` (`select_combo`) calls `lane_look` for the selected lane every frame, and for a lane without keyframes that runs `Effect::setting`, which turns the whole effect into JSON (#813 had stopped it). `edited` (`src/lanes.rs:121`) does the same only to tell which envelope is edited, so `edited_env`, `edited_env_mut` and `edited_now` each add another look.
+
+**Failure:** A track's lane is open with an empty envelope selected: each frame, a clip drag included, makes about four looks where 1.7.7 made one. For a VST3 plug-in that is not found while the scan runs, a look can read the plug-in list from disk on the interface thread; with several tracks open this can stutter (as #989).
+
+**Fix:** Tell the edited envelope without a look (the target apart from its scale), and make the look once per lane and frame, passed on to what needs it. No new cache. **Test:** count the looks of a drawn frame (`AUTO_PARAMS_CALLS`).
 
 ## Tests and startup (11: 1 Medium, 10 Low)
 
