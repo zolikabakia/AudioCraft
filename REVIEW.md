@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(158).md](ISSUES(158).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(167).md](ISSUES(167).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -214,6 +214,8 @@ Cycle 9, 2026-12-31: two medium reviews of 1.7.8's fixes (`a8855a80..f3feffe0`),
 1.8.0 (`a2e26757e`, 2026-12-31) moved CraftLibs to `9a8bdc58`; no file in src/ changed, and its run added #1010 to #1012.
 
 Cycle 10, 2027-01-01: two medium reviews of 1.7.9's fixes and 1.8.0's build files (`09cc19d6..a45fe16db`), automation (#1013-#1017) and assistant and build files (#1018-#1020): 8 new, none High. #994, #1001, #1002, #1003, #1006 and #1008 go back to fixed in part. 157 on the list. Fix run 1.8.1 (`a1bc872ec`, `0f85c46e7`, `0c241d045`): all eight, the six that came back, #1010 and #1012 set to Fixed, not validated yet; one rule for how a lane keeps its range, with a broad random test. New and open: #1021 (AltGr on Linux). As the builder reported: Windows 1337 passed (the loopback tests the firewall blocks were skipped), Linux 1358 passed, clippy clean, comparison renders identical to 1.8.0 except curves that leave their lane's range (cut exactly at the edge now), stress no worse. 158 on the list: 9 open, 12 fixed in part, 137 fixed and waiting for validation.
+
+Cycle 11, 2027-01-01: two medium reviews of 1.8.1's fixes (`81ee96588..0c241d045`), assistant, keys and checks (#1022-#1025) and lanes and damaged sessions (#1026-#1030): 9 new, none High. #1010, #1013, #1015, #1019 and #1020 go back to fixed in part. 167 on the list.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

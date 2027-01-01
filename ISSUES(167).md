@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2027-01-01: 158 open issues** (8 High, 97 Medium, 53 Low; 9 open, 12 fixed in part, 137 fixed and not verified yet).
+**On 2027-01-01: 167 open issues** (8 High, 103 Medium, 56 Low; 18 open, 17 fixed in part, 132 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -47,7 +47,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1007 | MCP | Medium | An allowed or held Play Selected File can play a different file, or be refused needlessly | Fixed | 2026-12-31 | 2026-12-31 |
 | 1008 | MCP | Medium | An allowed or held Repeat Last Command can edit a different file from the Multitrack editor | Fixed | 2026-12-31 | 2027-01-01 |
 | 1018 | MCP | Medium | In a batch, the Allow window can name another command for Repeat Last Command than the one that runs | Fixed | 2027-01-01 | 2027-01-01 |
-| 1019 | MCP | Medium | An assistant's Repeat Last Command is refused after the person allowed its own earlier edit | Fixed | 2027-01-01 | 2027-01-01 |
+| 1019 | MCP | Medium | An assistant's Repeat Last Command is refused after the person allowed its own earlier edit | Fixed in part | 2027-01-01 | 2027-01-01 |
+| 1022 | MCP | Medium | With Allow all, a waiting edit can change another clip, track or effect than it was sent for | Open | 2027-01-01 |  |
+| 1023 | MCP | Medium | The person's own change can turn a waiting set_curve into an edit of another keyframe | Open | 2027-01-01 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -97,11 +99,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1003 | Effects and plug-ins | Medium | Redrawing a lane can let values through that playback used to cut, which can be suddenly loud | Fixed | 2026-12-31 | 2027-01-01 |
 | 1004 | Effects and plug-ins | Medium | Some settings of AudioCraft's own effects reach less far than in 1.7.7 | Fixed | 2026-12-31 | 2026-12-31 |
 | 1006 | Effects and plug-ins | Low | A lane on a setting of unknown range drawn by an assistant or a script still only ever grows | Fixed | 2026-12-31 | 2027-01-01 |
-| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed | 2027-01-01 | 2027-01-01 |
+| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed in part | 2027-01-01 | 2027-01-01 |
 | 1014 | Effects and plug-ins | Low | An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less | Fixed | 2027-01-01 | 2027-01-01 |
-| 1015 | Effects and plug-ins | Medium | A damaged session with a `before` range that is no number opens, but can't be opened again once saved | Fixed | 2027-01-01 | 2027-01-01 |
+| 1015 | Effects and plug-ins | Medium | A damaged session with a `before` range that is no number opens, but can't be opened again once saved | Fixed in part | 2027-01-01 | 2027-01-01 |
 | 1016 | Effects and plug-ins | Medium | A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session | Fixed | 2027-01-01 | 2027-01-01 |
 | 1017 | Effects and plug-ins | Low | A lane with keyframes can get a far too wide range that stays after its setting goes back | Fixed | 2027-01-01 | 2027-01-01 |
+| 1026 | Effects and plug-ins | Medium | Opening a damaged session can make a plug-in's automation lanes drive the wrong settings | Open | 2027-01-01 |  |
+| 1027 | Effects and plug-ins | Medium | A damaged keyframe that played as silence now plays at full level | Open | 2027-01-01 |  |
+| 1028 | Effects and plug-ins | Low | A damaged effect kept from an imported session still makes the saved session impossible to open | Open | 2027-01-01 |  |
+| 1029 | Effects and plug-ins | Medium | A script's keyframe on a curve that leaves the old range becomes a narrow spike | Open | 2027-01-01 |  |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -144,9 +150,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 994 | Interface | Low | A damaged session's empty automation lane can keep an infinite range and cannot be used | Fixed | 2026-12-31 | 2027-01-01 |
 | 1005 | Interface | Medium | The lane picker and the lane's tools walk an effect's settings several times per frame again | Fixed | 2026-12-31 | 2026-12-31 |
 | 1009 | Interface | Medium | One drag on an automation lane fills the undo list with a step for every frame | Fixed | 2026-12-31 | 2026-12-31 |
-| 1010 | Interface | Medium | AltGr with a letter runs the letter's own command | Fixed | 2026-12-31 | 2027-01-01 |
+| 1010 | Interface | Medium | AltGr with a letter runs the letter's own command | Fixed in part | 2026-12-31 | 2027-01-01 |
 | 1011 | Interface | Low | Some Hebrew letters could stop the window for good | Fixed | 2026-12-31 | 2026-12-31 |
 | 1021 | Interface | Low | On Linux, a symbol or letter typed with AltGr runs the command of the key it is on | Open | 2027-01-01 |  |
+| 1025 | Interface | Low | On Windows, AltGr+Space or AltGr+Enter can press the button that was clicked last | Open | 2027-01-01 |  |
+| 1030 | Interface | Medium | After the lane's Add tool, Delete can remove keyframes that are not selected | Open | 2027-01-01 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -159,7 +167,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 964 | Tests and startup | Low | Parts of the #957 and #958 fixes have no test that fails without them | Fixed | 2026-12-31 | 2026-12-31 |
 | 968 | Tests and startup | Low | `issue823_the_engine_counts_late_blocks` can fail on a busy computer | Fixed | 2026-12-31 | 2026-12-31 |
 | 1012 | Tests and startup | Low | The stress test drives an arbitrary 12 controls of each effect window and never counts Mix | Fixed | 2027-01-01 | 2027-01-01 |
-| 1020 | Tests and startup | Low | The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml | Fixed | 2027-01-01 | 2027-01-01 |
+| 1020 | Tests and startup | Low | The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml | Fixed in part | 2027-01-01 | 2027-01-01 |
+| 1024 | Tests and startup | Low | The build check says OK when Cargo.lock does not use CraftLibs' forks and patched copies | Open | 2027-01-01 |  |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -222,7 +231,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-## MCP (34: 2 High, 28 Medium, 4 Low)
+## MCP (36: 2 High, 30 Medium, 4 Low)
 
 ### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
 
@@ -717,9 +726,11 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1019. An assistant's Repeat Last Command is refused after the person allowed its own earlier edit (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1022
 - **Fixed:** 2027-01-01, 1.8.1: a change the person allowed is no reason to refuse those that wait behind it: their text and places are taken anew after it, also after an assistant's script; what the person changes themselves still refuses them. The text is taken anew too when the window appears, and its Allow sleeps again when it changed (`App::allowed_change`). Test: `tests_script::issue1019_an_allowed_change_refuses_none_behind_it` (Allow for each and Allow all).
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `0c241d045`: a waiting request is now taken anew with the clip, track or slot its number means by then, so Allow all can change another one (and a keyframe, #1023).
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1022
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
@@ -728,6 +739,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Failure:** The assistant sends process.invert and edit.repeat_last as two requests, and both wait. The person presses Allow twice, or "Allow all". Invert runs; the repeat is refused with "the session or the script changed while the person was asked", though the person changed nothing.
 
 **Fix:** Take a waiting request's text and places when it comes to the front and is shown, so the person always allows what will run; under Allow all, take them again after each request that ran, so only a change the person did not allow refuses the rest. Mind #990, #996, #997 and the half second before Allow is awake when the text changes. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1022. With Allow all, a waiting edit can change another clip, track or effect than it was sent for (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:1415`, `allowed_change` (#1019's fix) takes `acts_on` and the text of each waiting request anew after every allowed change, so a number that now means something else passes the check that refused it before (#970, #985, #986).
+
+**Failure:** Track 0 has the clips Drums, Bass and Vocals. The assistant sends remove_clip for clip 0 and for clip 1 as two requests, meaning Drums and Bass; both wait. The person presses "Allow all": Drums goes, Vocals is clip 1 now, and Vocals is deleted without ever being shown. 1.8.0 refused the second. With Allow for each, the window names Vocals, which the assistant did not mean.
+
+**Fix:** What a request means is settled when it arrives: the ids of its tracks, clips, slots and keyframe (#1023) stay those, and it is refused when its numbers mean others at the time it would run. Only what Repeat Last Command and Play Selected File depend on, and the selection and playhead in the text, are taken anew. One list in the code says which places are of which kind. **Test:** the failure above, failing without the fix. With Allow, Allow all and held edits.
+
+### - [ ] 1023. The person's own change can turn a waiting set_curve into an edit of another keyframe (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:1296` (#1019's fix): `mcp_confirm_window` takes the text anew when the window first appears, but the keyframe was guarded only by that text ("keyframe at ... s", #386): `ActsOn` has no place for it.
+
+**Failure:** A lane has keyframes at 1, 2 and 3 s. Two requests wait; the second is set_curve for keyframe 1 (at 2 s). Before its window appears the person deletes the keyframe at 1 s. The window says "keyframe at 3.000 s", and Allow curves that one. 1.8.0 refused it.
+
+**Fix:** A place for the keyframe (its envelope and its time), see #1022. Look for anything else that only the text guarded. **Test:** the failure above, failing without the fix.
 
 ## Files: open, import, export (2: 2 Low)
 
@@ -756,7 +791,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (52: 4 High, 37 Medium, 11 Low)
+## Effects and plug-ins (56: 4 High, 40 Medium, 12 Low)
 
 ### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
 
@@ -1501,9 +1536,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1029
 - **Fixed:** 2027-01-01, 1.8.1: the rule for a lane's range is written once, in the docs of `AutoParam`, and a keyframe more changes nothing of what plays beside it: a curve that stays inside the old range is left alone, one that leaves it is stored as it played (`curves::keep_played`). Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (1,500 random lanes, every way in, saved, opened and cleared), `issue1013_a_curve_that_was_never_cut_stays`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `0c241d045`: a script's keyframe on a stretch stored as played is a spike in it (and the Add tool leaves the wrong keyframes selected, #1030).
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1029
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the random test found one more cause. A curve was thinned to straight lines first and cut to the lane's range after, so a keyframe anywhere could move the cut part by a few percent of the range. It is cut first now (`curves::bake_within`). So a curve that leaves its lane's range plays exactly as it is drawn and cut, up to a few percent other than in 1.8.0; every other lane plays bit for bit the same.
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
@@ -1530,9 +1567,11 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1015. A damaged session with a `before` range that is no number opens, but can't be opened again once saved (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1028
 - **Fixed:** 2027-01-01, 1.8.1: every number of an opened session is one: both ranges of each lane, keyframes, curve handles, rack levels, tempo, lane height, fade shapes, and each effect's settings (one that is none is that setting's default). Test: `tests_fxcraft::issue1015_a_damaged_session_opens_again_once_saved` (each number of a full session in turn too large, opened, saved and opened).
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `0c241d045`: the settings of an effect kept from an imported session are not repaired (and two repairs do harm, #1026 and #1027).
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1028
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the test found about 60 kinds of numbers with the same fault, most of them from before 1.7.9, all repaired where the session is opened. So nothing is left to check when it is written.
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
@@ -1571,7 +1610,55 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** A drawn lane grows to the knob's own range, without the value now; the value counts only for an empty lane and its first keyframe. See #1013. **Test:** the failure above, failing without the fix.
 
-## Interface (45: 31 Medium, 14 Low)
+### - [ ] 1026. Opening a damaged session can make a plug-in's automation lanes drive the wrong settings (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs:476`, `sanitized` (#1015's fix) removes a plug-in's setting that is no number from the list, but lanes name a setting by its place in that list (`fx.0.p.N`). `craftfx::save_value` states the rule this breaks: none may leave the list (#929).
+
+**Failure:** A plug-in has the settings cutoff 1e39, resonance 0.3 and level 0.5, and a lane on `fx.0.p.1` (resonance). On opening, cutoff is removed: the lane drives level with resonance's keyframes, a lane on p.2 drives nothing, and saving makes it permanent.
+
+**Fix:** Keep the entry: the plug-in's default when its info is known, else a finite value that is marked or chosen so that it is not sent as the person's own (say which and why). **Test:** the failure above, failing without the fix.
+
+### - [ ] 1027. A damaged keyframe that played as silence now plays at full level (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/session.rs:1248`, `sanitize_loaded` (#1015's fix) makes every keyframe value that is no number 0.0, and 0 is 0 dB on the track volume, the Master volume, rack levels and gain lanes. Before, playback cut minus infinity to the lowest value.
+
+**Failure:** A session file has a track volume keyframe [5.0, -1e39]. 1.8.0 played it as -96 dB; 1.8.1 opens it as 0 dB, so a silent passage is suddenly loud, and saving keeps it. In the same way a Mute lane's 1e39 played as muted and is unmuted now.
+
+**Fix:** An infinite value becomes the end of its envelope's range on its side (-96 dB for volumes, the lane's min or max), as it played; NaN becomes what playback made of it before. Look at the other fields made finite for the same mistake (handles, rack levels, gains): none may get louder than it played. **Test:** each envelope and level with both infinities, never louder than before.
+
+### - [ ] 1028. A damaged effect kept from an imported session still makes the saved session impossible to open (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/dsp.rs:474` (rest of #1015): `sanitized` returns early for `Effect::Plugin` and `Effect::Imported` but repairs only the first.
+
+**Failure:** A .sesx or a hand-edited .acsession holds an unknown effect with a setting of 1e39. It opens as `Imported`, the person saves, and the file holds ["x", null]. The next open is refused with "This session holds parts this version of AudioCraft cannot read".
+
+**Fix:** Repair its settings too, keeping their places (#1026), and put one into #1015's test. **Test:** the failure above, failing without the fix.
+
+### - [ ] 1029. A script's keyframe on a curve that leaves the old range becomes a narrow spike (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs:3269`, `op_add_keyframe` (from #1013's fix): `settle_lane` runs first, and `keep_played` stores that stretch as many close keyframes; the new one then goes between two of them. The random test leaves that stretch out (`if !beside`).
+
+**Failure:** An Amplify gain lane has the old range -40..20 and keyframes at 0 s and 4 s whose curve bends past 20 dB. A script adds [2.0, -30]: the lane plays about +20 dB with a dip of a few milliseconds instead of a move down to -30 dB and back. 1.8.0 kept the two keyframes as neighbours.
+
+**Fix:** The stretch that gets the keyframe is not stored as played: its two own keyframes stay its neighbours, for every way in (script, assistant, mouse, Add tool), and the curve to the new one never goes louder than the old range let it unless the new value itself does. **Test:** the random test covers that stretch too.
+
+## Interface (47: 32 Medium, 15 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -2201,9 +2288,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 1010. AltGr with a letter runs the letter's own command (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1025
 - **Fixed:** 2027-01-01, 1.8.1: on Windows a key pressed with AltGr held is Ctrl+Alt with that key, for shortcuts and for Space and Enter (`shortcuts::AltGr`, one reader for both places). A symbol typed with AltGr is that symbol where Ctrl+Alt with the key is no shortcut, and never the key it is on. Text fields get the keys as before. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
 - **Found:** 2026-12-31, by the builder while reading craft-libs' changes for 1.8.0 (craft fixed the same in its own runtime); in 1.7.9 and before too
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `0c241d045`: AltGr+Space and AltGr+Enter reach the button clicked last.
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1025
 - **Note:** 2027-01-01: craft-ui, as updated for 1.8.0, already reads a letter with AltGr as Ctrl+Alt in the window, so there and when a shortcut is recorded this was solved; recording needed no change, and the test holds it (on Windows only: craft-ui goes by the system it is built for). Left were a symbol typed with AltGr over a digit (`[` ran the command of 8) and AltGr+Space (Play).
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
@@ -2237,7 +2326,31 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** First see on a Linux desktop what winit reports for AltGr with a digit and with a letter. Then, with AltGr held, a symbol is only that symbol (as on Windows), and a letter runs nothing: Linux has no Ctrl+Alt behind AltGr. **Test:** the Linux half of `issue1010_altgr_with_a_letter_is_not_the_letter` expects it.
 
-## Tests and startup (13: 1 Medium, 12 Low)
+### - [ ] 1025. On Windows, AltGr+Space or AltGr+Enter can press the button that was clicked last (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/layout.rs:648`, `claim_button_keys` (from #1010's fix): the press is read as Ctrl+Alt+Space, no shortcut is found, and it stays in the input, where egui clicks the focused widget on Space or Enter whatever the modifiers.
+
+**Failure:** On a German or Hungarian layout the person clicks a button that keeps the keyboard focus (one that removes an effect) and presses AltGr+Space: the button runs again. 1.8.0 ran Play. The new test only asserts that the press passes, with no button focused. (From reading: check first whether craft-ui holds such a press back.)
+
+**Fix:** With AltGr held and no text field active, take the press out even when nothing is bound to it. **Test:** the failure above, failing without the fix. With a focused button.
+
+### - [ ] 1030. After the lane's Add tool, Delete can remove keyframes that are not selected (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/lanes.rs:598`: `add_key` may now put many keyframes before the selected ones (`keep_played`). Keyframes are selected by number, and the Add tool's caller (`src/ui_multi.rs:3139`) neither updates nor clears the selection. Before 1.8.1 the slip was one place.
+
+**Failure:** A lane of an older session has a first stretch that bends out of its narrow range. The person selects the keyframe at 10 s, puts the playhead at 12 s and clicks Add. The first stretch becomes 30 keyframes, so the selected number means one of those: Delete removes it, and the keyframe at 10 s stays.
+
+**Fix:** Every way a keyframe comes to a lane ends with the new keyframe selected or nothing selected, in one function they all use. **Test:** the failure above, failing without the fix.
+
+## Tests and startup (14: 1 Medium, 13 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -2425,9 +2538,11 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 ### - [x] 1020. The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml (Low)
 
-- **Status:** Fixed
+- **Status:** Fixed in part, see #1024
 - **Fixed:** 2027-01-01, 1.8.1: the check goes by craft-libs' own list: every copy and fork Cargo could use for a version in Cargo.lock has to be in AudioCraft's list at the same source, for tools/craftui-compare too, with the revisions of `.cargo/config.toml`; a list that can't be read is an error. Proven by taking lines out: see the note.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `0c241d045`: the check reads no package's source in Cargo.lock.
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1024
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: other than the plan: not every name that is in Cargo.lock at all, as craft-libs also copies versions AudioCraft doesn't use (vello 0.0.8 beside 0.2.0 from crates.io); what counts is whether Cargo could use the copy. The fixer's own check, not a validation: the line of a fork and of a copy taken out, another revision of winit, one in `.cargo/config.toml`, a line and a revision of craftui-compare, an unreadable list, and the failure above: each is reported.
 
@@ -2436,6 +2551,18 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 **Failure:** A later update moves CraftLibs' copy of skrifa to 0.44.1 and the `skrifa` line is dropped from Cargo.toml by mistake. Cargo.lock then holds 0.44.0 from crates.io and the script prints OK, although #1011's fix is gone. Deleting the `egui-winit` line reports nothing either.
 
 **Fix:** Every name in craft-libs' own patch list that is in Cargo.lock at all has to be in AudioCraft's list at the same source, copy or fork; an empty list read from craft-libs is an error. Check `.cargo/config.toml`'s revisions and tools/craftui-compare the same way. Prove it by taking one line of each kind out.
+
+### - [ ] 1024. The build check says OK when Cargo.lock does not use CraftLibs' forks and patched copies (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`scripts/check-build-files.py:111` (rest of #1020): it reads names and versions from Cargo.lock, never a package's `source`, and counts `[[patch.unused]]` entries as built. tools/craftui-compare/Cargo.lock is such a case now: egui at `b9770908` and skrifa, kurbo, usvg, simplecss and linesweeper from crates.io, while its Cargo.toml names the fork at `1934b169` and the copies.
+
+**Failure:** The script reports nothing for it, and a `--locked` build of the tool should fail. A main Cargo.lock that kept skrifa 0.44.0 from crates.io beside a copy of 0.44.1 would pass too, without #1011's fix.
+
+**Fix:** For each patch that applies, the locked package has no `source` (a copy) or the fork's address and revision; leave `[[patch.unused]]` out. Renew craftui-compare's lock file (only if that works with what is vendored or a short look online; if the tool is used no more, say so in the issue and ask the person before removing it).
 
 ## Build and release (0)
 
