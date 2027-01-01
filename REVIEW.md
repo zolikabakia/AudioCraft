@@ -213,7 +213,7 @@ Cycle 9, 2026-12-31: two medium reviews of 1.7.8's fixes (`a8855a80..f3feffe0`),
 
 1.8.0 (`a2e26757e`, 2026-12-31) moved CraftLibs to `9a8bdc58`; no file in src/ changed, and its run added #1010 to #1012.
 
-Cycle 10, 2027-01-01: two medium reviews of 1.7.9's fixes and 1.8.0's build files (`09cc19d6..a45fe16db`), automation (#1013-#1017) and assistant and build files (#1018-#1020): 8 new, none High. #994, #1001, #1002, #1003, #1006 and #1008 go back to fixed in part. 157 on the list.
+Cycle 10, 2027-01-01: two medium reviews of 1.7.9's fixes and 1.8.0's build files (`09cc19d6..a45fe16db`), automation (#1013-#1017) and assistant and build files (#1018-#1020): 8 new, none High. #994, #1001, #1002, #1003, #1006 and #1008 go back to fixed in part. 157 on the list. Fix run 1.8.1 (`a1bc872ec`, `0f85c46e7`, `0c241d045`): all eight, the six that came back, #1010 and #1012 set to Fixed, not validated yet; one rule for how a lane keeps its range, with a broad random test. New and open: #1021 (AltGr on Linux). As the builder reported: Windows 1337 passed (the loopback tests the firewall blocks were skipped), Linux 1358 passed, clippy clean, comparison renders identical to 1.8.0 except curves that leave their lane's range (cut exactly at the edge now), stress no worse. 158 on the list: 9 open, 12 fixed in part, 137 fixed and waiting for validation.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.
