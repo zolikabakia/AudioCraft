@@ -197,10 +197,12 @@ impl Harness {
     }
 
     /// One frame of `raw` without the raw-input hook (as the tests that read what was painted
-    /// ran it); its output, the GPU uploads left as they are.
+    /// ran it); its output, the GPU uploads dropped (a character new on screen brings one).
     pub fn pass_no_hook(&mut self, raw: egui::RawInput) -> egui::FullOutput {
         let (app, frame) = (&mut self.app, &mut self.frame);
-        self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame))
+        let mut out = self.ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, frame));
+        out.textures_delta.clear();
+        out
     }
 
     /// Every text painted in a plain frame (see `pass_no_hook`), with where it sits.
@@ -7414,8 +7416,6 @@ fn craft_form_dialogs_show_their_fields_and_escape_cancels() {
         let out = h.pass_no_hook(raw);
         let found = shape_texts(&out.shapes).iter().any(|(txt, _)| txt == want || txt.strip_suffix(':') == Some(want) || txt.starts_with(want));
         assert!(found, "the dialog painted {want:?}");
-        // this frame's output is only looked at: its texture changes (new glyphs) are let go
-        out.drop_without_applying_deltas();
         let key = |pressed| logical_key(egui::Key::Escape, egui::Modifiers::NONE, pressed);
         h.frames_with(2, vec![key(true)]);
         assert!(h.app.dialog.is_none(), "Esc cancels the dialog that painted {want:?}");
@@ -8419,8 +8419,7 @@ fn the_workspace_bar_has_no_app_name() {
     let mut h = Harness::new(true, false);
     h.frames(2);
     let raw = h.raw();
-    let mut out = h.pass_no_hook(raw);
-    out.textures_delta.clear();
+    let out = h.pass_no_hook(raw);
     let found = crate::tests_app::shape_texts(&out.shapes).iter().any(|t| t.0 == "AudioCraft");
     assert!(!found, "no \"AudioCraft\" label in the toolbar");
 }
@@ -8443,6 +8442,16 @@ fn space_plays_even_when_a_button_has_the_focus() {
     h.frames_with(2, vec![space(false)]);
     assert_ne!(h.app.is_playing(), before, "Space started (or stopped) playback");
     assert_eq!(h.app.engine.lock().looping, after_click, "and did not press the focused Loop button again");
+}
+
+/// The tests can read a frame with a character that was not on screen before (a figure of the status bar
+/// did it now and then, and the test that read it failed).
+#[test]
+fn a_new_character_fails_no_reading_of_the_screen() {
+    let mut h = Harness::new(true, false);
+    h.frames(3);
+    h.app.status = "\u{416}\u{3a9}".into();
+    assert!(h.painted_texts().iter().any(|t| t.0.contains('\u{416}')));
 }
 
 /// ISSUES #1025: AltGr with Space or Enter does not press the button clicked last: a button takes either for

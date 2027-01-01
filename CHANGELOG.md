@@ -29,6 +29,7 @@ another clip or track, and a keyframe added on a cut curve is no spike. The soun
 - zbus and zbus_macros 5.19.3 (a possible deadlock on Linux, RUSTSEC-2026-0752).
 
 ### For developers
+- Tests that read the screen no longer fail now and then when a character is new on it.
 - `scripts/check-build-files.py` checks Cargo.lock too: every package CraftLibs has a copy or fork of must come
   from it (#1020, #1024). The lock file of `tools/craftui-compare` is renewed.
 - Removed: the second list of every envelope when a session is opened (thinning and repairing are one pass) and
