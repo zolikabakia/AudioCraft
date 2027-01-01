@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(179).md](ISSUES(179).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(119).md](ISSUES(119).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -218,6 +218,8 @@ Cycle 10, 2027-01-01: two medium reviews of 1.7.9's fixes and 1.8.0's build file
 Cycle 11, 2027-01-01: two medium reviews of 1.8.1's fixes (`81ee96588..0c241d045`), assistant, keys and checks (#1022-#1025) and lanes and damaged sessions (#1026-#1030): 9 new, none High. #1010, #1013, #1015, #1019 and #1020 go back to fixed in part. 167 on the list. Fix run 1.8.2 (`cc5f52b53`, `b7d5a193a`): all nine, the five that came back and #1021 set to Fixed, not validated yet (#1021 not tried on a real Linux keyboard); zbus 5.19.3. As the builder reported: Windows 1345 passed (the loopback tests the firewall blocks were skipped), Linux 1366 passed, clippy clean, comparison renders identical to 1.8.1, stress no worse. 167 on the list: 8 open, 12 fixed in part, 147 fixed and waiting for validation.
 
 Cycle 12, 2027-01-01: two medium reviews of 1.8.2's fixes (`782b6b5f3..b7d5a193a`), assistant, keys and checks (#1031-#1038) and damaged sessions and keyframes (#1039-#1042): 12 new, none High; five of them are what an assistant's waiting edit means. #1013, #1021, #1022, #1023, #1026, #1027 and #1029 go back to fixed in part. 179 on the list. Fix run 1.8.3 (`1ce0fcdd7`): all twelve and the seven that came back set to Fixed, not validated yet (#1021 and #1033 not tried on a real Linux keyboard). Windows 1352 passed as the builder reported (the loopback tests the firewall blocks were skipped), Linux 1373 passed, clippy clean, comparison renders identical to 1.8.2; the stress test was run three times for each version and its differences are noise (64 tracks with 10 effects: 0.99x, 1.34x and 1.31x headroom against 1.02x, 1.41x and 0.97x). 179 on the list: 8 open, 12 fixed in part, 159 fixed and waiting for validation. No more code reviews after this one (the person's decision): next the fixes are validated, then the builder fixes what is left.
+
+Validation, 2027-01-01, of 1.8.3 (`d75881b24`), by checkers that made none of the fixes, each fix undone at its call site in a separate copy: parts A (scripts and the Allow window, 32) and B (audio engine and effects, 32): 63 proven and moved to FIXED.md, 13 of them with a new test; #921 in part. New, found on the way: #1043-#1045.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

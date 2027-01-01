@@ -618,6 +618,40 @@ fn issue903_the_scripts_folder_is_not_read_every_frame() {
     std::fs::remove_file(b).unwrap();
 }
 
+/// ISSUES #903: the two menus that list the saved scripts (the window's Saved, Multitrack > Scripts)
+/// show the list read when they opened, and nothing reads the folder while they are closed.
+#[test]
+fn issue903_the_menus_read_the_scripts_folder_when_they_open() {
+    let dir = crate::script_panel::scripts_dir().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |n: &str| dir.join(format!("{n}.luau"));
+    for bar in [false, true] {
+        let mut h = harness();
+        let (first, later) = (if bar { "Bar first" } else { "Panel first" }, if bar { "Bar later" } else { "Panel later" });
+        h.frames(3);
+        // (a list read on one of those frames would not have it)
+        std::fs::write(file(first), "print(1)").unwrap();
+        if bar {
+            let at = h.painted_texts().into_iter().find(|(t, r)| t == "Multitrack" && r.center().y < 32.0).expect("the Multitrack menu").1;
+            h.click(at.center());
+            h.frames(2);
+            let at = button(&mut h, "Scripts").expect("its Scripts submenu");
+            h.click(at.center());
+        } else {
+            let at = button(&mut h, "Saved").expect("the Saved menu");
+            h.click(at.center());
+        }
+        let t = Instant::now();
+        assert!(button(&mut h, first).is_some(), "bar {bar}: the menu lists it");
+        std::fs::write(file(later), "print(2)").unwrap();
+        h.frames(2);
+        let shown = button(&mut h, later).is_some();
+        assert!(!shown || t.elapsed() > Duration::from_millis(700), "bar {bar}: the folder was read again on the next frame");
+        std::fs::remove_file(file(first)).unwrap();
+        std::fs::remove_file(file(later)).unwrap();
+    }
+}
+
 /// ISSUES #910: tags, variation selectors and fillers show as escapes too.
 #[test]
 fn issue910_every_invisible_character_shows() {

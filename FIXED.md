@@ -1,28 +1,28 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSUES(179).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSUES(119).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2027-01-01: 880 fixed**: 852 numbered issues (33 High, 320 Medium, 499 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2027-01-01: 943 fixed**: 915 numbered issues (41 High, 364 Medium, 510 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
-| Audio engine | 12 | 54 | 56 | 122 |
+| Audio engine | 14 | 54 | 56 | 124 |
 | Security and network | 2 | 24 | 43 | 69 |
-| MCP | 1 | 32 | 34 | 67 |
+| MCP | 3 | 49 | 36 | 88 |
 | Files: open, import, export | 9 | 81 | 83 | 173 |
-| Effects and plug-ins | 6 | 40 | 53 | 99 |
-| Interface | 1 | 61 | 89 | 151 |
+| Effects and plug-ins | 10 | 60 | 58 | 128 |
+| Interface | 1 | 68 | 93 | 162 |
 | Tests and startup | 1 | 12 | 87 | 100 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **33** | **320** | **499** | **852** |
+| **All numbered** | **41** | **364** | **510** | **915** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
-## Audio engine (122: 12 High, 54 Medium, 56 Low)
+## Audio engine (124: 14 High, 54 Medium, 56 Low)
 
 ### 1. Recording grows a `Vec` inside the audio input callback (High)
 
@@ -769,6 +769,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Fixed:** 1.0.3: `App::logic` catches up unless the window is known to be shown (`visible() != Some(true)`), so native Wayland, where a hidden window never says so, is covered (src/layout.rs). Test: `issue860_a_hidden_window_still_catches_up_the_owed_flush` (now also with minimized and occluded unknown).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: layout.rs:232 back to `== Some(false)` fails "case 1: ... sync owed true, flush owed true" with minimized and occluded unknown
 
+### 913. A pre-rendered track in a muted group stays silent after the group is unmuted (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `prerender_copy` takes the track out of its group. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `tests_app::issue913_914_...`: the kept render is silence.
+
+### 914. Bounce Track can write a silent file when the session has track groups (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: Bounce Track flattens the groups before it sets each track's mute and solo. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the same test: the bounce is silence.
+
 ## Security and network (69: 2 High, 24 Medium, 43 Low)
 
 ### 26. A planted `ffmpeg` is taken for the bundled one (High)
@@ -1195,7 +1207,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Fixed:** 0.38.2: the rest is #815 (with #789) (fixed in the same version).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: `own.iter().chain(handed)` → `own.iter()` (main.rs:666) fails `the_person_is_told_which_files_were_not_opened`; its rests #789 and #815 proven; the failure path in `main` by a read
 
-## MCP (67: 1 High, 32 Medium, 34 Low)
+## MCP (88: 3 High, 49 Medium, 36 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1606,6 +1618,133 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Found:** 2026-12-20, commit `cfddf46f` (medium `/code-review` of cbd949a1..54b7dbb7, cycle 1, parts 2-3); brought in by #391's fix (0.36.27)
 - **Fixed:** 2026-12-20, 0.36.30: the change snapshot watches `session_steps`, which only `session_push` bumps when it really adds a step or renames the current one, not `session_hist_seen` (which the safety net moves on any touch). Test: `issue391_an_edit_at_a_full_history_is_listed` (also: a touch and two frames list nothing; its #391 checks kept)
 - **Verified:** 2026-12-21, separate check (the review session, not the fixer) in a copy of main at `dd9f8b5c`: mutation at the call site: the snapshot watching `session_hist_seen` again → the test fails
+
+### 885. An assistant's run_script without an id runs with no Allow window (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `mcp_answer` checks the message's head (`request_head`, shared with `mcp_one`) before a script starts: a notification, a null or odd id and a missing jsonrpc run nothing. Test: `issue885_a_script_without_an_id_never_runs` (through the server's queue).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue885_a_script_without_an_id_never_runs: the tracks were deleted with no question.
+
+### 888. A script's group colour with an __index function crashes or freezes AudioCraft (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: colours and points are read with raw gets, a colour before the run is held for the change, and every API function takes the run with `try_borrow` (`reading`, `editing`): an error, never a panic. Test: `issue888_metamethods_never_run_inside_the_api`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue888_metamethods_never_run_inside_the_api (3 parts): old code panics "RefCell already mutably borrowed"; non-raw colour read; non-raw point read.
+
+### 886. Allow for run_script without code does not show or re-check the window's text (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.2: a batch that holds run_script, script.run or script.trial is refused before anything is asked, so the code shown is always the code that runs (with #936). Test: `tests_script::issue936_no_batch_runs_a_script`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue886_allow_is_for_the_text_that_was_shown; issue936_no_batch_runs_a_script. Repeat Last Command can't repeat a script (not repeatable), so no way round.
+
+### 887. A trial run_script overwrites the Script window's text at the look-only level (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a trial's code goes into the window only when the assistant may write there without asking (`mcp_writes_freely`); otherwise it runs and leaves the window alone. Test: `issue887_a_trial_leaves_the_window_alone`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue887_a_trial_leaves_the_window_alone.
+
+### 889. A read-only script run during playback moves the playhead back and renames the last undo step (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a finished run is compared with the session as it was at its start; the playhead, the selection and folding are applied only where the script set them, and make no undo step (`ScriptReport::undo_step`). Test: `issue889_a_reading_script_changes_nothing_while_playing`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue889_a_reading_script_changes_nothing_while_playing.
+
+### 890. A very long mistyped name in a script freezes the window (did_you_mean) (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: no suggestion for a name over 64 characters, and errors shorten names (`no_such`, one helper for the five copies). Test: `issue890_891_898_long_texts_never_hold_the_window`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): the old test hangs (killed at 120 s); issue890_891_one_call_is_short_at_smaller_sizes: 9.4 s undone.
+
+### 891. A plain string.find in a script can freeze the window for hours (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a plain `string.find` and `string.split` run in AudioCraft with a linear-time search (`memchr`, already vendored) and the same results; `find`, `match`, `gmatch` and `gsub` refuse a pattern with a `[set]` whose length times the text's passes 2^28 (Luau's set loop has no pause either). Test: `issue890_891_898_...`, `issue891_searches_give_luaus_results`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): the same two tests (3 parts: find 3.0 s, split 5.7 s, [set] 15.6 s undone). the old test's [set] case never showed the freeze (its set does not hold the text's letter); the new one does.
+
+### 892. clip:copy and split go past the script's memory limit (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the clips a run copies or splits off may need 64 MB (`Clip::mem_bytes`, `count_clip`); past it the run stops and nothing is applied. Test: `issue892_copied_clips_have_a_memory_limit`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue892_a_few_big_copies_reach_the_limit (150 copies, so it is safe to undo). the old test was never undone by the fixer.
+
+### 894. After a script adds, moves or removes tracks, another track is selected (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the selected track is found again by its id; one that is gone hands over to the one the script's copy selects. Test: `issue894_the_same_track_stays_selected`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue894_the_same_track_stays_selected.
+
+### 895. An assistant's script can be applied after its request timed out (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the job keeps when its request arrived (`ScriptReply`); past `REPLY_WAIT` a running script is stopped and a finished one is not applied. Test: `issue895_a_late_script_is_never_applied`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue895_a_late_script_is_never_applied; new issue895_the_wait_counts_from_the_request (2 parts). the old test set the arrival time by hand, so passing it on from the request was untested.
+
+### 896. run_script skips the rate limit, the argument check and the Save Changes check (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the checks of `mcp_call` are one function (`mcp_admit`), which `mcp_answer` calls for run_script too. Test: `issue896_run_script_passes_the_same_gate`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue896_run_script_passes_the_same_gate. undone as one gate; fails at its first check.
+
+### 897. The Allow window shows a script's code before invisible characters are made visible (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.2: every text in the Allow window goes through one cleaner (`one_line`; with #937, #938). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue897_the_allow_window_shows_what_runs (3 parts: code, name, other text).
+
+### 898. A script's error text has no size limit (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `error_text` keeps 4000 characters and says how long it was. Test: `issue890_891_898_long_texts_never_hold_the_window`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue890_891_898_...: 8,000,000 characters undone.
+
+### 899. track.group and track:send go by name: two groups or busses with one name are mixed up (Low)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a group goes by its id (`Session::set_track_group`), a bus by its place. Test: `issue899_groups_and_busses_go_by_themselves`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue899_groups_and_busses_go_by_themselves (2 parts: group, send).
+
+### 904. add_volume_point and add_pan_point straighten the whole curve (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: one keyframe goes in with `curves::insert_key` (`op_add_keyframe`); the others keep their handles, and the 2,000 limit is gone. Test: `issue904_a_new_point_keeps_the_curves`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue904_a_new_point_keeps_the_curves fails at the 2,000 limit first; new issue904_one_point_straightens_nothing shows the lost curves.
+
+### 907. set_track with a group moves the track but answers with the old index (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: set_track's answer names the track's new index, and the description says that indices can change. Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue906_907_908_.... the tool's description was read: it says that indices change.
+
+### 908. Grouping a track from the assistant leaves rack picks on another track (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `forget_track_picks` when set_track changed the order; also after Group Tracks, a dragged track or group, and an undo that moves tracks (the same gap). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue906_907_908_... (3 parts: set_track, Group Tracks, undo); new issue908_a_dragged_track_or_group_lets_the_rack_picks_go. the drag had no test; undone it fails at the dragged track, the group half runs only with the fix.
+
+### 909. run_script is announced as harmless and safe to repeat (Low)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the `runs` annotations. Test: `issue909_run_script_is_announced_truthfully`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue909_run_script_is_announced_truthfully.
+
+### 936. A batch that writes the script and runs it shows the wrong code in the Allow window (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: a batch that holds run_script, script.run or script.trial is refused before anything is asked, so the code shown is always the code that runs. Test: `tests_script::issue936_no_batch_runs_a_script`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue936_no_batch_runs_a_script.
+
+### 937. The Allow window shows track and clip names with invisible characters as they are (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: track, clip, effect and file names go through the cleaner the code uses (`one_line`). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue937_938_... (4 parts: track, clip, effect, script names). the envelope's label and the previewed file's name: read only.
+
+### 938. The Allow window shows list and object arguments with invisible characters as they are (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: lists and objects, their argument names and ids that name nothing go through the same cleaner (`one_line`). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue937_938_... (2 parts: values, argument names).
+
 ## Files: open, import, export (173: 9 High, 81 Medium, 83 Low)
 
 ### 92. A partly unreadable session opens empty and saved (High)
@@ -2685,7 +2824,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Fixed:** 1.0.4: the rest is #877 (`start_files`, tested directly).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: in `start_files` (app.rs:6160-6168) taking `none` before the system queue is added fails issue875's test at tests_review.rs:12521; app.rs:1519/1530 use that value (read)
 
-## Effects and plug-ins (99: 6 High, 40 Medium, 53 Low)
+## Effects and plug-ins (128: 10 High, 60 Medium, 58 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -3297,7 +3436,181 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Fixed:** 1.0.3: the caret check asks about this thread (`GetGUIThreadInfo(GetCurrentThreadId())`), and `focus_takes_text` is reached by a test with a real window and caret (src/plugdock.rs). Test: `issue870_a_window_with_a_text_caret_takes_space` (a popup that never becomes the foreground: without a caret no, with a blinking caret yes, the caret gone no).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `653a1d1a`: `GetGUIThreadInfo(0)` put back (plugdock.rs:1164) or `caret ||` taken out (:1632) each fails the caret test at tests_review.rs:12602
 
-## Interface (151: 1 High, 61 Medium, 89 Low)
+### 911. Convolution Reverb builds its impulse in the audio callback for any room but the default (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.2: what an effect needs built (`dsp::Ready`: a reverb's room, an FFT curve) is worked out before the engine lock is taken and only put in place under it, for the rack, the effect dialog, the plug-in dock, the mix and Play. (with #930) Test: `tests_fxcraft::issue911_a_room_is_ready_before_it_plays`, `tests_fxcraft::issue930_nothing_is_built_under_the_engines_lock`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue911_no_block_played_works_a_room_out`): silent first frame undone: a block after Play costs 36M cycles instead of 0.5M; room no longer built elsewhere: 17M after a change. The old test fails too, but calls the processor directly; the new one goes through Play, Stop and a rack change in the app. Measured as the audio thread's own work: craft's reverb works its impulse out in memory it already has, so an allocation count does not see it (tried).
+
+### 912. An automated level cut can play tens of dB louder than asked in several craft effects (High)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.2: a lowered limit holds the old gain until the limiter's own delay has passed, with glides in dB (`fxcraft::Rest`; with #931). Test: `tests_fxcraft::issue931_a_lowered_limit_bursts_nowhere`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue912_...`: 4 places undone one by one: -35 dB gives -24; Hard Limiter -10 gives 0; Mastering -10 gives 0; Dynamics -35 gives -30.
+
+### 930. Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock (High)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.3 (#956): with a track worker late nothing is built under the lock either: the sync waits for the next frame. Test: `tests_review::issue956_a_sync_that_could_not_ask_waits`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue930_the_plugins_panel_builds_outside_the_lock`): `issue930_nothing_is_built_...`: Play, file rack, session mix and dialog undone one by one, each "built under the lock"; the Plugins panel only by the new test; the owed mix by `tests_review::issue956_...`. Left, reading only: `Shared::catch_up_flush` still builds under the lock when a flush was owed after a late worker; it is silent until then anyway.
+
+### 951. A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves (High)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-30, 1.7.3: `same_shape` and `copy_numbers_from` have a `Plugin` arm (same id, parameter names in order and saved state; the values are copied). The rebuild state of a slot is one record now (`dsp::Rebuild`): one build out at a time for every effect, its settings in a copy made on the interface thread, and no `clone` of settings with lists left in `request_rebuild`. The lane is heard while it moves. Test: `tests_fxcraft::issue951_a_moving_lane_on_a_plugins_slow_setting` (through `render_mix`, allocations counted); `issue800_live_effects_with_moving_lanes_allocate_nothing` plays craft's rack plug-ins too.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue951_...`, live path: 20 allocations in one block on the audio thread.
+
+### 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
+
+- **Found:** 2026-12-29, version 1.5.0 (asked for by the person; a new feature, not a bug)
+- **Fixed:** 2026-12-29, 1.6.0: 25 Extras (`src/fxextra.rs`, `Effect::Extra`): 1.4.0's code for each, its settings (the Reverb's Width, the Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the Hiss Reduction's Above) kept with craft's effect again when a session is saved; under each counterpart in the Effects menu and the rack's list, with commands, scripts, MCP; a note on both in the dialog, rack window and menu tooltip (one table, `fxextra::EXTRAS`, docs/CRAFT-LIBS.md tested against it); Use the Extra Version (dialog, rack window, slot menu, `rack.use_extra_version`, one undo step, lanes kept). Tests: `extra_effects_sound_as_1_4_0_did` (87 cases rendered by b4899030, bit-exact on Windows x86_64), `fxextra::tests::*` (pairs, notes, commands, docs, wild values, the 1.0.6 fixture, sessions, the switch and its undo), the 1.4.0 tests of that code (`fxextra::old_tests`), `sessions_with_old_effect_settings_save_and_open` (nothing dropped now).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: a Classic playing craft's effect: `tests_dsp_golden::extra_effects_sound_as_1_4_0_did` and `fxextra::tests::every_pair_is_there` fail. Commands, notes, docs, sessions, switch with undo and lanes: their tests exist and pass, read, not undone one by one.
+
+### 915. The DeEsser cuts treble almost all the time at its default settings (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the threshold goes over 18 dB higher (a level of the sibilance as heard at the usual -18 dBFS, against craft's own scale): the default -30 is craft's default -12. Ordinary sound loses 0.5 dB of treble in the test where it lost 6.3. The knob covers what craft plays (-58..-18 dB); stored values stay as they are. Test: `tests_fxcraft::issue915_the_deesser_takes_sibilance_only`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: ordinary sound loses 6.3 dB of treble.
+
+### 916. Automating an FFT Filter point can overrun small audio buffers (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a moved point never sets craft's curve on the audio thread: the effect builder makes the new curve and it fades in (`heavy`, `CraftFx::retune_mut`), nothing allocated or freed there; an offline render still sets it in place, exactly (`Processor::update_here`). Test: `tests_fxcraft::issue916_a_moving_curve_is_built_elsewhere`, `issue800_live_effects_with_moving_lanes_allocate_nothing`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue916_a_lanes_curves_come_from_the_builder`): old: "not in place"; new, live path: 0 curves asked of the builder in 94 blocks.
+
+### 917. A setting can stay at its old value after a list in an effect changes length (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `take` drops what it holds past the settings sent. Test: `tests_fxcraft::issue917_no_setting_stays_behind_when_a_list_changes`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the removed notch's setting stays (2 instead of 0).
+
+### 918. Adding a Classic effect in front of another Classic cuts the other one's tail (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: every slot takes its own instance (by uid) first, then the others look for one; two Classic effects are the same only when their effects are (`Effect::same_kind`). Test: `tests_fxcraft::issue918_a_classic_in_front_keeps_the_next_ones_tail`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue918_another_of_the_same_kind_in_front_takes_no_tail`): `issue918_a_classic_...` fails only with both parts undone (own slot first; kinds of Classics compared): either one alone keeps the tail. New test, own-slot-first undone: the tail goes from -21 to -180 dB. the kinds comparison has no effect of its own in any test (a second guard).
+
+### 919. A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: craft's limiter threshold follows the gain after it while that glides, in steps of 32 frames (`CraftFx::follow_limit`). Test: `tests_fxcraft::issue919_the_limit_holds_while_settings_jump`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: -12 dB heard, the limit is -20.
+
+### 920. Parametric EQ bands that do not fit craft's slots are silently dropped (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: bands craft has no slot for (a notch or band-pass, a second pass filter or shelf, a sixth peak) make the whole equalizer play on AudioCraft's original one (`kept_original`), its curve drawn, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: "a notch band" is not told/played; the dialog's text by the new #921 test.
+
+### 922. Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: confirmed: nothing prepared the chain again after a flush. The chain keeps its channel count and makes every processor ready for it (`Chain::make`): after a Stop, an edit and a rate change. Test: `tests_fxcraft::issue922_a_stop_keeps_the_channels_ready`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue922_play_from_another_place_makes_nothing_anew`): both: 24 allocations in the first block instead of 0 (1 channel); 6 channels not reached, the 1-channel case fails first.
+
+### 923. A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: any frequency but 50 and 60 Hz plays on 1.4.0's own notches, side by side with craft's (`HumFilter`): it changes between them with a fade, so lanes on the frequency stay and never restart it (instead of leaving it out of the lanes, which would have stopped saved ones). Test: `tests_fxcraft::issue923_the_hum_frequency_sweeps`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: both tests: 100 Hz is not taken out.
+
+### 924. An FFT Filter curve with more than eight points loses its detail (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: a curve of more than eight points plays on AudioCraft's original FFT Filter, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the 9-point curve is not told.
+
+### 925. A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.2: a Rate Divide is written in Hz into the entry the older session already has, so the places of its lanes stay (`craftfx::save_value`; with #929). Test: `tests_fxcraft::issue929_a_rate_divide_leaves_the_lanes_alone`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test `issue925_the_dialog_of_an_old_bit_crusher`): both fail; the new one drags the knob in the dialog (the old one never used the dialog's own code).
+
+### 926. Changing an old Bit Crusher's sample rate while it plays does nothing (Low)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the old rate in Hz is heard at once and worked out again at another device rate. Test: `tests_fxcraft::issue925_926_an_old_bit_crushers_rate`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: 6 instead of 3: not heard at once.
+
+### 927. The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
+- **Fixed:** 2026-12-30, 1.7.3 (#951): a lane on the plug-in's room or curve allocates nothing in the callback and is heard while it moves; exports take each value at its block (#952). Test: `tests_fxcraft::issue951_a_moving_lane_on_a_plugins_slow_setting`, `tests_fxcraft::issue952_an_export_follows_a_plugins_lane`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test the new #911 test): `issue927_...`: "not in place"; new test, through the app's rack: 15-17M cycles in a block instead of about 1M.
+
+### 928. The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
+- **Fixed:** 2026-12-30, 1.7.2: confirmed in the code; the graph is drawn from `dsp::deesser_curve`, which takes Max Reduction. Test: `tests_fxcraft::issue928_the_deessers_graph_follows_max_reduction`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the graph is the same for every Max Reduction.
+
+### 929. Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.3 (#955): the divide itself is kept, so it is the same one on every device. Test: `tests_fxcraft::issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the setting moves to the end of the list, lanes shift.
+
+### 931. A Hard Limiter ceiling that jumps below -24 dB bursts louder for about 20 ms (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: a lowered limit holds the old gain until the limiter's own delay has passed, with glides in dB (`fxcraft::Rest`). Test: `tests_fxcraft::issue931_a_lowered_limit_bursts_nowhere`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: both parts: 19.2 dB and 9.3 dB louder on the way.
+
+### 932. An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.3 (#953): the build a lane has left is waited for and its answer not played. Test: `tests_fxcraft::issue953_fast_swings_while_a_build_is_out`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the lane's 0 dB is heard as -29.9.
+
+### 933. A new room or FFT curve not faded in yet is lost when the effect is made for more channels (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: an effect made again for more channels is made from the newest settings, the ones not faded in yet included. Test: `tests_fxcraft::issue933_more_channels_keep_the_newest_room`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the old room comes back.
+
+### 934. A room or FFT curve changed while stopped is not what the next Play starts with (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: while stopped, the new effect is taken whole instead of waiting for a fade nothing plays. Test: `tests_fxcraft::issue934_play_starts_with_what_was_set`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: file rack and session mix, each undone. the preview's part is not testable: Stop drops the preview, so nobody reaches it (read).
+
+### 935. A DeHummer lane returning to 50 or 60 Hz rings out old hum (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: the filter craft's hum remover rested on is cleared when it comes back. Test: `tests_fxcraft::issue935_no_old_hum_rings_out`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: old hum at -5.1 dB.
+
+### 952. Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-30, 1.7.3: `PluginProc::update_here` forwards to `CraftFx::update_here` (`update` and it are one function, `set`). Test: `tests_fxcraft::issue952_an_export_follows_a_plugins_lane` (through `mixdown`, both plug-ins and the built-in filter).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: 25 builds in an export instead of 1.
+
+### 953. An FFT Filter lane that swings quickly copies the effect on the audio thread (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the rest, #966: a refused value is taken back out of the played copy, so a second lane or a rack edit has none to send. Test: `tests_fxcraft::issue966_a_refused_value_is_not_sent_later` (through `render_mix`: a second lane, and an edit of the rack).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: 1 allocation on the audio thread at block 30.
+
+### 954. Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-30, 1.7.3: `wants` and `sync_with` ask one function (`ChainCache::due`) what a chain should hold: the rack with what the lanes last set on the chain's own copy, None when it holds that already. The kept `auto_last` and the `exact` answer it needed are gone. Test: `tests_fxcraft::issue954_a_fader_builds_nothing_while_a_lane_moves` (through `refresh_mix`, also with the value still on its way).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: a fader move builds an FFT Filter.
+
+### 955. Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the rest, #967: a lane's unit goes by its name, not by its value, so one in Hz stays in Hz down to 0. Test: `tests_fxcraft::issue967_an_old_rates_lane_stays_in_hz` (8000 to 0 Hz, two device rates, Undo).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: 1.088 instead of 1 at 48 kHz.
+
+### 956. A reverb room or FFT curve can still be built under the engine lock when a track worker is late (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the rest, #965: a flush owed together with the sync waits for it. Test: `tests_review::issue965_a_flush_waits_for_the_sync_owed_with_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `tests_review::issue956_...`: not owed but made there; `ready_owed` undone: built under the lock. `ready_owed`'s "busy is not nothing" answer alone (9562) undone fails no test: read, looks right.
+
+## Interface (162: 1 High, 68 Medium, 93 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4222,6 +4535,72 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(179).md](ISSU
 - **Found:** 2026-12-24, validation of the fix run 1.0.4 (the review session) at `479dcba2`
 - **Fixed:** 1.0.5: (1) Rescan closes an output only when there is one (`if let Some(out) = midi_out.take()`), so a second Rescan while the first output is still closing keeps that wait (extras.rs, `midi.rescan`). (2) #879's test now checks that the devices were opened again (MIDI In, which the reopen closes first: tests open no device, so the output's own status reads the same either way, and the plan's status check alone would not catch a missing `open_midi()`) and that the status no longer says "still closing" but "MIDI Out: Hung". (3) `poll_midi_closing(ctx)` asks for the next frame in 100 ms while the output closes (src/extras.rs, src/layout.rs). Test: `issue880_a_second_rescan_keeps_waiting_and_the_frame_comes_back` (a stand-in that hangs until the test lets it go, so no timing; the repaint is read through a context of its own, as a test window asks for its next frame at once anyway).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `c4e65a13`: the old `midi_out.take().and_then(MidiOut::close)` back at extras.rs:529 fails issue880 at tests_review.rs:12502; removing `request_repaint_after` (extras.rs:1518) fails at :12511 "(in None)", a 5 s delay fails "(in Some(5s))"
+
+### 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
+
+- **Found:** 2026-12-28, version 1.1.0 (asked for by the person; a new feature, not a bug)
+- **Fixed:** 1.4.0, round two: the Script window (`src/script_panel.rs`; Window > Script, a dockable panel): egui's multi-line field in code mode with line numbers, Luau colours, indent on Enter, find, its own undo (the app's shortcuts stand back while it has the focus; Escape leaves); Run (Ctrl+Enter, one undo step named after the script), Trial Run (Ctrl+Shift+Enter, "nothing was changed"), Stop, New / Open / Save, Saved (open, run, rename, delete, Open Scripts Folder; also Multitrack > Scripts), Examples (the docs' tested text), Help (searchable); an error's line is marked and its message goes there. Saved scripts are `.luau` files in the Scripts folder (safe names, only inside it, written whole, damaged / huge / non-text refused); unsaved text is kept in a draft. MCP: `get_script`, `write_script` (based on a version; never over the person's typing or unsaved text: "Assistant's version" with Take It / Keep Mine; one Ctrl+Z in the editor takes it back; lines marked until edited or run; the panel opens without taking the focus, a preference), `run_script` without code runs the window's text; untrusted text shows hidden characters as escapes. Also: a library call that can't pause stops 250 ms past its slice (260 ms measured), `table.sort` takes at most 1,000,000 items (about 0.1 s). Tests: `src/tests_script_window.rs` (`the_editor_and_the_session_keep_their_own_undo`, `shortcuts_wait_while_typing`, `run_trial_and_stop_from_the_window`, `errors_go_to_their_line_and_find_finds`, `the_assistant_writes_beside_never_over`, `code_the_assistant_runs_shows_in_the_window`, `unsaved_text_survives_a_restart`, `saved_scripts_are_kept_safe`, `script_tools_follow_the_permission_levels`, `untrusted_text_shows_what_it_is`, `a_big_script_stays_smooth`, `examples_help_and_the_empty_window`, `the_run_button_runs_one_undo_step`, `the_editor_is_in_the_screen_reader_tree`) and `library_calls_never_hold_the_window_long`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the 13 tests of round one and the 15 of round two pass; undone: never over the person's typing, a trial applies nothing, an edit made meanwhile is kept (3 parts). window, saved scripts, examples, help, MCP tools, permission levels, sandbox, limits all there and tested; its other promises were read and run, not undone. Linux/macOS builds not checked here.
+
+### 900. A script draft over 256 KB is lost at the next start (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the draft loads at any length, a file up to 16 MB opens and saves, the window says when a text is too long to run, and an assistant's text is measured after `sanitize` too. Test: `issue900_a_long_text_is_never_lost`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue900_a_long_text_is_never_lost (3 parts: draft, file, length after sanitize).
+
+### 901. Renaming or deleting a script leaves the old path in the draft (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: rename and delete write the draft (`files_changed`). Test: `issue901_the_draft_follows_a_rename_and_a_delete`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue901_the_draft_follows_a_rename_and_a_delete (2 parts).
+
+### 902. The last words typed in the Script window can be missing at the next start (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `on_exit` writes the draft, and a failed write is no longer taken for written (`draft_version` is None). Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`, `issue902_a_failed_write_is_tried_again`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue902_905_... (on_exit); issue902_a_failed_write_is_tried_again.
+
+### 903. The Script panel reads the Scripts folder from disk on every frame (Low)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the list is read only while a menu that shows it is open, and kept for a second (`kept_scripts`). Test: `issue903_the_scripts_folder_is_not_read_every_frame`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue903_the_menus_read_the_scripts_folder_when_they_open (2 parts: the panel, Multitrack > Scripts). the old test only called the helper: with the panel reading the folder on every frame again it could not fail.
+
+### 905. A Script window screenshot overwrites the person's script draft (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `script_draft_tick` writes nothing in a screenshot run. Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue902_905_.
+
+### 906. After a script runs, Delete can remove keyframes the person never picked (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: `forget_picked_keys` after a script is applied (the same call undo and closing a session use). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue906_907_908_.
+
+### 910. sanitize lets some invisible characters through (Low)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
+- **Fixed:** 2026-12-30, 1.7.1: the list (`hidden`) has the tags, the variation selectors and the fillers too. Test: `issue910_every_invisible_character_shows`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue910_every_invisible_character_shows (sanitize); untrusted_text_shows_what_it_is covers write_script's way there.
+
+### 947. Ctrl+Enter runs the Script window's script even when the window is closed (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.3 (#958): the keyboard's repeats of a held key don't count as the next press. Test: `tests_script_window::issue958_a_held_key_is_one_press`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue947_the_shortcuts_run_only_the_script_in_sight.
+
+### 958. Holding Ctrl+Enter still runs a script that was not in sight (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the rest, #963: repeats are told apart event by event, also with the release in the same frame. Test: `tests_script_window::issue963_a_repeat_and_the_release_in_one_frame`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue958_a_held_key_is_one_press (3 parts: run_key, the repeat mark, the editor).
+
+### 963. A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame (Low)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: `claim_button_keys` goes through a frame's key events in their order: the repeats and the release of a press it took never reach the editor, also while the person types. The editor's look at `claimed_keys` is gone. Test: `tests_script_window::issue963_a_repeat_and_the_release_in_one_frame`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue963_a_repeat_and_the_release_in_one_frame, with 1.7.3's code put back.
 
 ## Tests and startup (100: 1 High, 12 Medium, 87 Low)
 

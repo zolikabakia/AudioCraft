@@ -2631,3 +2631,239 @@ fn issue1030_the_add_tool_selects_its_keyframe() {
     h.app.exec("edit.delete", &ctx).expect("Delete");
     assert_eq!(env(&h), e[..e.len() - 1], "the one added went, and no other");
 }
+
+/// Blocks of `h`'s engine as the device plays them: the most allocations in one of them.
+fn allocations_played(h: &crate::tests_app::Harness, blocks: usize) -> usize {
+    let mut s = h.app.engine.lock();
+    (0..blocks).map(|_| crate::alloc_count::count(|| s.render(512)).1).max().unwrap_or(0)
+}
+
+/// ISSUES #911, #927: no block the device plays works a room out, in the effect or in craft's rack
+/// plug-in: not the first ones after Play or after a Stop, nor those after the room changed while it
+/// plays. (By the thread's own work, as craft's reverb takes no memory for its impulse: a count of
+/// allocations doesn't see it.)
+#[test]
+fn issue911_no_block_played_works_a_room_out() {
+    let menu = |kind| Effect::ConvolutionReverb { kind, mix: 0.5 };
+    let plug = |size| rack_plugin("craft:convolution_reverb", &[("impulse", 3.0), ("room_size", size)]);
+    for (name, rooms) in [("the effect", [menu(4), menu(3), menu(2)]), ("the plug-in", [plug(100.0), plug(80.0), plug(90.0)])] {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.tone_file(48_000, 2, 60.0);
+        h.app.cur_mut().unwrap().rack = vec![EffectSlot::new(rooms[0].clone())];
+        let blocks = |h: &crate::tests_app::Harness, n: usize| {
+            let mut s = h.app.engine.lock();
+            let mut work: Vec<u64> = (0..n)
+                .map(|_| {
+                    let t = thread_work();
+                    s.render(256);
+                    thread_work() - t
+                })
+                .collect();
+            work.sort_unstable();
+            work
+        };
+        h.app.play();
+        let steady = blocks(&h, 41)[20];
+        h.app.stop();
+        // (what the quickest of the rooms takes to work out)
+        let build = rooms.iter().map(|e| { let t = thread_work(); drop(e.make(RATE)); thread_work() - t }).min().unwrap();
+        assert!(build > steady * 6, "(working a room out is no block's work: {build}, {steady})");
+        let most = |h: &crate::tests_app::Harness, n: usize, when: &str| {
+            let worst = *blocks(h, n).last().unwrap();
+            assert!(worst < (steady + build) / 6, "{name}, {when}: a block took {worst}, a usual one {steady}, a room {build}");
+        };
+        for when in ["Play", "Play after a Stop"] {
+            h.app.play();
+            most(&h, 8, when);
+            h.app.stop();
+        }
+        h.app.play();
+        for e in &rooms[1..] {
+            h.app.cur_mut().unwrap().rack[0].effect = e.clone();
+            h.app.sync_engine();
+            most(&h, 24, "the room changed while it plays");
+        }
+        h.app.stop();
+    }
+}
+
+/// ISSUES #922: a file of one or six channels played from another place than it stopped at (the
+/// effects are emptied then): its first block makes no effect anew.
+#[test]
+fn issue922_play_from_another_place_makes_nothing_anew() {
+    for channels in [1usize, 6] {
+        let mut h = crate::tests_app::Harness::new(false, false);
+        h.tone_file(48_000, channels, 30.0);
+        h.app.cur_mut().unwrap().rack = ["Reverb", "Loudness Meter", "Hard Limiter"].map(|n| EffectSlot::new(effect_named(n))).to_vec();
+        h.app.play();
+        allocations_played(&h, 4);
+        h.app.stop();
+        h.app.cur_mut().unwrap().cursor = 9.0;
+        h.app.play();
+        assert_eq!(allocations_played(&h, 4), 0, "{channels} channels");
+        h.app.stop();
+    }
+}
+
+/// The effect of the open dialog.
+fn in_dialog(h: &crate::tests_app::Harness) -> Effect {
+    match &h.app.dialog {
+        Some(crate::app::Dialog::Effect { effect, .. }) => effect.clone(),
+        _ => panic!("the effect's dialog is open"),
+    }
+}
+
+/// ISSUES #920, #921, #923, #924: in the effects' own dialogs: a knob turned all the way up (or
+/// down) stops where craft's effect does, and what does not play as stored is said there.
+#[test]
+fn issue921_the_dialogs_knobs_stop_where_craft_does() {
+    use crate::fxcraft::top;
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.tone_file(48_000, 2, 1.0);
+    let flanger = Effect::ChorusFlanger { flanger: true, rate: 0.5, depth_ms: 3.0, feedback: 0.5, mix: 0.5 };
+    for (e, label, path, end, up) in [
+        (effect_named("Multiband Compressor"), "Low / Mid", "x1", top::LOW_MID_HZ, true),
+        (effect_named("Multiband Compressor"), "Mid / High", "x2", top::MID_HIGH_HZ, true),
+        (effect_named("DeEsser"), "Center Frequency", "freq", top::DEESS_HZ, true),
+        (effect_named("DeEsser"), "Max Reduction", "reduction", top::DEESS_DB, true),
+        (effect_named("DeEsser"), "Threshold", "threshold", top::DEESS_THRESHOLD.1, true),
+        (effect_named("DeEsser"), "Threshold", "threshold", top::DEESS_THRESHOLD.0, false),
+        (flanger, "Width", "depth_ms", top::FLANGER_MS, true),
+        (effect_named("Guitar Suite"), "Cabinet", "cab_hz", top::CABINET_HZ, true),
+        (Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 0.8, reduce_db: 18.0 }, "Reduce By (max)", "reduce_db", top::NOISE_DB, true),
+    ] {
+        let name = e.name().to_string();
+        h.app.dialog = Some(crate::app::Dialog::Effect { effect: e, preview: false });
+        h.frames(3);
+        let at = h.painted_texts().into_iter().find(|t| t.0 == label).unwrap_or_else(|| panic!("{name}: the knob {label}")).1.center();
+        let dial = at - egui::vec2(0.0, 45.0);
+        h.drag_in_steps(dial, dial + egui::vec2(0.0, if up { -400.0 } else { 400.0 }), 20);
+        let got = *in_dialog(&h).num_mut(path).unwrap();
+        assert!((got - end).abs() < end.abs() * 0.002, "{name}: {label} turned all the way is {got}, craft's effect ends at {end}");
+        h.app.dialog = None;
+        h.frames(1);
+    }
+    h.app.dialog = Some(crate::app::Dialog::Effect { effect: effect_named("Scientific Filter"), preview: false });
+    h.frames(3);
+    let r = crate::tests_app::find_role(&mut h, egui::accesskit::Role::Slider, "Order (Butterworth)").expect("the order");
+    h.drag_in_steps(r.left_center() + egui::vec2(8.0, 0.0), r.right_center() + egui::vec2(40.0, 0.0), 10);
+    assert!(matches!(in_dialog(&h), Effect::ScientificFilter { order: top::SCIENTIFIC_ORDER, .. }), "{:?}", in_dialog(&h));
+    // what is said
+    let band = crate::dsp::EqBand { kind: FilterKind::Notch, freq: 50.0, gain_db: 0.0, q: 2.0, on: true };
+    let curve = (0..9).map(|i| (50.0 * 2f32.powi(i), 0.0)).collect();
+    for (e, said) in [
+        (with(&effect_named("Multiband Compressor"), &[("x1", 1500.0)]), "stored as 1500 Hz and plays as 1000 Hz"),
+        (Effect::ParametricEq { bands: vec![band], master_db: 0.0 }, "original equalizer"),
+        (Effect::DeHum { freq: 100.0, harmonics: 3, q: 30.0 }, "original DeHummer"),
+        (Effect::FftFilter { points: curve }, "original FFT Filter"),
+    ] {
+        h.app.dialog = Some(crate::app::Dialog::Effect { effect: e, preview: false });
+        h.frames(3);
+        // (a long note is painted over several lines)
+        let texts = h.painted_texts().into_iter().map(|t| t.0.replace('\n', " ")).collect::<Vec<_>>();
+        assert!(texts.iter().any(|t| t.contains(said)), "{said}: {texts:?}");
+    }
+}
+
+/// ISSUES #925, #929, #955: in the dialog of an old session's Bit Crusher: the Rate Divide shown is
+/// the one its rate in Hz plays, and moving it puts the divide in that setting's place.
+#[test]
+fn issue925_the_dialog_of_an_old_bit_crusher() {
+    let params = [("bits", 6.0f32), ("sample_rate", 8000.0), ("noise", 30.0), ("mix", 100.0)].map(|(k, v)| (k.to_string(), v)).to_vec();
+    let pi = crate::craftfx::info("craft:bitcrusher").unwrap().params.iter().find(|p| p.id == "rate_divide").unwrap();
+    let mut h = crate::tests_app::Harness::new(false, false);
+    h.tone_file(48_000, 2, 1.0);
+    h.app.dialog = Some(crate::app::Dialog::Effect { effect: Effect::Plugin { id: "lofi".into(), name: "Bit Crusher".into(), params, state: None }, preview: false });
+    h.frames(3);
+    let r = crate::tests_app::find_role(&mut h, egui::accesskit::Role::Slider, pi.name).expect("the Rate Divide");
+    // (the value sits beside its slider, in the same row)
+    let shown = |h: &mut crate::tests_app::Harness| h.painted_texts().into_iter().any(|t| t.0 == pi.format(6.0) && (t.1.center().y - r.center().y).abs() < 12.0 && t.1.left() > r.left());
+    assert!(shown(&mut h), "8 kHz at 48 kHz is shown as {}: {:?}", pi.format(6.0), h.painted_texts());
+    h.drag_in_steps(r.center(), r.right_center() + egui::vec2(40.0, 0.0), 10);
+    let Effect::Plugin { params, .. } = in_dialog(&h) else { unreachable!() };
+    assert_eq!(params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["bits", "rate_divide", "noise", "mix"], "in its place");
+    assert!((params[1].1 - pi.max).abs() < 0.01, "the divide itself: {params:?}");
+}
+
+/// ISSUES #930: the Plug-ins panel's look at a slot that plays (a just-inserted effect) builds
+/// nothing under the engine's lock either.
+#[test]
+fn issue930_the_plugins_panel_builds_outside_the_lock() {
+    let mut h = crate::tests_app::Harness::new(false, false);
+    let id = h.tone_file(48_000, 2, 5.0);
+    h.app.play();
+    let seen = watch_lock(&h.app.engine);
+    h.app.cur_mut().unwrap().rack = vec![EffectSlot::new(rack_plugin("craft:convolution_reverb", &[]))];
+    assert!(h.app.with_live_proc(crate::rack::RackTarget::File(id), 0, true, |_| ()).is_some(), "(it plays)");
+    crate::dsp::ON_MAKE.with(|m| *m.borrow_mut() = None);
+    assert_eq!(*seen.borrow(), [("Convolution Reverb".to_string(), false)], "built once, the lock free");
+    h.app.stop();
+}
+
+/// ISSUES #918: a second effect of the same kind put in front of a ringing one is the new one: the
+/// running processor stays with its own slot.
+#[test]
+fn issue918_another_of_the_same_kind_in_front_takes_no_tail() {
+    for name in ["Reverb Classic", "Reverb"] {
+        let verb = |room: f32, mix: f32| EffectSlot::new(with(&effect_named(name), &[("room", room), ("mix", mix)]));
+        let (ringing, dry) = (verb(0.9, 1.0), verb(0.1, 0.0));
+        let ring = |slots: Option<&[EffectSlot]>| {
+            let mut c = Chain::new(std::slice::from_ref(&ringing), RATE);
+            c.process(&mut sine(400.0, -6.0, 24_000));
+            if let Some(slots) = slots {
+                c.update(slots, RATE);
+            }
+            let mut b = vec![vec![0.0f32; 9600]; 2];
+            c.process(&mut b);
+            rms_db(&b[0])
+        };
+        let (alone, both) = (ring(None), ring(Some(&[dry.clone(), ringing.clone()])));
+        assert!(alone > -40.0 && (alone - both).abs() < 0.5, "{name}: {alone:.1} dB rings on, {both:.1} dB with another in front");
+    }
+}
+
+/// ISSUES #916: a lane on a point of the Effects menu's FFT Filter, as the device plays it: every
+/// curve comes from the effect builder (one asked for at a time), and it is the one heard.
+#[test]
+fn issue916_a_lanes_curves_come_from_the_builder() {
+    let (e, path, from, to) = slow_settings().remove(0);
+    let (s, data) = lane_session(&e, path, &[(0.0, from), (1.0, to)]);
+    let mut l = LiveLane::new(&s, &data);
+    let before = crate::dsp::builder_counts().0;
+    let mut last = 0.0;
+    for k in 0..180 {
+        let (level, n) = l.block();
+        assert!(k < 20 || n == 0, "block {k}: {n} allocations");
+        last = level;
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let asked = crate::dsp::builder_counts().0 - before;
+    assert!((5..=100).contains(&asked), "{asked} curves asked of the builder while the lane moved over 94 blocks");
+    assert!((last + 6.0 - to).abs() < 1.5, "the lane's end is heard: {:.1} dB", last + 6.0);
+}
+
+/// ISSUES #921, what is left of it: no knob's end plays as another setting without a word. The
+/// Parametric Equalizer's gain goes to +40 dB and plays at most +30, the flanger's Rate goes down
+/// to 0.02 Hz and plays at 0.05, the Analog Delay's time goes down to 1 ms and plays 5.
+#[test]
+#[ignore = "ISSUES #921: fails until the gain, the rate and the delay time end where they play, or say so"]
+fn issue921_no_knobs_end_is_left_out_without_a_word() {
+    let level = |e: &Effect| rms_db(&play(e.make(RATE).as_mut(), &sine(1000.0, -60.0, 24_000), 512)[0][12_000..]);
+    let gain = |db: f32| Effect::ParametricEq { bands: vec![], master_db: db };
+    let heard = level(&gain(40.0)) - level(&gain(0.0));
+    let classic = level(&Effect::Extra(Box::new(gain(40.0)))) - level(&Effect::Extra(Box::new(gain(0.0))));
+    let mut silent = vec![];
+    if (heard - 40.0).abs() > 0.5 && crate::fxcraft::notes(&gain(40.0)).is_empty() {
+        silent.push(format!("EQ gain +40 dB plays as {heard:.1} dB (the Classic one: {classic:.1} dB)"));
+    }
+    let flanger = |rate| Effect::ChorusFlanger { flanger: true, rate, depth_ms: 3.0, feedback: 0.5, mix: 0.5 };
+    let delay = |ms| with(&effect_named("Analog Delay"), &[("time_ms", ms), ("spread_ms", 0.0)]);
+    let noise = sine(700.0, -12.0, 48_000);
+    for (what, least, near) in [("Rate 0.02 Hz", flanger(0.02), flanger(0.05)), ("Analog Delay 1 ms", delay(1.0), delay(5.0))] {
+        let out = |e: &Effect| play(e.make(RATE).as_mut(), &noise, 512);
+        if out(&least) == out(&near) && crate::fxcraft::notes(&least).is_empty() {
+            silent.push(format!("{what} plays as the next one up"));
+        }
+    }
+    assert!(silent.is_empty(), "left out without a word: {silent:#?}");
+}

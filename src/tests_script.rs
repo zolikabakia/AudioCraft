@@ -863,6 +863,40 @@ fn issue892_copied_clips_have_a_memory_limit() {
     }
 }
 
+/// ISSUES #892: a hundred or so copies of a clip with many keyframes are past the limit already (the
+/// test above, without the limit, would need many GB before it failed).
+#[test]
+fn issue892_a_few_big_copies_reach_the_limit() {
+    for how in ["c:copy(i)", "c = c:split(c.start + 0.01)"] {
+        let mut h = harness();
+        {
+            let c = &mut h.app.session.as_mut().unwrap().tracks[0].clips[1];
+            c.env = (0..20_000).map(|i| (i as f64 * 1e-4, -6.0)).collect();
+            c.curves.env_h = vec![Default::default(); 20_000];
+        }
+        let r = run(&mut h, &format!("local c = session.track(1):clips()[2]\nfor i = 1, 150 do {how} end"));
+        assert!(!r.ok && r.error.as_deref().is_some_and(|e| e.contains("clips it added need more than 64 MB")), "{how}: {r:?}");
+        assert_eq!(sess(&h).tracks[0].clips.len(), 3, "nothing applied");
+    }
+}
+
+/// ISSUES #890, #891: the same calls with texts small enough that, without their fixes, each ends
+/// some seconds late (the test above would run for hours instead of failing); and a `[set]` that
+/// holds the text's own letter, which Luau reads to its end for each one without a pause.
+#[test]
+fn issue890_891_one_call_is_short_at_smaller_sizes() {
+    for (what, code) in [
+        ("a long name", "pcall(function() session.track(1):add_effect(string.rep('a', 1500000)) end)"),
+        ("plain find", "string.find(string.rep('a', 1000000), string.rep('a', 500000) .. 'b', 1, true)"),
+        ("split", "string.split(string.rep('a', 2000000), string.rep('a', 500000) .. 'b' .. string.rep('a', 500000))"),
+        ("a set", "pcall(function() string.find(string.rep('a', 30000), '[' .. string.rep('b', 1000000) .. 'a]+$') end)"),
+    ] {
+        let (_, longest) = longest_slice(code);
+        eprintln!("{what}: held {longest:?}");
+        assert!(longest < Duration::from_millis(1500), "{what}: held {longest:?}");
+    }
+}
+
 /// ISSUES #893: a limit's error caught by `pcall` is still the end: nothing is applied.
 #[test]
 fn issue893_a_caught_limit_still_stops_the_script() {
@@ -903,6 +937,20 @@ fn issue895_a_late_script_is_never_applied() {
         assert_eq!(sess(&h).tracks[0].volume_db, 0.0, "not applied");
         assert_eq!(labels(&h).last().map(String::as_str), Some("Examples"));
     }
+}
+
+/// ISSUES #895: the time counts from when the request came in, not from when its script started: one
+/// allowed late (or held while the person dragged) is given up while its script runs.
+#[test]
+fn issue895_the_wait_counts_from_the_request() {
+    let mut h = harness();
+    let w = Wire::new(&mut h, 2, false);
+    let code = "session.track(1).volume = -9\nlocal t0 = os.clock()\nwhile os.clock() - t0 < 2 do end";
+    let a = w.send_old(&mut h, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_script", "arguments": {"code": code}}}), crate::mcp::REPLY_WAIT - Duration::from_millis(1000));
+    assert!(h.app.extra.script.is_some(), "it starts in time");
+    finish(&mut h);
+    assert!(text_of(&a).contains("stopped waiting"), "said");
+    assert_eq!(sess(&h).tracks[0].volume_db, 0.0, "not applied");
 }
 
 /// ISSUES #896: run_script passes the gate of every other tool: unknown arguments, a Save Changes
@@ -1077,6 +1125,27 @@ fn issue904_a_new_point_keeps_the_curves() {
     assert!(t.auto.pan_env.contains(&(7.5, -1.0)));
     let r = run(&mut h, "session.track(1):add_volume_point(-1, 0)");
     assert!(!r.ok, "a time before the start is refused");
+}
+
+/// ISSUES #904: a point after the last one leaves a drawn curve and a held step as they are (as
+/// reported: a small envelope, nothing else in the script).
+#[test]
+fn issue904_one_point_straightens_nothing() {
+    use crate::curves::{Interp, set_interp};
+    let mut h = harness();
+    {
+        let t = &mut h.app.session.as_mut().unwrap().tracks[0];
+        t.vol_env = vec![(0.0, 0.0), (5.0, -6.0), (10.0, -12.0)];
+        t.auto.vol_h = vec![Default::default(); 3];
+        set_interp(&t.vol_env.clone(), &mut t.auto.vol_h, 0, Interp::Bezier);
+        set_interp(&t.vol_env.clone(), &mut t.auto.vol_h, 1, Interp::Hold);
+    }
+    let before = sess(&h).tracks[0].auto.vol_h.clone();
+    let r = run(&mut h, "session.track(1):add_volume_point(30, -6)");
+    assert!(r.ok, "{r:?}");
+    let t = &sess(&h).tracks[0];
+    assert_eq!(t.vol_env.len(), 4);
+    assert_eq!(t.auto.vol_h[..3], before[..], "the curve and the hold stay");
 }
 
 /// ISSUES #906, #907, #908: what is picked by place is let go when the places change: keyframes

@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2027-01-01: 179 open issues** (8 High, 109 Medium, 62 Low; 8 open, 12 fixed in part, 159 fixed and not verified yet).
+**On 2027-01-01: 119 open issues** (0 High, 65 Medium, 54 Low; 11 open, 13 fixed in part, 95 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -11,31 +11,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | # | Category | Priority | Issue | Status | Found | Fixed |
 |---|---|---|---|---|---|---|
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
-| 913 | Audio engine | High | A pre-rendered track in a muted group stays silent after the group is unmuted | Fixed | 2026-12-30 | 2026-12-30 |
-| 914 | Audio engine | High | Bounce Track can write a silent file when the session has track groups | Fixed | 2026-12-30 | 2026-12-30 |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
-| 885 | MCP | High | An assistant's run_script without an id runs with no Allow window | Fixed | 2026-12-30 | 2026-12-30 |
-| 886 | MCP | Medium | Allow for run_script without code does not show or re-check the window's text | Fixed | 2026-12-30 | 2026-12-30 |
-| 887 | MCP | Medium | A trial run_script overwrites the Script window's text at the look-only level | Fixed | 2026-12-30 | 2026-12-30 |
-| 888 | MCP | High | A script's group colour with an __index function crashes or freezes AudioCraft | Fixed | 2026-12-30 | 2026-12-30 |
-| 889 | MCP | Medium | A read-only script run during playback moves the playhead back and renames the last undo step | Fixed | 2026-12-30 | 2026-12-30 |
-| 890 | MCP | Medium | A very long mistyped name in a script freezes the window (did_you_mean) | Fixed | 2026-12-30 | 2026-12-30 |
-| 891 | MCP | Medium | A plain string.find in a script can freeze the window for hours | Fixed | 2026-12-30 | 2026-12-30 |
-| 892 | MCP | Medium | clip:copy and split go past the script's memory limit | Fixed | 2026-12-30 | 2026-12-30 |
 | 893 | MCP | Medium | A script over the edit or print limit can still be applied when pcall catches the error | Open | 2026-12-30 |  |
-| 894 | MCP | Medium | After a script adds, moves or removes tracks, another track is selected | Fixed | 2026-12-30 | 2026-12-30 |
-| 895 | MCP | Medium | An assistant's script can be applied after its request timed out | Fixed | 2026-12-30 | 2026-12-30 |
-| 896 | MCP | Medium | run_script skips the rate limit, the argument check and the Save Changes check | Fixed | 2026-12-30 | 2026-12-30 |
-| 897 | MCP | Medium | The Allow window shows a script's code before invisible characters are made visible | Fixed | 2026-12-30 | 2026-12-30 |
-| 898 | MCP | Medium | A script's error text has no size limit | Fixed | 2026-12-30 | 2026-12-30 |
-| 899 | MCP | Low | track.group and track:send go by name: two groups or busses with one name are mixed up | Fixed | 2026-12-30 | 2026-12-30 |
-| 904 | MCP | Medium | add_volume_point and add_pan_point straighten the whole curve | Fixed | 2026-12-30 | 2026-12-30 |
-| 907 | MCP | Medium | set_track with a group moves the track but answers with the old index | Fixed | 2026-12-30 | 2026-12-30 |
-| 908 | MCP | Medium | Grouping a track from the assistant leaves rack picks on another track | Fixed | 2026-12-30 | 2026-12-30 |
-| 909 | MCP | Low | run_script is announced as harmless and safe to repeat | Fixed | 2026-12-30 | 2026-12-30 |
-| 936 | MCP | Medium | A batch that writes the script and runs it shows the wrong code in the Allow window | Fixed | 2026-12-30 | 2026-12-30 |
-| 937 | MCP | Medium | The Allow window shows track and clip names with invisible characters as they are | Fixed | 2026-12-30 | 2026-12-30 |
-| 938 | MCP | Medium | The Allow window shows list and object arguments with invisible characters as they are | Fixed | 2026-12-30 | 2026-12-30 |
 | 970 | MCP | Medium | An assistant's edit can hit the wrong track when a late file lands | Fixed | 2026-12-31 | 2026-12-31 |
 | 980 | MCP | Medium | An assistant's edit can hit the wrong track when a file fails and its track is removed | Fixed | 2026-12-31 | 2026-12-31 |
 | 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Fixed | 2026-12-31 | 2026-12-31 |
@@ -56,39 +33,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1035 | MCP | Medium | A waiting set_automation that names a setting by its label can land on another effect of the same name | Fixed | 2027-01-01 | 2027-01-01 |
 | 1036 | MCP | Medium | After the person denies an assistant's add_track, a waiting edit meant for it can change another track | Fixed | 2027-01-01 | 2027-01-01 |
 | 1037 | MCP | Low | An edit sent after one that opens a new file is refused, though the person allowed both | Fixed | 2027-01-01 | 2027-01-01 |
+| 1043 | MCP | Low | A script that sets the playhead or the selection to where it was at the start does not move it back | Open | 2027-01-01 |  |
+| 1044 | MCP | Low | The Allow window does not show the name write_script gives the script | Open | 2027-01-01 |  |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 884 | Effects and plug-ins | Low | Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes | Fixed | 2026-12-29 | 2026-12-29 |
-| 911 | Effects and plug-ins | High | Convolution Reverb builds its impulse in the audio callback for any room but the default | Fixed | 2026-12-30 | 2026-12-30 |
-| 912 | Effects and plug-ins | High | An automated level cut can play tens of dB louder than asked in several craft effects | Fixed | 2026-12-30 | 2026-12-30 |
-| 915 | Effects and plug-ins | Medium | The DeEsser cuts treble almost all the time at its default settings | Fixed | 2026-12-30 | 2026-12-30 |
-| 916 | Effects and plug-ins | Medium | Automating an FFT Filter point can overrun small audio buffers | Fixed | 2026-12-30 | 2026-12-30 |
-| 917 | Effects and plug-ins | Medium | A setting can stay at its old value after a list in an effect changes length | Fixed | 2026-12-30 | 2026-12-30 |
-| 918 | Effects and plug-ins | Medium | Adding a Classic effect in front of another Classic cuts the other one's tail | Fixed | 2026-12-30 | 2026-12-30 |
-| 919 | Effects and plug-ins | Medium | A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut | Fixed | 2026-12-30 | 2026-12-30 |
-| 920 | Effects and plug-ins | Medium | Parametric EQ bands that do not fit craft's slots are silently dropped | Fixed | 2026-12-30 | 2026-12-30 |
-| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Fixed | 2026-12-30 | 2026-12-30 |
-| 922 | Effects and plug-ins | Medium | Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
-| 923 | Effects and plug-ins | Medium | A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one | Fixed | 2026-12-30 | 2026-12-30 |
-| 924 | Effects and plug-ins | Medium | An FFT Filter curve with more than eight points loses its detail | Fixed | 2026-12-30 | 2026-12-30 |
-| 925 | Effects and plug-ins | Medium | A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again | Fixed | 2026-12-30 | 2026-12-30 |
-| 926 | Effects and plug-ins | Low | Changing an old Bit Crusher's sample rate while it plays does nothing | Fixed | 2026-12-30 | 2026-12-30 |
-| 927 | Effects and plug-ins | Medium | The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
-| 928 | Effects and plug-ins | Low | The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) | Fixed | 2026-12-30 | 2026-12-30 |
-| 929 | Effects and plug-ins | Medium | Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings | Fixed | 2026-12-30 | 2026-12-30 |
-| 930 | Effects and plug-ins | High | Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock | Fixed | 2026-12-30 | 2026-12-30 |
-| 931 | Effects and plug-ins | Medium | A Hard Limiter ceiling that jumps below -24 dB bursts louder for about 20 ms | Fixed | 2026-12-30 | 2026-12-30 |
-| 932 | Effects and plug-ins | Medium | An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve | Fixed | 2026-12-30 | 2026-12-30 |
-| 933 | Effects and plug-ins | Low | A new room or FFT curve not faded in yet is lost when the effect is made for more channels | Fixed | 2026-12-30 | 2026-12-30 |
-| 934 | Effects and plug-ins | Medium | A room or FFT curve changed while stopped is not what the next Play starts with | Fixed | 2026-12-30 | 2026-12-30 |
-| 935 | Effects and plug-ins | Low | A DeHummer lane returning to 50 or 60 Hz rings out old hum | Fixed | 2026-12-30 | 2026-12-30 |
-| 951 | Effects and plug-ins | High | A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves | Fixed | 2026-12-30 | 2026-12-30 |
-| 952 | Effects and plug-ins | Medium | Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve | Fixed | 2026-12-30 | 2026-12-30 |
-| 953 | Effects and plug-ins | Medium | An FFT Filter lane that swings quickly copies the effect on the audio thread | Fixed | 2026-12-30 | 2026-12-31 |
-| 954 | Effects and plug-ins | Medium | Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window | Fixed | 2026-12-30 | 2026-12-30 |
-| 955 | Effects and plug-ins | Medium | Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs | Fixed | 2026-12-30 | 2026-12-31 |
-| 956 | Effects and plug-ins | Medium | A reverb room or FFT curve can still be built under the engine lock when a track worker is late | Fixed | 2026-12-30 | 2026-12-31 |
+| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Fixed in part | 2026-12-30 | 2026-12-30 |
 | 965 | Effects and plug-ins | Medium | A seek while a track worker is late can play the new place through the effects from before an edit | Fixed | 2026-12-31 | 2026-12-31 |
 | 966 | Effects and plug-ins | Medium | A value a lane has already left can still be played when the slot has a second lane or its rack is edited | Fixed | 2026-12-31 | 2026-12-31 |
 | 967 | Effects and plug-ins | Medium | An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set | Fixed | 2026-12-31 | 2026-12-31 |
@@ -118,14 +68,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1040 | Effects and plug-ins | Medium | Adding a keyframe still flattens the curves beside it that never left the range | Fixed | 2027-01-01 | 2027-01-01 |
 | 1041 | Effects and plug-ins | Low | An EQ band past the default effect's bands still goes from minus infinity to 0 dB | Fixed | 2027-01-01 | 2027-01-01 |
 | 1042 | Effects and plug-ins | Low | A plug-in's setting that is not set is shown at its default, and a keyframe stores that | Fixed | 2027-01-01 | 2027-01-01 |
-| 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
-| 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
-| 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
-| 902 | Interface | Medium | The last words typed in the Script window can be missing at the next start | Fixed | 2026-12-30 | 2026-12-30 |
-| 903 | Interface | Low | The Script panel reads the Scripts folder from disk on every frame | Fixed | 2026-12-30 | 2026-12-30 |
-| 905 | Interface | Medium | A Script window screenshot overwrites the person's script draft | Fixed | 2026-12-30 | 2026-12-30 |
-| 906 | Interface | Medium | After a script runs, Delete can remove keyframes the person never picked | Fixed | 2026-12-30 | 2026-12-30 |
-| 910 | Interface | Low | sanitize lets some invisible characters through | Fixed | 2026-12-30 | 2026-12-30 |
 | 940 | Interface | Medium | Clear All Solos and Mute / Unmute All Tracks ignore track groups | Fixed | 2026-12-30 | 2026-12-30 |
 | 941 | Interface | Medium | Dropping a file on a group's header makes a new track at the bottom | Fixed | 2026-12-30 | 2026-12-30 |
 | 942 | Interface | Medium | Dragging picked clips up or down can put some on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
@@ -133,15 +75,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 944 | Interface | Medium | Clicking an open group's header also picks its hidden tracks, so Delete removes them | Fixed | 2026-12-30 | 2026-12-30 |
 | 945 | Interface | Medium | Fit all tracks can blow up the heights of folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 946 | Interface | Medium | Delete can remove automation keyframes that were folded out of sight | Fixed | 2026-12-30 | 2026-12-30 |
-| 947 | Interface | Medium | Ctrl+Enter runs the Script window's script even when the window is closed | Fixed | 2026-12-30 | 2026-12-30 |
 | 948 | Interface | Medium | Dropping several files can put the later ones on folded tracks | Fixed | 2026-12-30 | 2026-12-30 |
 | 949 | Interface | Low | The Track EQ graph in the track header is blank for some equalizer settings | Fixed | 2026-12-30 | 2026-12-30 |
 | 957 | Interface | Medium | Several files put on new tracks land in the order they finish loading | Fixed | 2026-12-30 | 2026-12-30 |
-| 958 | Interface | Medium | Holding Ctrl+Enter still runs a script that was not in sight | Fixed | 2026-12-30 | 2026-12-31 |
 | 960 | Interface | Medium | A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so | Fixed | 2026-12-31 | 2026-12-31 |
 | 961 | Interface | Medium | Files already read are lost when the session is switched or unused media closed while they wait behind a slow one | Fixed | 2026-12-31 | 2026-12-31 |
 | 962 | Interface | Medium | Waiting files are put into the session while the Save Changes question about it is up | Fixed | 2026-12-31 | 2026-12-31 |
-| 963 | Interface | Low | A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame | Fixed | 2026-12-31 | 2026-12-31 |
 | 969 | Interface | Medium | A held track knob or fader can jump to another track when a late file lands | Fixed | 2026-12-31 | 2026-12-31 |
 | 971 | Interface | Medium | A file waiting for a session put aside is lost when it is relinked from another session | Fixed | 2026-12-31 | 2026-12-31 |
 | 972 | Interface | Low | Insert into a new session asks about a mismatch with the session just made for that file | Fixed | 2026-12-31 | 2026-12-31 |
@@ -166,6 +105,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1025 | Interface | Low | On Windows, AltGr+Space or AltGr+Enter can press the button that was clicked last | Fixed | 2027-01-01 | 2027-01-01 |
 | 1030 | Interface | Medium | After the lane's Add tool, Delete can remove keyframes that are not selected | Fixed | 2027-01-01 | 2027-01-01 |
 | 1033 | Interface | Low | On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key | Fixed | 2027-01-01 | 2027-01-01 |
+| 1045 | Interface | Low | Four more invisible characters are not shown as escapes | Open | 2027-01-01 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -190,7 +130,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 332 | Checks on real hardware and software | Low | The Linux build on a real Linux desktop | Fixed in part | 2026-11-26 | 2026-12-24 |
 | 339 | Checks on real hardware and software | Low | A MIDI keyboard and a MIDI synth with the MIDI In / Out lights | Fixed in part | 2026-12-08 | 2026-12-24 |
 
-## Audio engine (3: 2 High, 1 Low)
+## Audio engine (1: 1 Low)
 
 ### - [ ] 667. Waveform overviews take 1.5 times the memory: the mean square is kept but never read (Low)
 
@@ -202,34 +142,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 `src/audio.rs:470`: craft's buckets carry a mean square (12 bytes per channel instead of 8). A 2-hour stereo file's overview is about 138 MB instead of 92 MB, and the two states the history's `peaks_cache` keeps double that. craft's builder uses `try_reserve`, so a shortage means no overview, not a crash.
 
 **Fix:** Ask craft-libs for min/max-only overviews, or drop the mean square from overviews kept in `peaks_cache`. **Test:** The overview of a known length has the expected byte size.
-
-### - [x] 913. A pre-rendered track in a muted group stays silent after the group is unmuted (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `prerender_copy` takes the track out of its group. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/app.rs:4557`: A pre-rendered track in a muted track group stays silent after the group is unmuted. `prerender_copy` clears the track's own mute, but `prerender_start` clones the session with its `track_groups`, and `snapshot_with` now mutes by group (`track_mute_solo`), so the render is silence; the group's mute is not in the cache key.
-
-**Failure:** A track with Pre-render on sits in a group whose Mute is on; the background render fills its cache with silence. The group is unmuted: the key is the same, so the silent cache is played and the track is not heard until something in it is edited.
-
-**Fix:** Set `tr.group = None` in `prerender_copy`. **Test:** the failure above, failing without the fix.
-
-### - [x] 914. Bounce Track can write a silent file when the session has track groups (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: Bounce Track flattens the groups before it sets each track's mute and solo. Test: `issue913_914_group_mutes_reach_no_kept_render_and_no_bounce`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: the test's second half asks for the bounce (undone together with #913 it fails at the first)
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/filecmds.rs:1562`: Bounce Track can write a silent file when the session has track groups. The command sets each track's own mute and solo in a copy, but the copy keeps `track_groups`, and `snapshot_with` now adds the group's mute and solo on top.
-
-**Failure:** The selected track is in a muted group, or another group is soloed: the first makes the track muted in the copy, the second makes it not soloed while a solo is on, so `audible` is false and the bounce is silence. An own mute or another track's own solo is overridden as before.
-
-**Fix:** Call `copy.flatten_track_groups()` before the loop that sets mute and solo. **Test:** the failure above, failing without the fix.
 
 ## Security and network (1: 1 Low)
 
@@ -243,123 +155,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** when the limit is reached, close the oldest connection that has not sent its token yet (or limit per peer). **Test:** four idle connections, then a real hand-over: it is taken.
 
-## MCP (42: 2 High, 35 Medium, 5 Low)
-
-### - [x] 885. An assistant's run_script without an id runs with no Allow window (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `mcp_answer` checks the message's head (`request_head`, shared with `mcp_one`) before a script starts: a notification, a null or odd id and a missing jsonrpc run nothing. Test: `issue885_a_script_without_an_id_never_runs` (through the server's queue).
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:1338`: An assistant can run an editing script without the Allow window ever showing. `mcp_waits_for_person_unchecked` skips any message with a missing or null `id`, because a notification used to run nothing, but the new `run_script` branch in `mcp_answer` starts the script without checking the id.
-
-**Failure:** "Ask me before each change" is on, at the Edit level. The client posts {"jsonrpc":"2.0","method":"tools/call","params":{"name":"run_script","arguments":{"code":"for _, t in session.tracks() do t:remove() end"}}} with no id. `mcp_waits_for_person` returns None, `mcp_answer` starts the script, and every track is deleted with no question asked.
-
-**Fix:** In `mcp_answer`, run a script only for a message with a valid string or integer id and jsonrpc 2.0 (the checks in `mcp_one`), and return None for notifications. **Test:** the failure above, failing without the fix.
-
-### - [x] 886. Allow for run_script without code does not show or re-check the window's text (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: a batch that holds run_script, script.run or script.trial is refused before anything is asked, so the code shown is always the code that runs (with #936). Test: `tests_script::issue936_no_batch_runs_a_script`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed:** 2026-12-30, 1.7.1: the Allow window shows the Script window's name and text for run_script without code (left out or null) and for `run_command script.run`, and compares it again at Allow. Test: `issue886_allow_is_for_the_text_that_was_shown`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `b591905c`: a batch that writes the script and then runs it shows the old text.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #936
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:3242`: The person can allow one script and have another one run. For `run_script` without `code`, the Allow window only says "run the script in the Script window". The re-check at Allow (line 1319) compares that same fixed sentence, so a change of the window's text in between goes unnoticed. `run_command script.run` has the same gap.
-
-**Failure:** The assistant asks for `run_script` with no code, and the Allow window appears. While it waits, the assistant sends `run_script {trial:true, code:<other script>}`, which is level 0 and never asks, and which replaces the window's text. The person clicks Allow for the script they had read, and the other script edits the session.
-
-**Fix:** Put the window's text (or its version and hash) into the description in `mcp_describe`, so it is shown and compared again on Allow. **Test:** the failure above, failing without the fix.
-
-### - [x] 887. A trial run_script overwrites the Script window's text at the look-only level (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a trial's code goes into the window only when the assistant may write there without asking (`mcp_writes_freely`); otherwise it runs and leaves the window alone. Test: `issue887_a_trial_leaves_the_window_alone`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:997`: An assistant limited to looking can overwrite the Script window's text. A trial `run_script` counts as level 0, but when it carries `code`, `script_assistant_run_code` (src/script_panel.rs:734) writes that code into the window, sets its name and may open the panel. `write_script` needs level 2 and the Allow step for the same change.
-
-**Failure:** The permission level is the read-only one and the person has a saved script open with no unsaved changes. The assistant calls `run_script {trial:true, code:"..."}`. The person's script disappears from the editor, replaced by the assistant's text, with no question.
-
-**Fix:** Write a trial's code into the window only when the level and the Allow setting would permit `write_script`; otherwise run it without touching the document. **Test:** the failure above, failing without the fix.
-
-### - [x] 888. A script's group colour with an __index function crashes or freezes AudioCraft (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: colours and points are read with raw gets, a colour before the run is held for the change, and every API function takes the run with `try_borrow` (`reading`, `editing`): an error, never a panic. Test: `issue888_metamethods_never_run_inside_the_api`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:948`: A script can crash AudioCraft, or freeze it for good, by setting a group's colour. `GroupRef`'s NewIndex takes `sh.borrow_mut()` first and then calls `color_of`, whose `t.get` runs the script's own `__index` metamethod. Any API call in there makes `sh.borrow()` panic, and mlua re-raises that panic out of `thread.resume` with nothing to catch it. A loop in there never stops, because `interrupt` returns Continue while the run is borrowed (line 286).
-
-**Failure:** `local g = session.group_tracks({session.track(1)}); g.color = setmetatable({}, {__index = function() return session.tempo() end})` panics with "already mutably borrowed" and the app closes with unsaved work. With `__index = function() while true do end end`, the window hangs forever and neither Stop nor the time limit works. A trial run does it too.
-
-**Fix:** Read the colour before borrowing, as `TrackRef` does, use raw gets in `color_of`, and use `try_borrow` with an error in the API functions. **Test:** the failure above, failing without the fix.
-
-### - [x] 889. A read-only script run during playback moves the playhead back and renames the last undo step (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a finished run is compared with the session as it was at its start; the playhead, the selection and folding are applied only where the script set them, and make no undo step (`ScriptReport::undo_step`). Test: `issue889_a_reading_script_changes_nothing_while_playing`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:1758`: A script that only reads can still change the session when it runs during playback. The playhead moves without raising `revision`, so `after.cursor != s.cursor` makes `differs` true, and the old playhead and selection are applied over the person's current ones. `session_push` then renames the person's last undo step to the script's name, or drops their Redo steps.
-
-**Failure:** The session is playing after the person moved a clip. They run a script that only prints track names over a few frames. The report says "Done: 0 change(s), one undo step", the session is marked modified, and the "Move Clip" step in History now carries the script's name. If they had just pressed Ctrl+Z, Redo is gone.
-
-**Fix:** Compare `after` with the session as it was at the start (`run.before`), apply the playhead, selection and folding only when the script itself changed them, and push an undo step only when `hist_state` differs. **Test:** the failure above, failing without the fix.
-
-### - [x] 890. A very long mistyped name in a script freezes the window (did_you_mean) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: no suggestion for a name over 64 characters, and errors shorten names (`no_such`, one helper for the five copies). Test: `issue890_891_898_long_texts_never_hold_the_window`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: the test shares its first lines with #891, whose undo hangs it; read: `did_you_mean` returns before any comparison
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:387`: A mistyped name that is very long freezes the window. `did_you_mean` runs a full edit distance in Rust over the script's string, with one allocation per character, against every track, group, effect or setting name. No interrupt runs inside it, so the time limit and Stop cannot end it.
-
-**Failure:** `session.track(1):add_effect(string.rep("a", 30000000))` compares 30 million characters with every effect name. The window hangs for minutes, also in a trial run that needs no permission.
-
-**Fix:** Skip the suggestion when the wanted name is longer than about 64 characters, and shorten the name in the error message. **Test:** the failure above, failing without the fix.
-
-### - [x] 891. A plain string.find in a script can freeze the window for hours (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a plain `string.find` and `string.split` run in AudioCraft with a linear-time search (`memchr`, already vendored) and the same results; `find`, `match`, `gmatch` and `gsub` refuse a pattern with a `[set]` whose length times the text's passes 2^28 (Luau's set loop has no pause either). Test: `issue890_891_898_...`, `issue891_searches_give_luaus_results`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the plain search undone the test hangs, as reported
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:175`: A plain text search in a script can freeze the window far past the 250 ms promise. Luau's `lmemfind`, used by `string.find(s, p, 1, true)` and by patterns without special characters, compares in a loop with no interrupt. Only the pattern matcher calls the interrupt.
-
-**Failure:** `string.find(string.rep("a", 20000000), string.rep("a", 10000000).."b", 1, true)` fits in the 64 MB limit but needs about 10 million comparisons of 10 MB each. The app hangs for hours, and Stop is never reached.
-
-**Fix:** Wrap `string.find` as `table.sort` is wrapped and refuse a plain search when the two lengths multiply past a limit; check `string.split`, `string.gsub` and `string.gmatch` for the same loop. **Test:** the failure above, failing without the fix.
-
-### - [x] 892. clip:copy and split go past the script's memory limit (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the clips a run copies or splits off may need 64 MB (`Clip::mem_bytes`, `count_clip`); past it the run stops and nothing is applied. Test: `issue892_copied_clips_have_a_memory_limit`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: not undone (it would take many GB); the error the test asks for comes only from this limit
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:889`: A script can use far more memory than its 64 MB limit. The limit covers only Luau's own state, while `clip:copy` (and `split`) adds full clips, with their envelopes and effects, to the Rust-side session copy. Only the 200,000 edit limit bounds that.
-
-**Failure:** A clip has a 2,000-keyframe volume envelope (tens of KB with its handles). `for i = 1, 199999 do c:copy(i) end` asks for many GB within the 10 s limit. The allocation fails and the app aborts, or the computer starts swapping.
-
-**Fix:** Cap the clips a run may add, or estimate the bytes each copy adds and stop the run past a limit. **Test:** the failure above, failing without the fix.
+## MCP (23: 18 Medium, 5 Low)
 
 ### - [ ] 893. A script over the edit or print limit can still be applied when pcall catches the error (Medium)
 
@@ -373,192 +169,6 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 **Failure:** `session.track(1).volume = -20; pcall(print, string.rep("x", 70000))` goes over the 64 KB output limit. The run is reported as ok and the volume change is applied, although the docs say a limit changes nothing.
 
 **Fix:** In the finished branch, report the stop reason and return no session when `run.stop` is set. **Test:** the failure above, failing without the fix.
-
-### - [x] 894. After a script adds, moves or removes tracks, another track is selected (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the selected track is found again by its id; one that is gone hands over to the one the script's copy selects. Test: `issue894_the_same_track_stays_selected`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:1654`: After a script adds, moves or removes tracks, a different track can be the selected one. The script's copy keeps `selected_track` on the right track (`delete_track`, `move_track_to`), but `apply` ignores that and only clamps the old index.
-
-**Failure:** Track 3 is selected and a script removes track 1. The selected index stays the same, so the next track down is now selected. The person's Delete Track or volume shortcut then acts on the wrong track.
-
-**Fix:** Remember the selected track's id before applying and select that id afterwards, or take `after.selected_track`. **Test:** the failure above, failing without the fix.
-
-### - [x] 895. An assistant's script can be applied after its request timed out (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the job keeps when its request arrived (`ScriptReply`); past `REPLY_WAIT` a running script is stopped and a finished one is not applied. Test: `issue895_a_late_script_is_never_applied`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:1730`: An assistant's script can be applied after the assistant was told it timed out. The Allow step may take up to 60 s and the script up to another 60 s (`WALL_LIMIT`), but the request is answered with 504 after 75 s. `script_tick` applies the result without checking how old the request is.
-
-**Failure:** The person clicks Allow after 58 s and the script needs 20 s of wall time. At 75 s the client gets "did not answer in time" and sends the script again. The first run is still applied at 78 s, and the second one doubles every edit.
-
-**Fix:** Keep `arrived` in `ScriptJob`, and stop the run without applying once `REPLY_WAIT` has passed, as `mcp_run_allowed` does. **Test:** the failure above, failing without the fix.
-
-### - [x] 896. run_script skips the rate limit, the argument check and the Save Changes check (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the checks of `mcp_call` are one function (`mcp_admit`), which `mcp_answer` calls for run_script too. Test: `issue896_run_script_passes_the_same_gate`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:1338`: `run_script` skips the guardrails every other tool passes. `mcp_answer` handles it before `mcp_call`, so the requests-per-minute limit, the refusal of unknown arguments and the refusal while a Save Changes question is open never run.
-
-**Failure:** The person is answering "Save changes?" and an assistant's `run_script` edits the session underneath, so what is saved is not what they were asked about. An assistant can also send scripts in a loop past the Preferences limit.
-
-**Fix:** Move those checks from `mcp_call` into one function and call it from `mcp_answer` too. **Test:** the failure above, failing without the fix.
-
-### - [x] 897. The Allow window shows a script's code before invisible characters are made visible (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: every text in the Allow window goes through one cleaner (`one_line`; with #937, #938). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed:** 2026-12-30, 1.7.1: `describe_call` shows code, text and every other string through `sanitize`, a script's name as one line of at most 64 characters (`script_name`), other values on one line. Test: `issue897_the_allow_window_shows_what_runs`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `b591905c`: track and clip names, and list or object arguments (#938), are still shown raw.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #937
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:3246`: The Allow window can show code that looks different from what runs. `describe_call` puts the raw `code`, `text` and `name` into the window, while `sanitize`, which makes invisible and bidirectional characters visible, runs only after Allow. The name's 64-character limit is not applied here either.
-
-**Failure:** An assistant sends code with right-to-left override characters, so a harmful line reads as a comment in the Allow window. A name with line breaks can also imitate a short harmless script, with the real code far below it. The person allows it, and the hidden code runs.
-
-**Fix:** Pass the code and text through `sanitize`, and clean and shorten the name, inside `describe_call`. **Test:** the failure above, failing without the fix.
-
-### - [x] 898. A script's error text has no size limit (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `error_text` keeps 4000 characters and says how long it was. Test: `issue890_891_898_long_texts_never_hold_the_window`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:323`: A script's error text has no size limit. Printed text stops at 64 KB, but `error(...)` can carry a string of tens of MB. It is copied into the report, the console and the assistant's answer, and the Script panel lays it out as one label.
-
-**Failure:** `error(string.rep("x", 50000000))` ends the script, and then the results view tries to lay out 50 MB of text. The window freezes or runs out of memory, and it happens again on each `get_script`, because `last_run` repeats the text.
-
-**Fix:** Shorten the message in `error_text` to a few KB. **Test:** the failure above, failing without the fix.
-
-### - [x] 899. track.group and track:send go by name: two groups or busses with one name are mixed up (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a group goes by its id (`Session::set_track_group`), a bus by its place. Test: `issue899_groups_and_busses_go_by_themselves`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:606`: Setting `track.group` to a group object can put the track in the wrong group. The setter turns the object into its name, and `op_set_track` takes the first group with that name after trimming it. `track:send(bus)` does the same with bus names (line 707).
-
-**Failure:** Two groups are both called "Drums" and the script sets `t.group = second`: the track joins the first. With two busses called "Reverb", `t:send(second_bus)` feeds the first. A bus named "None" switches the send off or gives an error.
-
-**Fix:** Use the group's id directly, and pass a bus's track index to `op_set_routing`, which already accepts one. **Test:** the failure above, failing without the fix.
-
-### - [x] 904. add_volume_point and add_pan_point straighten the whole curve (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: one keyframe goes in with `curves::insert_key` (`op_add_keyframe`); the others keep their handles, and the 2,000 limit is gone. Test: `issue904_a_new_point_keeps_the_curves`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:779`: Adding one automation point from a script straightens the whole curve. `add_volume_point` and `add_pan_point` read back only each point's time and value and send them all to `op_set_automation`, which replaces the handles, so every Bezier and hold keyframe becomes a straight line. An envelope that already holds 2,000 points also refuses the new one.
-
-**Failure:** The person drew a volume envelope with smooth curves and held steps. A script calls `t:add_volume_point(30, -6)`. All the curves and holds on that track are gone and the mix sounds different, while the change list only says "5 volume point(s)".
-
-**Fix:** Insert the point and a default handle into the envelope directly, and keep the other keyframes' handles. **Test:** the failure above, failing without the fix.
-
-### - [x] 907. set_track with a group moves the track but answers with the old index (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: set_track's answer names the track's new index, and the description says that indices can change. Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:2813`: After an assistant puts a track in a group, its next edits can hit another track. `op_set_track` may move the track to its group's place, but the answer still names the old index, and neither the answer nor the tool's description says that tracks moved.
-
-**Failure:** The assistant calls `set_track {track: 5, group: "Drums"}`, and the Drums group sits at tracks 0 to 2. The track moves to index 3 but the answer says "track 5 group". The assistant then calls `remove_track {track: 5}` or sets its volume, and a different track is deleted or changed.
-
-**Fix:** Find the track again by its id after grouping, return its new index, and say in the description that indices can change. **Test:** the failure above, failing without the fix.
-
-### - [x] 908. Grouping a track from the assistant leaves rack picks on another track (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `forget_track_picks` when set_track changed the order; also after Group Tracks, a dragged track or group, and an undo that moves tracks (the same gap). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:1687`: When an assistant groups a track, effects picked in the rack can end up belonging to another track. `set_track` with `group` reorders the tracks, but this branch never calls `forget_track_picks`, which Move Track and Duplicate Track call because rack picks are kept by track place (ISSUES #547). The `track.group` command leaves it out too.
-
-**Failure:** The person has two effects picked in the rack of track 2. An assistant groups another track, so a different track now stands at place 2. When the person selects that track, two of its effects show as picked, and Delete or Cut removes them.
-
-**Fix:** Call `forget_track_picks()` when `op_set_track` changed the track order. **Test:** the failure above, failing without the fix.
-
-### - [x] 909. run_script is announced as harmless and safe to repeat (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the `runs` annotations. Test: `issue909_run_script_is_announced_truthfully`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:891`: AI clients are told that running a script is harmless and safe to repeat. `run_script` carries the `moves` annotations (`destructiveHint: false`, `idempotentHint: true`), although a script can delete tracks and clips and adds things again on each run. `remove_track`, `remove_clip` and `add_track` use `runs` for this reason.
-
-**Failure:** A client that skips its own question for non-destructive tools runs a script that removes tracks without asking. A client that repeats idempotent calls after a lost answer runs `session.add_track("Bus")` twice, and the session gets two tracks.
-
-**Fix:** Give `run_script` the `runs` annotations. **Test:** the failure above, failing without the fix.
-
-### - [x] 936. A batch that writes the script and runs it shows the wrong code in the Allow window (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: a batch that holds run_script, script.run or script.trial is refused before anything is asked, so the code shown is always the code that runs. Test: `tests_script::issue936_no_batch_runs_a_script`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:1547`: For a batch that writes the Script window and then runs it, the Allow window shows the wrong code as what will run (#886's fix). `mcp_describe` adds the window's text as it is before the batch, but `write_script` earlier in the same batch changes that text before `run_script` (or `script.run`) reads it.
-
-**Failure:** The window holds a harmless script. An assistant sends one batch: `write_script` for lines 3-3, then `run_script` without `code`. The Allow window shows the one new line, then "run the script in the Script window" with the whole old, harmless code. The check at Allow compares the same old text and passes; the script that runs is the one with the new line 3.
-
-**Fix:** When an earlier call of the batch writes the script, show the text that write leaves, or refuse running the window's text in the same batch as a write. **Test:** the failure above, failing without the fix.
-
-### - [x] 937. The Allow window shows track and clip names with invisible characters as they are (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: track, clip, effect and file names go through the cleaner the code uses (`one_line`). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:1518`: The Allow window can still show text with invisible or direction-turning characters (#897). `describe_call` now escapes the assistant's arguments, but `mcp_describe` adds the track name here, and the clip name just below, as they are; names only lose control characters, not U+202E or zero-width ones.
-
-**Failure:** A session from elsewhere has a track or clip name holding U+202E. An assistant asks for `remove_track` on it: the window appends the raw name, so the rest of that line is drawn reversed and the person does not read what they allow. The #897 test uses a demo track with a plain name, so it passes.
-
-**Fix:** Pass those names through `script_panel::sanitize` too. **Test:** the failure above, failing without the fix.
-
-### - [x] 938. The Allow window shows list and object arguments with invisible characters as they are (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: lists and objects, their argument names and ids that name nothing go through the same cleaner (`one_line`). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/mcp.rs:3369`: An assistant can still put direction-turning or invisible characters into the Allow window through a list or object argument (#897). `shown_value` sanitizes only an argument that is itself a string; anything else is printed with `v.to_string()`, which keeps U+202E and zero-width characters inside nested strings and keys. `key_spec` ignores keys it does not know, so such a call also runs.
-
-**Failure:** An assistant calls `set_automation` with keyframes such as `{"seconds": 0, "value": -60, "\u202e...": 1}`. The unknown key is printed raw, so the rest of the line, with the other keyframes, the parameter and the track, is drawn reversed. The person allows it, `key_spec` skips the extra key and the keyframes are written.
-
-**Fix:** Pass the text of every value, and the argument names, through `sanitize`. **Test:** the failure above, failing without the fix.
 
 ### - [x] 970. An assistant's edit can hit the wrong track when a late file lands (Medium)
 
@@ -872,6 +482,30 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** See #1031: the file the assistant's own allowed edit opened is what the next one means; the window names the file, so the person sees it. **Test:** the failure above, failing without the fix.
 
+### - [ ] 1043. A script that sets the playhead or the selection to where it was at the start does not move it back (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/script.rs`, `script_finish`/`apply` compare the value at the end with the value at the start.
+
+**Failure:** The playhead is at 0. A script that runs for some seconds during playback ends with `session.set_playhead(0)`: the playhead stays where playback moved it (12.5 s), and the answer says that nothing was changed. The same for a selection. Seen with a temporary test.
+
+**Fix:** Remember in `Run` that the script set it, and apply it then, whatever its value. **Test:** the failure above, for the playhead and for the selection, failing without the fix; #889's test (a script that only reads) still passes.
+
+### - [ ] 1044. The Allow window does not show the name write_script gives the script (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`src/mcp.rs`, `describe_call`: `write_script`'s `name` is left out, although it renames the script in the Script window and lets go of its saved file. (From reading, not tried.)
+
+**Failure:** The person has "Chorus" open in the Script window. The assistant sends write_script with the name "Verse": the Allow window shows only the text, and after Allow the window's script is called "Verse" and is no longer the saved file.
+
+**Fix:** Show the name, made visible as script names are elsewhere (`script_name`). **Test:** the window's text holds the name, also one with an invisible character, failing without the fix.
+
 ## Files: open, import, export (2: 2 Low)
 
 ### - [x] 680. ARM64 Linux is offered the amd64 FFmpeg build (Low)
@@ -899,17 +533,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** (1) Compare `std::path::absolute()` forms with `library::same_path`; test a relative given path with the absolute queued one. (2) Make the step fail when `opened.txt` stays empty (drop continue-on-error). **Check:** (1) fails without the change; (2) the step passes on both macOS runners.
 
-## Effects and plug-ins (60: 4 High, 41 Medium, 15 Low)
-
-### - [x] 884. Feature: AudioCraft's own effects back as "<Name> Classic" (1.6.0: "Extra") beside craft's, with notes (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-29, 1.6.0: 25 Extras (`src/fxextra.rs`, `Effect::Extra`): 1.4.0's code for each, its settings (the Reverb's Width, the Tube-modeled Compressor's Drive, the Guitar Suite's Tone, the Hiss Reduction's Above) kept with craft's effect again when a session is saved; under each counterpart in the Effects menu and the rack's list, with commands, scripts, MCP; a note on both in the dialog, rack window and menu tooltip (one table, `fxextra::EXTRAS`, docs/CRAFT-LIBS.md tested against it); Use the Extra Version (dialog, rack window, slot menu, `rack.use_extra_version`, one undo step, lanes kept). Tests: `extra_effects_sound_as_1_4_0_did` (87 cases rendered by b4899030, bit-exact on Windows x86_64), `fxextra::tests::*` (pairs, notes, commands, docs, wild values, the 1.0.6 fixture, sessions, the switch and its undo), the 1.4.0 tests of that code (`fxextra::old_tests`), `sessions_with_old_effect_settings_save_and_open` (nothing dropped now).
-- **Note:** 2026-12-29, 1.7.0: renamed "Classic" by the person (stored form and command ids kept; "<Name> Extra" still read); Classic versions of Dynamics, Dynamics Processing and Single-band Compressor added (golden: 15 more cases rendered by b4899030). Found while doing so and fixed in our mapping (`fxcraft::makeup_before_limit`, test `dynamics_makeup_comes_before_the_limit`): since 1.5.0 the Dynamics' negative make-up played up to 30 dB louder and the Dynamics Processing's make-up came after its limit. Also fixed: lanes moved by Use the Classic Version stopped playing (`use_the_extra_version_is_one_step_and_keeps_the_lanes` now checks they play). 1.6.0's own release failed on GitHub's Linux test run (job 162549601296): `tests_script::library_calls_never_hold_the_window_long` (1.4.0's test, not this feature) demanded that a gsub over 4 MB runs to its end, but on GitHub's slower runner it took over 260 ms and the script limit stopped it, as designed (found from the log the person pasted). The test now asks usual sizes to work and lets the biggest end or reach the limit (nothing else). Two full WSL runs: 5fbd7adf, 1234 passed and a WSL-only converter failure (it trusts no file on the 9p-mounted F: drive); the 1.7.0 code run from WSL's own disk, 1237 passed.
-- **Found:** 2026-12-29, version 1.5.0 (asked for by the person; a new feature, not a bug)
-
-The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you add back the other effects but with notes? like reverb extra?". Craft's effects keep their names and stay the default; AudioCraft's own come back as "<Name> Extra", each with a short plain note on both versions saying how they differ. Left out: the effects that sound about the same at their defaults, and the SoundCraft Ring Modulator and Bit Crusher (SoundCraft's code, not AudioCraft's).
-
+## Effects and plug-ins (31: 21 Medium, 10 Low)
 
 ### - [x] 363. Space in a JUCE plug-in's own text box still starts playback (Low)
 
@@ -928,132 +552,14 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** also hand Space to an editor whose window answers WM_GETDLGCODE with DLGC_WANTCHARS, or note the limit. **Test:** `is_text_field` with a JUCE class and DLGC_WANTCHARS; a real JUCE plug-in check.
 
-### - [x] 911. Convolution Reverb builds its impulse in the audio callback for any room but the default (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: what an effect needs built (`dsp::Ready`: a reverb's room, an FFT curve) is worked out before the engine lock is taken and only put in place under it, for the rack, the effect dialog, the plug-in dock, the mix and Play. (with #930) Test: `tests_fxcraft::issue911_a_room_is_ready_before_it_plays`, `tests_fxcraft::issue930_nothing_is_built_under_the_engines_lock`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed:** 2026-12-30, 1.7.1: a Convolution Reverb plays one silent frame where it is made (`craftfx::settle`), so its impulse is worked out there; another room is built off the audio thread and faded in (`CraftFx::hand_over`), never set in place. The rack's own craft Convolution Reverb plug-in is made ready the same way. Test: `tests_fxcraft::issue911_a_room_is_ready_before_it_plays`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `b591905c`: the impulse is built while the engine lock is held, so the callback can still miss it.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #930
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:321`: A Convolution Reverb on any room but the default builds its impulse inside the audio callback. `CraftFx::new` creates craft's reverb with impulse 1, then `take` sets the saved room, which only marks it dirty; `fx.reset()` does not rebuild, so the first `process` generates the impulse and its FFTs.
-
-**Failure:** A session saved with room Cathedral (kind 4) is played, or the room is changed in the dialog during playback: the first block generates a 3.5 s stereo impulse and up to about 1,400 FFTs in the callback, far longer than a 256-frame buffer, so there is a dropout. It repeats after each Stop, as `Chain::flush` makes the effect again.
-
-**Fix:** Build it off the audio thread (run one silent block and reset in `CraftFx::new`, and make `take` return false when `impulse` changes so a fresh processor is built). **Test:** the failure above, failing without the fix.
-
-### - [x] 912. An automated level cut can play tens of dB louder than asked in several craft effects (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: a lowered limit holds the old gain until the limiter's own delay has passed, with glides in dB (`fxcraft::Rest`; with #931). Test: `tests_fxcraft::issue931_a_lowered_limit_bursts_nowhere`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed:** 2026-12-30, 1.7.1: what craft's range can't hold plays as a gain of `CraftFx`'s own before or after the effect (`BEFORE`, `AFTER`), gliding over 20 ms: Hard Limiter boost and ceiling, both equalizers' master, Scientific gain, Multiband, Tube and Single-band output, Dynamics make-up and limit, and the Mastering's maximizer (not in the report, the same fault). Multiband's Output Gain now also plays its last 6 dB. Test: `tests_fxcraft::issue912_a_level_cut_is_as_deep_as_asked`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `b591905c`: settled levels are right; the glide to them can burst louder for about 20 ms.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #931
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:108`: An automated level cut can play tens of dB louder than asked, the fault 1.7.0 fixed only for the two Dynamics. Lanes for these settings run -60..24 dB, but craft clamps Hard Limiter input boost at 0 and ceiling at -24, Graphic EQ master at -24 (line 267), Parametric EQ master at -30 (80), Multiband output at -18 (216), Tube output (242) and Scientific gain (300) at -30, and Dynamics output and limit at -30 (438-439).
-
-**Failure:** A 1.4.0 session fades a track with a Graphic Equalizer master lane down to -60 dB: it now stops at -24 dB, 36 dB louder. A Hard Limiter Input Boost lane at -20 dB plays at 0 dB, 20 dB louder.
-
-**Fix:** Apply what craft's range cannot hold as an extra gain in `CraftFx`, or give these lanes craft's range. **Test:** the failure above, failing without the fix.
-
-### - [x] 915. The DeEsser cuts treble almost all the time at its default settings (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the threshold goes over 18 dB higher (a level of the sibilance as heard at the usual -18 dBFS, against craft's own scale): the default -30 is craft's default -12. Ordinary sound loses 0.5 dB of treble in the test where it lost 6.3. The knob covers what craft plays (-58..-18 dB); stored values stay as they are. Test: `tests_fxcraft::issue915_the_deesser_takes_sibilance_only`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:202`: The DeEsser cuts treble almost all the time at its default settings. Our threshold was an absolute level of the sibilance band in dBFS; craft's is the band's level relative to the whole signal, and the stored number is passed over unchanged.
-
-**Failure:** Default threshold -30: craft ducks whenever the band above 6.5 kHz is within 30 dB of the full signal and above -70 dBFS, which is most speech and music, so up to 10 dB of treble goes even on quiet material that 1.4.0 left alone. The knob's -60..-40 all play as -40.
-
-**Fix:** Convert the threshold to craft's relative scale (or change the default), or keep the 1.4.0 DeEsser as a Classic. **Test:** the failure above, failing without the fix.
-
-### - [x] 916. Automating an FFT Filter point can overrun small audio buffers (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a moved point never sets craft's curve on the audio thread: the effect builder makes the new curve and it fades in (`heavy`, `CraftFx::retune_mut`), nothing allocated or freed there; an offline render still sets it in place, exactly (`Processor::update_here`). Test: `tests_fxcraft::issue916_a_moving_curve_is_built_elsewhere`, `issue800_live_effects_with_moving_lanes_allocate_nothing`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:458`: Automating an FFT Filter point can overrun small audio buffers. `take` calls craft's `set_param` for each changed value, and each call works out the whole curve again (a sort, log2 and powf for each of 1,025 bins at 48 kHz, more at higher rates). Moving one point also moves the filled-in points around it, so this happens several times a block, up to 16.
-
-**Failure:** A lane on `points.1.0` (frequency) or `points.1.1` (gain) moves during playback at 64-128 frames, worse at 192 kHz: thousands of log/pow evaluations with sorting run in every callback and the sound drops out.
-
-**Fix:** Set all points in one step with one recompute, or mark the curve dirty and compute it once per block. **Test:** the failure above, failing without the fix.
-
-### - [x] 917. A setting can stay at its old value after a list in an effect changes length (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `take` drops what it holds past the settings sent. Test: `tests_fxcraft::issue917_no_setting_stays_behind_when_a_list_changes`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:551`: A setting can stay at its old value after an edit that changes a list's length. `take` caches sent values by position; when a shorter list sends fewer values, the cache's tail keeps stale entries, and a later longer list with the same tail value is skipped as already sent.
-
-**Failure:** Notch Filter with 2 notches, Q 12 (width 0); remove a notch, set Q 60 (width 2); jump back in History or load a preset to 2 notches and Q 12 in one step. Position 10 still says width 0, so craft keeps width 2 (Q 50) while the dialog shows Q 12.
-
-**Fix:** Clear the entries past `i` after each `take`, or cache by parameter id. **Test:** the failure above, failing without the fix.
-
-### - [x] 918. Adding a Classic effect in front of another Classic cuts the other one's tail (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: every slot takes its own instance (by uid) first, then the others look for one; two Classic effects are the same only when their effects are (`Effect::same_kind`). Test: `tests_fxcraft::issue918_a_classic_in_front_keeps_the_next_ones_tail`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with both undone the tail is cut and the test fails (either alone already keeps it)
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/dsp.rs:4902`: Adding a Classic effect in front of another Classic cuts the other one's tail. In `Chain::update_slots`, `same` compares only the outer enum kind, and every Classic is `Effect::Extra`, so a new slot takes the running processor of a different Classic, cannot use it and drops it.
-
-**Failure:** A Reverb Classic is ringing; a Delay Classic is inserted before it. The Delay slot takes the reverb's processor, `update` and `retune` fail and it is dropped, then the Reverb slot finds its own gone and is made new: the tail stops with a click.
-
-**Fix:** Compare the inner effects of two `Extra`s here and at line 4934, and give instances with a matching uid their processors first. **Test:** the failure above, failing without the fix.
-
-### - [x] 919. A Dynamics limit can be passed for some milliseconds when the make-up becomes a cut (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: craft's limiter threshold follows the gain after it while that glides, in steps of 32 frames (`CraftFx::follow_limit`). Test: `tests_fxcraft::issue919_the_limit_holds_while_settings_jump`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:439`: A Dynamics limit can be passed briefly when the make-up goes from 0 or more to a cut. `makeup_before_limit` raises the limiter threshold by the cut, which craft applies at once, while the matching output cut glides over 20 ms.
-
-**Failure:** Limit -20 dB, make-up moved from 0 to -24 dB by a preset, a stepped lane or a script on loud material: the ceiling jumps to 0 dB while the output is still near 0 dB, so a burst up to 20 dB over the limit is heard for some milliseconds.
-
-**Fix:** Glide both together, for example apply the cut as a gain before the limiter instead of raising the threshold. **Test:** the failure above, failing without the fix.
-
-### - [x] 920. Parametric EQ bands that do not fit craft's slots are silently dropped (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: bands craft has no slot for (a notch or band-pass, a second pass filter or shelf, a sixth peak) make the whole equalizer play on AudioCraft's original one (`kept_original`), its curve drawn, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:66`: Parametric EQ bands that do not fit craft's nine slots are silently dropped. The `_ => {}` arm skips a second high-pass, low-pass or shelf, a sixth peak, and every Notch and Band Pass band, all of which 1.4.0 played.
-
-**Failure:** An older session or a script holds an EQ with a Notch band at 50 Hz or six peaks: it opens without an error, the band is still listed, and it no longer does anything.
-
-**Fix:** Play the bands left over with our own biquads (or keep the 1.4.0 equalizer for such settings), and say so in the dialog. **Test:** the failure above, failing without the fix.
-
 ### - [x] 921. Several effect knobs go past what craft plays (Medium)
 
-- **Status:** Fixed
+- **Status:** Fixed in part
 - **Fixed:** 2026-12-30, 1.7.1: the dialogs of craft's versions end where craft's effects do (`fxcraft::top`: Multiband splits, DeEsser frequency, threshold and reduction, flanger Width, Scientific order, noise Reduce By, Guitar Suite cabinet), and the dialog tells about a stored value past them (delay times and attacks too). The Classic versions keep 1.4.0's ranges. Test: `tests_fxcraft::issue921_knobs_end_where_crafts_effects_do`.
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: the knobs and notes that were fixed hold (new test `issue921_the_dialogs_knobs_stop_where_craft_does`), but three knob ends still play as another setting and nothing says so. (1) Parametric Equalizer, the gain bar and a stored value: goes to +40 dB (`src/equi.rs:482`), plays +30 (`src/fxcraft.rs:133`), so a 1.4.0 session at +40 is 10 dB quieter; fix: let `output` take a top of 40 here, the rest goes to the gain after the effect already. (2) Chorus/Flanger Rate: goes down to 0.02 Hz, plays 0.05. (3) Analog Delay time: goes down to 1 ms, plays 5. Fix for both: end craft's knob there and add a note for lower stored values (`notes`, `src/fxcraft.rs:487`, knows upper ends only). Failing test, ignored until then: `issue921_no_knobs_end_is_left_out_without_a_word`.
+- **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 
 `src/fxcraft.rs:208`: Several knobs still go past what craft plays, so part of their travel does nothing and older settings change. Multiband Low/Mid goes to 2000 Hz (craft stops at 1000), Mid/High to 16000 (8000), Output Gain to 24 dB (18); also DeEsser frequency 16000 (12000) and Max Reduction 40 (24), flanger Width 20 ms (4.7), Scientific Filter order 16 (12), noise Reduce By 60 dB (40), and delay times stored over 2000 ms.
@@ -1061,314 +567,6 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 **Failure:** A 1.4.0 session with Multiband splits at 1500 Hz and 12 kHz plays with splits at 1000 Hz and 8 kHz while the dialog shows 1500 and 12000.
 
 **Fix:** Give craft's versions craft's ranges in the dialogs and tell the user when a stored value is cut. **Test:** the failure above, failing without the fix.
-
-### - [x] 922. Effects on files with more than two channels may be made anew in the audio callback (unconfirmed) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: confirmed: nothing prepared the chain again after a flush. The chain keeps its channel count and makes every processor ready for it (`Chain::make`): after a Stop, an edit and a rate change. Test: `tests_fxcraft::issue922_a_stop_keeps_the_channels_ready`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:605`: A file with more than two channels may make its craft effects anew inside the audio callback. `CraftFx` is always built for 2 channels and `process` calls `remake`, which allocates and builds the whole effect; `Chain::flush` replaces processors through `make` without calling `prepare` for the file's channel count. The Loudness Meter does the same for mono or many channels (src/fx3.rs:151).
-
-**Failure:** A 5.1 file with a rack Reverb is played, stopped (flush) and played again: the first block builds new reverb lines in the callback. A mono file with a Loudness Meter builds a new meter there.
-
-**Fix:** Have the chain remember its channel count and call `prepare` in `flush`; first check that callers do not already prepare again after a flush, which this review did not establish. **Test:** the failure above, failing without the fix.
-
-### - [x] 923. A DeHummer set to another frequency than 50 or 60 Hz notches the wrong one (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: any frequency but 50 and 60 Hz plays on 1.4.0's own notches, side by side with craft's (`HumFilter`): it changes between them with a fade, so lanes on the frequency stay and never restart it (instead of leaving it out of the lanes, which would have stopped saved ones). Test: `tests_fxcraft::issue923_the_hum_frequency_sweeps`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:164`: A DeHummer set to another frequency now notches the wrong one. Anything from 55 Hz up plays as 60 Hz and the rest as 50, while 1.4.0 notched the stored frequency, and `freq` is still offered as a 20-20000 Hz lane.
-
-**Failure:** A session, script or lane sets the DeHummer to 100 Hz: 60, 120, 180 Hz are notched and the 100 Hz hum stays.
-
-**Fix:** Play other frequencies with our own notches, and leave `freq` out of the lanes for craft's version. **Test:** the failure above, failing without the fix.
-
-### - [x] 924. An FFT Filter curve with more than eight points loses its detail (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: a curve of more than eight points plays on AudioCraft's original FFT Filter, and the dialog says so. Test: `tests_fxcraft::issue920_923_924_nothing_is_left_out_without_a_word`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with `kept_original` undone the test fails (at its first case, #920)
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:480`: An FFT Filter curve with more than eight points loses its detail. `fft_points` reads such a curve at eight evenly spaced frequencies, so a narrow dip or peak between them disappears.
-
-**Failure:** A curve of 9 points (the curve editor adds points without a limit) with a -40 dB dip at 1 kHz between 900 and 1100 Hz: none of the eight sample frequencies falls in the dip and it is not applied.
-
-**Fix:** Pick the eight points that keep the curve closest, or set craft's bins from the full curve, and tell the user when points are lost. **Test:** the failure above, failing without the fix.
-
-### - [x] 925. A Rate Divide set on an older session's Bit Crusher is lost when the effect is built again (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: a Rate Divide is written in Hz into the entry the older session already has, so the places of its lanes stay (`craftfx::save_value`; with #929). Test: `tests_fxcraft::issue929_a_rate_divide_leaves_the_lanes_alone`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed:** 2026-12-30, 1.7.1: a Rate Divide replaces the old rate in Hz, in the running effect and in the saved settings when it is moved; the dialog shows the divide that plays (`craftfx::saved_value`). Test: `tests_fxcraft::issue925_926_an_old_bit_crushers_rate`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `b591905c`: the fix removes an entry from the parameter list, so lanes by position point at other settings.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #929
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/craftfx.rs:205`: A Rate Divide set on a Bit Crusher from an older session is lost when the effect is built again. The slot's stored settings keep the old `sample_rate` beside the new `rate_divide`; `PluginProc::new` sets both, then `prepare` turns `sample_rate` into `rate_divide` and overwrites the user's value. The dialog also shows the default 4 until the knob is moved, not the divide that plays.
-
-**Failure:** A pre-1.5.0 session has the Bit Crusher at 8 kHz; Rate Divide is turned to 2 during playback and heard. The export, or the reopened session, builds the effect again and plays divide 6, while the dialog shows 2.
-
-**Fix:** Rewrite the stored settings once on opening (Hz to divide, `sample_rate` removed), or let an explicit `rate_divide` win. **Test:** the failure above, failing without the fix.
-
-### - [x] 926. Changing an old Bit Crusher's sample rate while it plays does nothing (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the old rate in Hz is heard at once and worked out again at another device rate. Test: `tests_fxcraft::issue925_926_an_old_bit_crushers_rate`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/craftfx.rs:233`: Changing an old Bit Crusher's sample rate while it plays does nothing. `set_param("sample_rate")` only stores the Hz value and returns true; it becomes `rate_divide` at the next `prepare`, which also takes it away, so a later change of device rate keeps the old divide.
-
-**Failure:** A pre-1.5.0 session has a lane on the Bit Crusher's sample rate: the lane moves but the sound stays. With 8 kHz stored, going from 48 to 96 kHz output keeps divide 6 and plays at 16 kHz.
-
-**Fix:** Remember the prepared rate, convert at once, and keep the Hz value for the next `prepare`. **Test:** the failure above, failing without the fix.
-
-### - [x] 927. The rack plug-in Convolution Reverb still builds its impulse in the audio callback when its room changes while playing (unconfirmed) (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3 (#951): a lane on the plug-in's room or curve allocates nothing in the callback and is heard while it moves; exports take each value at its block (#952). Test: `tests_fxcraft::issue951_a_moving_lane_on_a_plugins_slow_setting`, `tests_fxcraft::issue952_an_export_follows_a_plugins_lane`
-- **Fixed before, in part:** 2026-12-30, 1.7.2: confirmed in the code; the rack's Convolution Reverb and FFT Filter plug-ins hold craft's effect as the built-in ones do and get a new room or curve built off the audio thread. Test: `tests_fxcraft::issue927_a_plugins_room_is_built_elsewhere`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: a lane on a rack reverb's room or an FFT Filter plug-in's curve still allocates in the callback and is not heard while it moves; exports lag (#952).
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #951
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/craftfx.rs` (`craft:convolution_reverb`): #911 fixed the effect in `src/fxcraft.rs`; the rack plug-in version still rebuilds its impulse in the callback.
-
-**Failure:** the plug-in's room, size or damping is moved during playback: the impulse and its FFTs are made in the callback, and the sound can drop out.
-
-**Fix:** Use #911's way here too: build the new processor off the audio thread and fade it in. **Test:** a room change while processing makes no impulse in the callback.
-
-### - [x] 928. The DeEsser window's curve is always drawn 24 dB deep, whatever Max Reduction says (unconfirmed) (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: confirmed in the code; the graph is drawn from `dsp::deesser_curve`, which takes Max Reduction. Test: `tests_fxcraft::issue928_the_deessers_graph_follows_max_reduction`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (reported by the 1.7.1 fix run, not checked by the review session)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/dsp.rs` (the DeEsser's window): the curve is drawn at a fixed -24 dB, since the first version.
-
-**Failure:** Max Reduction is set to 6 dB: the curve still shows 24 dB.
-
-**Fix:** Draw the curve to the set Max Reduction. **Test:** the curve's depth follows the setting.
-
-### - [x] 929. Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3 (#955): the divide itself is kept, so it is the same one on every device. Test: `tests_fxcraft::issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone`
-- **Fixed before, in part:** 2026-12-30, 1.7.2: a Rate Divide is written in Hz into the entry the older session already has, so the places of its lanes stay (`craftfx::save_value`). Test: `tests_fxcraft::issue929_a_rate_divide_leaves_the_lanes_alone`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: the divide is stored in Hz at the session's rate, so another device rate plays another divide.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #955
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/craftfx.rs:219`: Moving Rate Divide on an old Bit Crusher redirects the slot's automation lanes to other settings (#925). `save_value` removes `sample_rate` from the middle of the plug-in's parameter list, but plug-in lanes address parameters by position (`p.N`, `src/dsp.rs:888` and `:948`), so every later parameter shifts by one.
-
-**Failure:** A pre-1.5.0 session holds a Bit Crusher with [bits, sample_rate, noise] and a lane on noise (`p.2`). The person turns Rate Divide once: the list becomes [bits, noise, rate_divide], so the noise lane now drives Rate Divide with noise values and overwrites what was just set. A lane on `sample_rate` (`p.1`) now writes Hz values into noise.
-
-**Fix:** Replace the `sample_rate` entry in place, or rewrite the lanes' paths when an entry goes. **Test:** the failure above, failing without the fix.
-
-### - [x] 930. Changing the Convolution Reverb's room or an FFT curve in a rack or dialog can still drop out: built under the engine lock (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3 (#956): with a track worker late nothing is built under the lock either: the sync waits for the next frame. Test: `tests_review::issue956_a_sync_that_could_not_ask_waits`
-- **Fixed before, in part:** 2026-12-30, 1.7.2: what an effect needs built (`dsp::Ready`: a reverb's room, an FFT curve) is worked out before the engine lock is taken and only put in place under it, for the rack, the effect dialog, the plug-in dock, the mix and Play. Test: `tests_fxcraft::issue930_nothing_is_built_under_the_engines_lock`, `tests_fxcraft::issue930_takes_says_what_update_does`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: with a track worker late at that moment, the impulse is still built under the engine lock.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #956
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/app.rs:5038`: #911 is only half solved: changing the Convolution Reverb's room in a file rack or effect dialog during playback can still drop out. The impulse is now built on the interface thread, but while it holds the engine lock (`set_rack` here, `set_preview` at `src/dialogs.rs:1466`, `sync_mix_chains` at `src/app.rs:4480`), and the audio callback gives up on a lock it does not get in time. Dragging an FFT Filter point now builds a whole new processor per frame under the same lock.
-
-**Failure:** A file plays through a rack Convolution Reverb and the room is set to Cathedral. `Chain::update` calls `make`, and `CraftFx::settle` works out the 3.5 s impulse and its FFTs with the engine lock held. The callback misses the lock and `fade_from_tail` plays silence, which is the dropout #911 describes. The test only times `process` and `retune_mut`, so it does not see this.
-
-**Fix:** Build the fresh processors before taking the lock, then swap them in under it. **Test:** the failure above, failing without the fix.
-
-### - [x] 931. A Hard Limiter ceiling that jumps below -24 dB bursts louder for about 20 ms (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: a lowered limit holds the old gain until the limiter's own delay has passed, with glides in dB (`fxcraft::Rest`). Test: `tests_fxcraft::issue931_a_lowered_limit_bursts_nowhere`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:159`: A Hard Limiter ceiling that jumps below -24 dB makes quiet sound burst louder for about 20 ms (#912's fix). `BEFORE` and `AFTER` are reciprocal gains, but each glides in a straight line in amplitude, so their product is far above 1 halfway through; craft's 5 ms look-ahead sits between them and shifts them further. The Dynamics limit below -30 dB has a milder form of this.
-
-**Failure:** A preset or a stepped lane moves the ceiling from -24 to -60 dB over material at -60 dBFS. `before` goes 1 to 63 and `after` 1 to 0.016; at the midpoint they are about 32 and 0.51, a product of about 16, so the sound jumps by about 24 dB and falls back. Raising the ceiling again gives the same burst. The #912 test only measures settled levels.
-
-**Fix:** Glide the pair as one value, in dB or with one gain the reciprocal of the other, and delay `AFTER` by the effect's latency. **Test:** the failure above, failing without the fix.
-
-### - [x] 932. An FFT Filter lane that returns to its value during a rebuild can stay on the wrong curve (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3 (#953): the build a lane has left is waited for and its answer not played. Test: `tests_fxcraft::issue953_fast_swings_while_a_build_is_out`
-- **Fixed before, in part:** 2026-12-30, 1.7.2: setting a value again forgets the rebuild that is under way for another one (`Chain::automate`). Test: `tests_fxcraft::issue932_a_late_curve_is_not_taken_back`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: a lane swinging faster than the builder answers copies the effect on the audio thread.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #953
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/dsp.rs:4595`: An FFT Filter lane that returns to its earlier value while a rebuild is out can stay on the wrong curve. `CraftFx::update` refuses the moved value, so a build is requested; when the lane goes back, `update` succeeds because `sent` still holds the old curve, but the outstanding request is not cancelled and its answer is still taken.
-
-**Failure:** A lane on `points.1.1` holds 0 dB, steps to -30 dB for a block or two, then returns to 0 dB before the builder answers. `automate` returns Some(true) for 0 dB and `auto_last` becomes 0. Then the -30 dB processor arrives as the latest answer and fades in. The lane holds still, so it is never applied again and the filter keeps cutting 30 dB until the lane moves.
-
-**Fix:** Clear `asked` and `replaced` for the slot when `automate` succeeds in place, so the late answer is dropped. **Test:** the failure above, failing without the fix.
-
-### - [x] 933. A new room or FFT curve not faded in yet is lost when the effect is made for more channels (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: an effect made again for more channels is made from the newest settings, the ones not faded in yet included. Test: `tests_fxcraft::issue933_more_channels_keep_the_newest_room`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:859`: A new room or FFT curve that has not faded in yet is lost when the effect is made again for more channels. `remake` copies the parameters of `self.fx`, which is still the old effect, and `settle` then drops `next` and `waiting`, while `sent` already says the new value.
-
-**Failure:** Playback is stopped and the Convolution Reverb's room is changed; nothing is processed, so the new room stays in `next`. The file then becomes a 5.1 file with the same rack settings, and `prepare_chains` calls `prepare(6)`, which remakes the effect from the old room. `sent` matches the dialog, so no later update corrects it: the old room plays until the effect is flushed or changed.
-
-**Fix:** In `remake`, copy from the newest of `waiting`, `next` and `fx`, or set every parameter again from the settings. **Test:** the failure above, failing without the fix.
-
-### - [x] 934. A room or FFT curve changed while stopped is not what the next Play starts with (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: while stopped, the new effect is taken whole instead of waiting for a fade nothing plays. Test: `tests_fxcraft::issue934_play_starts_with_what_was_set`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:1015`: A room or FFT curve changed while playback is stopped is not what the next Play starts with. The swap only advances while blocks are processed, so the old effect stays in front, and `play` flushes the chains only when the position moved. Several edits play one after another: the first one fades in, then the last.
-
-**Failure:** With playback stopped, an FFT Filter point is dragged from 0 to -30 dB, then Play is pressed at the same position. The first latency plus 1024 frames (about 60 ms) play the old curve, then the first drag step's curve fades in, and only after another such stretch is the final curve heard. 1.7.0 set the values in place.
-
-**Fix:** When the engine is not playing, take the fresh processor whole instead of queueing a fade, or flush pending swaps on Play. **Test:** the failure above, failing without the fix.
-
-### - [x] 935. A DeHummer lane returning to 50 or 60 Hz rings out old hum (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.2: the filter craft's hum remover rested on is cleared when it comes back. Test: `tests_fxcraft::issue935_no_old_hum_rings_out`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/fxcraft.rs:1087`: When a DeHummer lane returns to 50 or 60 Hz, craft's filters fade in with sound left from the last time they played. `HumFilter::update` clears `own` before fading it in, but nothing clears `craft` on the way back.
-
-**Failure:** A DeHummer at 50 Hz with Q 30 plays loud hum, a lane moves it to 100 Hz for a few seconds, then back to 50 Hz. Craft's notches still hold the old hum in their memory and ring it out for about 0.2 s, much longer than the 20 ms fade, so a short burst of hum is heard, also over silence.
-
-**Fix:** Reset craft's effect when `share.now == 1.0` and the fade towards it starts. **Test:** the failure above, failing without the fix.
-
-### - [x] 951. A lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve allocates on the audio thread and is not heard while it moves (High)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3: `same_shape` and `copy_numbers_from` have a `Plugin` arm (same id, parameter names in order and saved state; the values are copied). The rebuild state of a slot is one record now (`dsp::Rebuild`): one build out at a time for every effect, its settings in a copy made on the interface thread, and no `clone` of settings with lists left in `request_rebuild`. The lane is heard while it moves. Test: `tests_fxcraft::issue951_a_moving_lane_on_a_plugins_slow_setting` (through `render_mix`, allocations counted); `issue800_live_effects_with_moving_lanes_allocate_nothing` plays craft's rack plug-ins too.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/plugins.rs:680`: `PluginProc` now refuses these settings in `update`, so the lane goes through `Chain::request_rebuild` (`src/dsp.rs`). `Effect::same_shape` is never true for two `Effect::Plugin`, so the slot's spare cannot be reused, `e.clone()` runs in the callback, and the wait for the outstanding build is skipped.
-
-**Failure:** A track has `craft:convolution_reverb` with a lane moving `room_size` for a few seconds. Each block the whole parameter list is cloned on the audio thread and another impulse build is queued. The queue holds 256; once full, the refused copies are freed on the audio thread too. `take_built` only accepts the latest answer or the one it replaced, so the room stays on the old value until the lane stops and the backlog drains.
-
-**Fix:** Give `same_shape` and `copy_numbers_from` a `Plugin` arm (same id, same parameter names in the same order, same saved state; copy the values only), so the spare, the reserve and the one-build-at-a-time wait work for plug-ins as for the others. **Test:** through `render_mix` with a moving lane, counting allocations and checking that the room changes while the lane moves; it must fail without the fix. The #927 test calls the processor directly and never reaches this path.
-
-### - [x] 952. Exports lag behind a lane on a rack Convolution Reverb's room or an FFT Filter plug-in's curve (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3: `PluginProc::update_here` forwards to `CraftFx::update_here` (`update` and it are one function, `set`). Test: `tests_fxcraft::issue952_an_export_follows_a_plugins_lane` (through `mixdown`, both plug-ins and the built-in filter).
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/plugins.rs:652`: `PluginProc` has no `update_here`, so `Chain::update_offline` falls back to `update`, which now refuses these settings; a fresh processor is built for the block and queued as a crossfade.
-
-**Failure:** Export a session with a lane moving `p1_gain` of `craft:fft_filter`. Each automated block builds a new filter and puts it in `next` or replaces `waiting`; each curve needs the FFT latency plus 1024 frames to take over and the ones in between are dropped, so the file has late, stepped curves. Before 1.7.2 the plug-in took each value at its own block.
-
-**Fix:** Add `update_here` to `PluginProc` that forwards to `CraftFx::update_here`. **Test:** like the built-in FFT Filter's offline one, for both plug-ins, failing without the fix.
-
-### - [x] 953. An FFT Filter lane that swings quickly copies the effect on the audio thread (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-31, 1.7.4: the rest, #966: a refused value is taken back out of the played copy, so a second lane or a rack edit has none to send. Test: `tests_fxcraft::issue966_a_refused_value_is_not_sent_later` (through `render_mix`: a second lane, and an edit of the rack).
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed before, in part:** 2026-12-30, 1.7.3: a lane back at a value taken in place marks the build that is out as dropped (`Rebuild::drop_asked`) instead of forgetting it: the next request waits for its answer, which brings the copy back and is not played. A change of the rack does the same, so no builds pile up there either. Test: `tests_fxcraft::issue953_fast_swings_while_a_build_is_out` (five swings with the builder held: nothing allocated, one build, the last value heard).
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: with a second lane on the slot, or an edit of its rack, a refused value the lane has left is still played.
-- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #966
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/dsp.rs:4608` (#932's fix): `automate` clears `asked` when the value goes back in place, but the slot's spare is still out with the cancelled build. The next move finds no spare and `asked == 0`, so `request_rebuild` skips both the wait and the reserve copy and runs `e.clone()`.
-
-**Failure:** An FFT Filter lane steps 0, -30, 0, -30 dB within a few blocks, faster than the builder answers. The first -30 takes the spare, the 0 clears `asked`, and the second -30 clones the points on the audio thread and sends another build. Every further swing repeats this and piles up builds.
-
-**Fix:** When the spare is missing and the effect holds lists, take the reserve, or wait for the cancelled build to bring its copy back; never clone there. Keep #932 solved: a cancelled build's answer must not be played. **Test:** several swings faster than the builder answers, counting allocations and builds, and the settled curve right at the end; failing without the fix.
-
-### - [x] 954. Editing a session while a lane moves an FFT curve or a rack reverb's room can stutter the window (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3: `wants` and `sync_with` ask one function (`ChainCache::due`) what a chain should hold: the rack with what the lanes last set on the chain's own copy, None when it holds that already. The kept `auto_last` and the `exact` answer it needed are gone. Test: `tests_fxcraft::issue954_a_fader_builds_nothing_while_a_lane_moves` (through `refresh_mix`, also with the value still on its way).
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/session.rs:2809`: `ChainCache::wants` compares the chain's rack with the static rack only, which always differs once a lane has moved a setting. `sync_with` also compares it with the rack that has the lanes' values on it, and then changes nothing: each refresh builds a room or curve that is thrown away.
-
-**Failure:** A track plays with a lane moving `room_size` of `craft:convolution_reverb`, and the person drags a fader. On each frame of the drag `Ready::make` works out a whole impulse on the interface thread; `sync_with` then never takes it. The window lags for as long as both move.
-
-**Fix:** In `wants`, make the `with_lanes` rack first and skip the chain when `same_instances(had, &want)`, as `sync_with` does; one shared helper for the two is best. **Test:** `wants` is empty for a fader change while a lane has moved the setting, failing without the fix.
-
-### - [x] 955. Rate Divide set on an old Bit Crusher plays as another divide when the device's rate differs (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-31, 1.7.4: the rest, #967: a lane's unit goes by its name, not by its value, so one in Hz stays in Hz down to 0. Test: `tests_fxcraft::issue967_an_old_rates_lane_stays_in_hz` (8000 to 0 Hz, two device rates, Undo).
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed before, in part:** 2026-12-30, 1.7.3: the divide itself is kept, in the old entry's place under the name `rate_divide`. The lanes are not converted, which is where this leaves the plan: a value past every divide (over 50) in that entry is a rate in Hz, so an older lane's keyframes go on meaning what they meant at any device rate, and undo has nothing else to put back. Test: `tests_fxcraft::issue929_955_a_rate_divide_is_kept_and_leaves_the_lanes_alone` (four device rates; lanes on the entry and after it, also through `render_mix`).
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a lane in Hz that goes down to 50 Hz or lower is read as a divide.
-- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #967
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/craftfx.rs:222` (#929's fix): `save_value` turns the divide into Hz with the dialog's rate, which is the file's or session's (`src/rack.rs:1071`), while the live processor turns it back at the device's rate.
-
-**Failure:** A 44.1 kHz session with an old Bit Crusher plays on a 48 kHz device. Rate Divide set to 2 stores 22050 Hz and the player uses 48000 / 22050 = 2.18, so holds alternate between 2 and 3 samples. The dialog still shows 2 and an export at 44.1 kHz uses 2: playback and export sound different. In 1.7.1 it played as 2.
-
-**Fix:** Keep the divide itself, for example by renaming the entry to `rate_divide` in its place in the list so lane positions stay; lanes on that entry then need their Hz values converted, with undo putting both back. **Test:** a dialog rate that differs from the device's rate, and a lane on the entry and on the settings after it; failing without the fix.
-
-### - [x] 956. A reverb room or FFT curve can still be built under the engine lock when a track worker is late (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-31, 1.7.4: the rest, #965: a flush owed together with the sync waits for it. Test: `tests_review::issue965_a_flush_waits_for_the_sync_owed_with_it`.
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed before, in part:** 2026-12-30, 1.7.3: `ChainCache::wants` says None when the workers are busy (`Ready::unknown`), and `sync_mix_chains_with` then leaves the sync owed to the next frame, which asks again and builds outside the lock. Test: `tests_review::issue956_a_sync_that_could_not_ask_waits`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a flush owed together with the sync is made before it, so a seek plays through the old effects (#856 again).
-- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #965
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/session.rs:2801` (#930's fix): `ChainCache::wants` returns an empty list while late workers are busy, and the caller cannot tell that from 'nothing needed'. If the workers finish before the second lock, `sync_with` goes ahead with an empty `Ready` and makes every processor there. The same gap is between `owed_wants` and `catch_up_owed` (`src/engine.rs:2190`).
-
-**Failure:** A track worker is late with a block while the person picks another Convolution Reverb room. `ready_mix` finds the workers busy and makes nothing; they finish a moment later; `sync_mix_chains_with` finds the cache free and works out the impulse with the engine lock held. The callback misses the lock and plays silence.
-
-**Fix:** Have `wants` say 'busy' (an Option) and keep the sync owed for the next frame in that case, in both `ready_mix` and `ready_owed`. **Test:** a cache that is busy at `wants` and free at the sync builds nothing under the lock and catches up on a later frame; failing without the fix.
 
 ### - [x] 965. A seek while a track worker is late can play the new place through the effects from before an edit (Medium)
 
@@ -1846,131 +1044,7 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** See #1039. While the value is unknown, show it as unknown and make no keyframe from it. **Test:** the failure above, failing without the fix.
 
-## Interface (48: 32 Medium, 16 Low)
-
-### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
-
-- **Status:** Fixed (round one 1.3.0: the engine and the assistant's tools; round two 1.4.0: the Script window)
-- **Fixed:** 1.4.0, round two: the Script window (`src/script_panel.rs`; Window > Script, a dockable panel): egui's multi-line field in code mode with line numbers, Luau colours, indent on Enter, find, its own undo (the app's shortcuts stand back while it has the focus; Escape leaves); Run (Ctrl+Enter, one undo step named after the script), Trial Run (Ctrl+Shift+Enter, "nothing was changed"), Stop, New / Open / Save, Saved (open, run, rename, delete, Open Scripts Folder; also Multitrack > Scripts), Examples (the docs' tested text), Help (searchable); an error's line is marked and its message goes there. Saved scripts are `.luau` files in the Scripts folder (safe names, only inside it, written whole, damaged / huge / non-text refused); unsaved text is kept in a draft. MCP: `get_script`, `write_script` (based on a version; never over the person's typing or unsaved text: "Assistant's version" with Take It / Keep Mine; one Ctrl+Z in the editor takes it back; lines marked until edited or run; the panel opens without taking the focus, a preference), `run_script` without code runs the window's text; untrusted text shows hidden characters as escapes. Also: a library call that can't pause stops 250 ms past its slice (260 ms measured), `table.sort` takes at most 1,000,000 items (about 0.1 s). Tests: `src/tests_script_window.rs` (`the_editor_and_the_session_keep_their_own_undo`, `shortcuts_wait_while_typing`, `run_trial_and_stop_from_the_window`, `errors_go_to_their_line_and_find_finds`, `the_assistant_writes_beside_never_over`, `code_the_assistant_runs_shows_in_the_window`, `unsaved_text_survives_a_restart`, `saved_scripts_are_kept_safe`, `script_tools_follow_the_permission_levels`, `untrusted_text_shows_what_it_is`, `a_big_script_stays_smooth`, `examples_help_and_the_empty_window`, `the_run_button_runs_one_undo_step`, `the_editor_is_in_the_screen_reader_tree`) and `library_calls_never_hold_the_window_long`.
-- **Fixed:** 1.3.0, round one: `src/script.rs` runs Luau (mlua 0.12.3, luau0-src 0.24.1+luau748, vendored) in Luau's sandbox, a fresh state per run, on a copy of the session, a slice a frame on the window's thread (never the audio thread); its result is one undo step, an error / Stop (Multitrack > Stop Script, `script.stop`) / limit (10 s, 64 MB, 64 KB of output, 200,000 edits) changes nothing, a trial run lists what would change, an edit made meanwhile is never overwritten. The API (session, tracks, clips, groups, markers, selection, playhead, tempo, automation, effects, print, a seeded random) reuses the assistant's editing tools (`mcp::op_*`). MCP: `run_script` (trial = reading, a run = Edit level; the Allow window shows the name and the code; history "Assistant: <name>") and `script_help` (docs/SCRIPTING.md, whose examples a test runs). Builds on Windows; Linux (zig 2.28) and macOS (aarch64) compiled from a probe. Tests: `src/tests_script.rs`. Left: round two (the Script window with shared editing and saved scripts).
-- **Found:** 2026-12-28, version 1.1.0 (asked for by the person; a new feature, not a bug)
-- **Note:** 2026-12-28: to be built after track groups, so scripts can use groups too.
-
-The person asked for code-based editing beside the MCP tools (2026-12-28): one script does a whole edit, with loops and conditions, instead of one tool call per change; "make it a window I and the AI write into, so I can see what it does and I can do stuff too".
-
-**The window**
-- A dockable Script window: code editor (colours, line numbers, error marks on the line), Run, Trial Run, Stop, an output list, and saved scripts that can be run from a menu. It works without any AI.
-- The AI writes into the same window over MCP, live, so the person sees the code before and while it runs, and can change it. Who wrote what is shown. The AI never overwrites what the person is typing: it gets a conflict to read first, or puts its version beside it.
-- New MCP tools to read the script, change it, run it and read its output. They follow the assistant's permission level; at the levels that ask first, a script the AI wrote runs only after the person allows it.
-
-**Running**
-- A script can only use AudioCraft's own actions (the commands and MCP tools it already has): no files, network, programs or loading of code.
-- One undo step for a whole script. An error or Stop puts everything back.
-- Trial Run lists what would change and changes nothing.
-- Limits on time and memory, so an endless loop stops; the window stays usable and the audio thread is never touched.
-- Example: fade every clip shorter than one second and spread them across the stereo field
-
-**Language (decided by the person, 2026-12-28):** Lua, in its Luau version, embedded with the `mlua` crate. It is small, made for running untrusted scripts inside a program (sandbox, a hook to stop a running script, a memory limit), easy to read, known in audio from REAPER, and AIs write it well. To check first: its C++ part builds on every platform the project ships for, and its licence is listed. The same language, window and names in AbleCraft (its #1045), so scripts feel the same in both; share the code between the two if CraftLibs is a fit.
-
-**Fix:** build it in two rounds: (1) the script engine with one undo step, trial run, limits and the MCP tools; (2) the window with shared editing and saved scripts. **Tests:** a script's edits undo in one step; an error halfway leaves the session as it was; an endless loop and a memory hog are stopped; files, network and programs are out of reach; the AI's change does not overwrite the person's typing; a trial run changes nothing.
-
-### - [x] 900. A script draft over 256 KB is lost at the next start (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the draft loads at any length, a file up to 16 MB opens and saves, the window says when a text is too long to run, and an assistant's text is measured after `sanitize` too. Test: `issue900_a_long_text_is_never_lost`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:192`: A long unsaved script is lost at the next start. The editor has no length limit, and `save_draft` writes any size, but `load_draft` drops a text over 256 KB without a word. `sanitize` can also push an assistant's text over the limit after it was checked. Save has the same gap: it writes a file that `read_script_file` then refuses to open.
-
-**Failure:** The person pastes a 300 KB script with a data table, works on it and closes AudioCraft. At the next start the window is empty, and the next change overwrites the draft that still held the text.
-
-**Fix:** Load the draft at whatever size was written, say when a text is too long to run, and check the length after `sanitize`. **Test:** the failure above, failing without the fix.
-
-### - [x] 901. Renaming or deleting a script leaves the old path in the draft (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: rename and delete write the draft (`files_changed`). Test: `issue901_the_draft_follows_a_rename_and_a_delete`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:594`: After a rename or delete, a restart brings back the old file path. `script_rename` and `script_delete` change `doc.path` without raising `version` or calling `save_draft`, so the draft on disk keeps the old path and name.
-
-**Failure:** The person renames the open script "Fades" to "Short fades" and closes AudioCraft. At the next start the window shows "Fades" again. Save then writes a new Fades.luau without asking, and later edits go there and not into the renamed script.
-
-**Fix:** Call `save_draft()` at the end of both, as `script_save` does. **Test:** the failure above, failing without the fix.
-
-### - [x] 902. The last words typed in the Script window can be missing at the next start (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `on_exit` writes the draft, and a failed write is no longer taken for written (`draft_version` is None). Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`, `issue902_a_failed_write_is_tried_again`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:498`: The last words typed before closing can be missing at the next start. The draft is written at most every 500 ms from the frame loop, and `on_exit` in src/layout.rs never writes it. `save_draft` also ignores a failed write and marks the version as saved, so it is not tried again.
-
-**Failure:** The person pastes a block of code into the Script window and presses Alt+F4 within half a second of the last draft write. The pasted block is gone at the next start, with no question asked.
-
-**Fix:** Save the draft in `on_exit` when `version != draft_version`, and set `draft_version` only after a successful write. **Test:** the failure above, failing without the fix.
-
-### - [x] 903. The Script panel reads the Scripts folder from disk on every frame (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the list is read only while a menu that shows it is open, and kept for a second (`kept_scripts`). Test: `issue903_the_scripts_folder_is_not_read_every_frame`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:789`: The Script panel reads the Scripts folder from disk on every frame. `saved_scripts()` lists the folder and checks each file on the window's thread even while the Saved menu is closed. REVIEW.md's interface checklist names "slow work every frame (disk, decoding on the UI thread)".
-
-**Failure:** The settings folder is on a network profile or a sleeping disk, or holds hundreds of scripts. With the Script panel open, every frame waits for the disk, so typing and playback drawing stutter.
-
-**Fix:** Read the list when the menu opens, or keep it for a second or two. **Test:** the failure above, failing without the fix.
-
-### - [x] 905. A Script window screenshot overwrites the person's script draft (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `script_draft_tick` writes nothing in a screenshot run. Test: `issue902_905_closing_keeps_the_last_words_a_screenshot_nothing`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:500`: Taking a Script window screenshot destroys the person's unsaved script. `--scriptshot` (src/app.rs:1866) puts an example in the document with version 1 and draft version 0, and `script_doc_tick` then writes it over the real `script-draft.json`. Autosave is off in a screenshot run, but this write is not.
-
-**Failure:** The person has an unsaved script in the draft and closes AudioCraft. Then `audiocraft --screenshot out.png --scriptshot wide` is run to retake a picture. At the next normal start the Script window holds the example, and the person's text is gone.
-
-**Fix:** Return early from `script_doc_tick` when `self.screenshot` is set, as autosave does. **Test:** the failure above, failing without the fix.
-
-### - [x] 906. After a script runs, Delete can remove keyframes the person never picked (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: `forget_picked_keys` after a script is applied (the same call undo and closing a session use). Test: `issue906_907_908_picks_and_answers_follow_the_tracks`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script.rs:1644`: After a script runs, Delete can remove keyframes the person never picked. Picked keyframes are remembered by their place in the envelope, and `apply` replaces the envelopes without clearing that pick. `restore_session_hist` in src/app.rs clears `multi_drag.key_sel` for exactly this reason (REVIEW item 142).
-
-**Failure:** The person has keyframe 2 of a track's volume lane selected and runs a script that calls `set_volume_points` with new points. Keyframe 2 of the new envelope now counts as selected, and pressing Delete removes it.
-
-**Fix:** Clear `key_sel` and `key_sel_seen` in `script_finish` after a result is applied. **Test:** the failure above, failing without the fix.
-
-### - [x] 910. sanitize lets some invisible characters through (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.1: the list (`hidden`) has the tags, the variation selectors and the fillers too. Test: `issue910_every_invisible_character_shows`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, scripts and MCP; cycle 1 of 3)
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:243`: Some invisible characters still get through `sanitize`. The list leaves out the Unicode tag characters (U+E0000 to U+E007F), variation selectors, U+034F, U+115F, U+1160 and U+3164.
-
-**Failure:** An assistant's script has a track name in a string that contains tag characters. It looks identical to the real name in the editor but does not match it, so the person cannot see why the script behaves differently from what it says.
-
-**Fix:** Add these ranges to `hidden`. **Test:** the failure above, failing without the fix.
+## Interface (38: 25 Medium, 13 Low)
 
 ### - [x] 940. Clear All Solos and Mute / Unmute All Tracks ignore track groups (Medium)
 
@@ -2070,23 +1144,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** After any fold (arrow, Alt+click, both fold commands), clear `key_sel` when its target is a folded track or one of its clips. **Test:** the failure above, failing without the fix.
 
-### - [x] 947. Ctrl+Enter runs the Script window's script even when the window is closed (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-30, 1.7.3 (#958): the keyboard's repeats of a held key don't count as the next press. Test: `tests_script_window::issue958_a_held_key_is_one_press`
-- **Fixed before, in part:** 2026-12-30, 1.7.2: with the Script window closed or behind another tab, Ctrl+Enter and Ctrl+Shift+Enter show it first; the next press runs it. Test: `tests_script_window::issue947_the_shortcuts_run_only_the_script_in_sight`
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
-- **Note:** 2026-12-30, validation (the review session, not the fixer) at `678cf949`: the key's auto-repeat counts as the second press.
-- **Note:** 2026-12-30: came back after a fix: in the next fix run with the plan in #958
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/shortcuts.rs:43`: Ctrl+Enter anywhere in AudioCraft runs the Script window's script on the session, even when that window is closed. The shortcut is app-wide, and `script_run_window` checks only that the text is not empty. The text can be a draft restored from an earlier run of the program.
-
-**Failure:** Last week's unsaved draft, a script that changes every clip, is restored at startup with the Script panel closed. Pressing Ctrl+Enter in the Multitrack or Waveform editor runs it on the open session. From the Waveform editor, the changed session is not even on screen.
-
-**Fix:** Act on `script.run` and `script.trial` from the keyboard only while the Script panel is shown, or open the panel and ask first. **Test:** the failure above, failing without the fix.
-
 ### - [x] 948. Dropping several files can put the later ones on folded tracks (Medium)
 
 - **Status:** Fixed
@@ -2128,24 +1185,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** Multitrack > Insert Files into a session with no tracks (or a drop below the last track) with 01-long.flac, 02-short.wav, 03-short.wav. 02 finishes first and becomes Track 1, 03 becomes Track 2, 01 becomes Track 3. In 1.7.1 they were Tracks 1, 2, 3 in the order chosen. A file that is already open, or one that waits for the Sample Rate Mismatch question, is also placed out of order.
 
 **Fix:** Give each further file its own place (for example `tracks.len()` + k, or a reserved order used at landing), and check which file is on which track in the test. **Test:** the failure above, failing without the fix.
-
-### - [x] 958. Holding Ctrl+Enter still runs a script that was not in sight (Medium)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-31, 1.7.4: the rest, #963: repeats are told apart event by event, also with the release in the same frame. Test: `tests_script_window::issue963_a_repeat_and_the_release_in_one_frame`.
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Fixed before, in part:** 2026-12-30, 1.7.3: `run_key` knows a held key's repeats and gives them no script; a key taken before egui saw it is marked as held by the app, also when the editor gets the keys meanwhile. A held key runs a script once, not again and again. Test: `tests_script_window::issue958_a_held_key_is_one_press`.
-- **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
-- **Note:** 2026-12-31, validation (the review session, not the fixer) at `66c0790e`: a repeat that arrives in the same frame as the key's release still runs the script.
-- **Note:** 2026-12-31: came back after a fix: in the next fix run with the plan in #963
-- **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/layout.rs:736`: Holding Ctrl+Enter a moment too long still runs a script the person has not seen, so #947 is not fully fixed. The first press shows the Script window, and the keyboard's auto-repeat then counts as the next press. Neither `claim_button_keys`, `action_of_press` nor `take_pressed` looks at the event's `repeat` flag.
-
-**Failure:** The Script window is closed and holds last week's draft that changes every clip. The person holds Ctrl+Enter for about half a second. The first key event opens the panel, the first repeat event finds `shows(Script)` true, and the draft runs on the open session.
-
-**Fix:** Ignore repeated presses (`repeat: true`) for `script.run` and `script.trial`, and add a repeated press to the #947 test. **Test:** the failure above, failing without the fix.
 
 ### - [x] 960. A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so (Medium)
 
@@ -2196,20 +1235,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** Five files go on new tracks and the first is slow to read. The person closes the session and the Save Changes question shows. The first file finishes, and all five clips are added with five undo steps behind the question: the rule at `question_up` says nothing is inserted into the session the answer is about.
 
 **Fix:** Return early from `place_waiting` while `question_up()` is true; the files land after the answer when the session stays. **Test:** a file that finishes while the question is up, with Cancel and with Close; failing without the fix.
-
-### - [x] 963. A held Ctrl+Enter can still run a script only just shown when the repeat and the release come in one frame (Low)
-
-- **Status:** Fixed
-- **Fixed:** 2026-12-31, 1.7.4: `claim_button_keys` goes through a frame's key events in their order: the repeats and the release of a press it took never reach the editor, also while the person types. The editor's look at `claimed_keys` is gone. Test: `tests_script_window::issue963_a_repeat_and_the_release_in_one_frame`.
-- **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
-- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
-- **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
-
-`src/script_panel.rs:1091` (#958's fix): `claim_button_keys` removes Enter from `claimed_keys` before the frame, so the editor's check finds nothing. egui never saw the original press, so it does not mark the event as a repeat either.
-
-**Failure:** Ctrl+Enter shows the closed Script window and the key stays down. The person clicks into the editor, and a slow frame delivers one repeat and the release together. `held` is false for that frame, so the draft runs although Ctrl+Enter was pressed only once.
-
-**Fix:** Decide `held` per event in `claim_button_keys`, in event order, and mark or drop the repeats there before the release clears the claim. **Test:** a frame with a repeat and the release, the editor focused; failing without the fix.
 
 ### - [x] 969. A held track knob or fader can jump to another track when a late file lands (Medium)
 
@@ -2564,6 +1589,18 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** On an Italian or Spanish layout on Linux the person has bound a command to `[` and presses AltGr with that key: nothing happens. 1.8.1 ran it. On Windows the same press is dropped when the Ctrl+Alt chord is unbound.
 
 **Fix:** A press whose logical key is a symbol stays that symbol, whatever the physical key. **Test:** the failure above, failing without the fix. With `[` on its own key and on the 8.
+
+### - [ ] 1045. Four more invisible characters are not shown as escapes (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+
+`hidden` (#910) leaves out U+1BCA0 to U+1BCA3, the shorthand format controls. (From reading, not tried.)
+
+**Failure:** A script or a name with U+1BCA0 in it looks the same in the Allow window as one without.
+
+**Fix:** Add them. **Test:** in `issue910_every_invisible_character_shows`, failing without the fix; compare the list with Unicode's `Default_Ignorable_Code_Point` once, so no other one is missing.
 
 ## Tests and startup (15: 1 Medium, 14 Low)
 

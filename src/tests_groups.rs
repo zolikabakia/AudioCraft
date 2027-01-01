@@ -357,6 +357,30 @@ fn drag_tracks_in_and_out_and_a_whole_group() {
     assert_eq!(ids(&h), all, "undone");
 }
 
+/// ISSUES #908: a track or a whole group dragged to another place lets the rack's picks go too: they
+/// are kept by track place, and another track stands there now.
+#[test]
+fn issue908_a_dragged_track_or_group_lets_the_rack_picks_go() {
+    let (mut h, _) = grouped(6, &[2, 3], |_| {});
+    let pick = |h: &mut Harness| h.app.extra.rack_picked = (Some(crate::rack::RackTarget::Track(1)), vec![0, 1]);
+    let before = ids(&h);
+    let from = track_strip(&h, 0);
+    let to = pos2(from.x, track_row(&h, 5).bottom() + 20.0);
+    pick(&mut h);
+    drag_path(&mut h, &[from, to]);
+    assert_ne!(ids(&h), before, "the track moved");
+    assert!(h.app.extra.rack_picked.0.is_none(), "a dragged track");
+    ctrl_z(&mut h);
+    h.frames(3);
+    let r = group_row(&h, 0);
+    let from = pos2(r.left() + 5.0, r.center().y);
+    let to = pos2(from.x, track_row(&h, 0).top() + 3.0);
+    pick(&mut h);
+    drag_path(&mut h, &[from, to]);
+    assert_ne!(ids(&h), before, "the group moved");
+    assert!(h.app.extra.rack_picked.0.is_none(), "a dragged group");
+}
+
 /// A folded group's members take no clicks, clip hits, border drags or surprise picks: their
 /// selected clips are let go when it folds, a click where a clip would be picks nothing, the
 /// header's lower edge resizes nothing, Shift+click across picks only tracks on screen, a click
