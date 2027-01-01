@@ -1903,3 +1903,529 @@ fn issue1023_a_waiting_curve_stays_with_its_keyframe() {
         }
     }
 }
+
+// ---- validation of 1.8.3's rule for waiting edits (`mcp::Meant`): what the table above leaves out
+
+/// Five tracks, the first with the clips Drums, Bass and Vocals, the fourth empty.
+fn five_tracks() -> Harness {
+    let mut h = harness();
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks.iter_mut().for_each(|t| t.clips.clear());
+    for (k, name) in ["Drums", "Bass", "Vocals"].into_iter().enumerate() {
+        let id = s.id();
+        s.tracks[0].clips.push(Clip { name: name.into(), ..Clip::test(id, 1, k as f64 * 5.0, 2.0) });
+    }
+    h.app.session_push("Ready");
+    h
+}
+
+fn request(tool: &str, args: &serde_json::Value) -> serde_json::Value {
+    json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+}
+
+/// Send `calls` so that they come in one look at the queue.
+fn round(w: &Wire, h: &mut Harness, calls: &[serde_json::Value]) -> Vec<Answer> {
+    let answers = calls
+        .iter()
+        .map(|m| {
+            let (reply, rx) = std::sync::mpsc::channel();
+            w.0.send(crate::mcp::McpRequest { msg: m.clone(), reply, arrived: Instant::now() }).unwrap();
+            rx
+        })
+        .collect();
+    w.service(h);
+    answers
+}
+
+/// Allow what waits, one at a time, with a frame (and a running script's end) between.
+fn allow_each(h: &mut Harness) {
+    let ctx = h.ctx.clone();
+    while !h.app.mcp.pending.is_empty() {
+        h.app.mcp_decide(1, &ctx);
+        finish(h);
+        h.frames(1);
+    }
+}
+
+/// ISSUES #1036: whatever keeps an edit ahead from running (its number means another now, its arguments are
+/// no object, its script stops with an error, it came too late), the track it would have made is not the one
+/// that comes after: an edit sent for it is refused, never made on that one.
+#[test]
+fn issue1036_an_edit_that_did_not_run_makes_nothing() {
+    let (fx, volume) = (request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20})));
+    let clip = |c: usize| request("remove_clip", &json!({"track": 0, "clip": c}));
+    for (what, ahead) in [
+        ("another clip", vec![clip(0), clip(1)]),
+        ("no object", vec![request("add_track", &json!(["Vox"]))]),
+        ("script without an object", vec![request("run_script", &json!(["session.add_track()"]))]),
+        ("script fails", vec![request("run_script", &json!({"code": "session.add_track() error('no')"}))]),
+        ("too late", vec![request("add_track", &json!({"name": "Vox"}))]),
+    ] {
+        for way in ["round", "batch", "held", "allow"] {
+            // (a script is never in a batch; without the question it runs over many frames, see below)
+            if what.contains("script") && way == "batch" || what == "script fails" && way != "allow" || what == "too late" && !["round", "held"].contains(&way) {
+                continue;
+            }
+            let mut h = five_tracks();
+            let w = Wire::new(&mut h, 2, way == "allow");
+            let at = egui::pos2(3.0, 3.0);
+            if way == "held" {
+                h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+            }
+            let calls: Vec<_> = ahead.iter().chain([&fx, &volume]).cloned().collect();
+            let said = if way == "batch" {
+                let a = w.send_old(&mut h, json!(calls), Duration::ZERO);
+                a.try_recv().expect("answered").unwrap().as_array().unwrap().last().unwrap().to_string()
+            } else {
+                let late = (what == "too late").then(|| {
+                    let (reply, rx) = std::sync::mpsc::channel();
+                    let arrived = Instant::now() - Duration::from_secs(3600);
+                    w.0.send(crate::mcp::McpRequest { msg: calls[0].clone(), reply, arrived }).unwrap();
+                    rx
+                });
+                let answers = round(&w, &mut h, &calls[usize::from(late.is_some())..]);
+                if way == "held" {
+                    h.frames_with(3, vec![crate::tests_app::primary(at, false)]);
+                }
+                allow_each(&mut h);
+                text_of(answers.last().unwrap())
+            };
+            let t = &sess(&h).tracks[5];
+            assert_eq!((t.name.as_str(), t.volume_db), ("FX", 0.0), "{what}, {way}: {said}");
+            assert!(said.contains("ask again"), "{what}, {way}: {said}");
+        }
+    }
+}
+
+/// ISSUES #1022, #1036: every kind of number that counts nothing yet, when the person denies the edit that
+/// would have made it and allows the next one, which makes another.
+#[test]
+fn issue1036_a_denied_edit_leaves_no_number_behind() {
+    let (effect, keys) = (json!({"track": 3, "effect": "Amplify"}), json!([[1, -7], [2, -7]]));
+    let draw = json!({"track": 3, "param": "volume", "keyframes": keys});
+    let to = |track: usize| json!({"track": track, "clip": 0, "to_track": 3, "start": 1});
+    for (ahead, next, last) in [
+        (("move_clip", to(0)), ("move_clip", to(1)), ("remove_clip", json!({"track": 3, "clip": 0}))),
+        (("add_effect", effect.clone()), ("add_effect", effect.clone()), ("remove_effect", json!({"track": 3, "slot": 0}))),
+        (("add_effect", effect.clone()), ("add_effect", effect.clone()), ("set_automation", json!({"track": 3, "param": "fx.0.gain_db", "keyframes": keys}))),
+        (("add_effect", effect.clone()), ("add_effect", effect), ("set_automation", json!({"track": 3, "param": "Amplify: Gain (dB)", "keyframes": keys}))),
+        (("set_automation", draw.clone()), ("set_automation", draw), ("set_curve", json!({"track": 3, "param": "volume", "keyframe": 1, "curve": "hold"}))),
+        (("add_bus", json!({"name": "A"})), ("add_bus", json!({"name": "B"})), ("set_routing", json!({"track": 0, "output": 5}))),
+        (("add_bus", json!({"name": "A"})), ("add_bus", json!({"name": "B"})), ("set_routing", json!({"track": 0, "send_to": 5}))),
+    ] {
+        for (deny, button) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+            let mut h = five_tracks();
+            let s = h.app.session.as_mut().unwrap();
+            let id = s.id();
+            s.tracks[1].clips.push(Clip::test(id, 1, 0.0, 2.0));
+            h.app.session_push("A clip");
+            let w = Wire::new(&mut h, 2, true);
+            let ctx = h.ctx.clone();
+            let answers = round(&w, &mut h, &[request(ahead.0, &ahead.1), request(next.0, &next.1), request(last.0, &last.1)]);
+            h.app.mcp_decide(if deny { 0 } else { 1 }, &ctx);
+            h.frames(1);
+            h.app.mcp_decide(1, &ctx);
+            let before = sess(&h).content_fp();
+            h.frames(1);
+            h.app.mcp_decide(button, &ctx);
+            let said = text_of(&answers[2]);
+            assert_eq!(said.contains("ask again"), deny, "{last:?}, denied {deny}: {said}");
+            assert_eq!(sess(&h).content_fp() == before, deny, "{last:?}, denied {deny}");
+        }
+    }
+}
+
+/// ISSUES #1022: an edit held by a drag stands behind those that wait for the person: what they allow, and
+/// what they deny, counts for it too.
+#[test]
+fn issue1022_a_held_edit_stands_behind_those_that_wait() {
+    for (button, runs) in [(1, true), (0, false)] {
+        let mut h = five_tracks();
+        let w = Wire::new(&mut h, 2, true);
+        let (ctx, at) = (h.ctx.clone(), egui::pos2(3.0, 3.0));
+        let _vox = w.call(&mut h, "add_track", json!({"name": "Vox"}));
+        h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+        let answers = round(&w, &mut h, &[request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20}))]);
+        assert_eq!((h.app.mcp.pending.len(), h.app.mcp.held.len()), (1, 2));
+        h.app.mcp_decide(button, &ctx);
+        h.frames_with(2, vec![crate::tests_app::primary(at, false)]);
+        allow_each(&mut h);
+        let t = &sess(&h).tracks[5];
+        assert_eq!((t.name.as_str(), t.volume_db), if runs { ("Vox", -20.0) } else { ("FX", 0.0) }, "{}", text_of(&answers[1]));
+    }
+}
+
+/// ISSUES #1022: after the assistant's own edit made what a number counts, a change of the person's between
+/// that and the waiting edit still refuses it: the track gone and another in its place, the effects swapped,
+/// the envelope drawn anew and changed.
+#[test]
+fn issue1022_the_person_changes_what_an_allowed_edit_made() {
+    let keys = json!([[1, -7], [5, -7]]);
+    for (what, ahead, last) in [
+        ("track", ("add_track", json!({"name": "Vox"})), ("set_track", json!({"track": 5, "volume_db": -20}))),
+        ("clip", ("move_clip", json!({"track": 0, "clip": 0, "to_track": 3, "start": 1})), ("remove_clip", json!({"track": 3, "clip": 0}))),
+        ("effect", ("add_effect", json!({"track": 3, "effect": "Amplify"})), ("set_effect", json!({"track": 3, "slot": 0, "mix": 0.5}))),
+        ("keyframe", ("set_automation", json!({"track": 0, "param": "volume", "keyframes": keys})), ("set_curve", json!({"track": 0, "param": "volume", "keyframe": 0, "curve": "hold"}))),
+        ("undone track", ("add_track", json!({"name": "Vox"})), ("set_track", json!({"track": 5, "volume_db": -20}))),
+    ] {
+        for button in [1, 2] {
+            let mut h = five_tracks();
+            h.app.mode = crate::app::Mode::Multitrack;
+            let w = Wire::new(&mut h, 2, true);
+            let ctx = h.ctx.clone();
+            let answers = round(&w, &mut h, &[request(ahead.0, &ahead.1), request(last.0, &last.1)]);
+            h.app.mcp_decide(1, &ctx);
+            if what == "undone track" {
+                h.app.undo();
+                assert_eq!(sess(&h).tracks.len(), 5);
+            }
+            let s = h.app.session.as_mut().unwrap();
+            match what {
+                "track" => {
+                    s.delete_track(5);
+                    s.add_track(true);
+                }
+                "undone track" => _ = s.add_track(true),
+                "clip" => {
+                    let id = s.id();
+                    s.tracks[3].clips = vec![Clip::test(id, 1, 0.0, 2.0)];
+                }
+                "effect" => s.tracks[3].rack.insert(0, crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })),
+                _ => _ = s.tracks[0].vol_env.remove(0),
+            }
+            h.app.session_push("The Person");
+            let before = sess(&h).content_fp();
+            h.frames(1);
+            h.app.mcp_decide(button, &ctx);
+            let said = text_of(&answers[1]);
+            assert!(said.contains("ask again") && sess(&h).content_fp() == before, "{what}, button {button}: {said}");
+        }
+    }
+}
+
+/// ISSUES #1022: add_clip's track may be the one after the last, which it makes: with one the person added
+/// meanwhile there, it is refused; after the assistant's own it is that one.
+#[test]
+fn issue1022_add_clip_on_the_next_track() {
+    for (own, person, ask) in [(false, false, true), (true, false, true), (false, true, true), (false, false, false), (true, false, false), (false, true, false)] {
+        let mut h = five_tracks();
+        let rate = sess(&h).rate;
+        h.app.add_file("a.wav".into(), None, crate::audio::AudioData { rate, ch: vec![vec![0.1; 4_800]; 2] }, 32, true, "New File");
+        h.app.mode = crate::app::Mode::Multitrack;
+        let w = Wire::new(&mut h, 2, ask);
+        let at = egui::pos2(3.0, 3.0);
+        if !ask {
+            h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+        }
+        let add = request("add_clip", &json!({"track": 5, "file": "a.wav", "start": 1}));
+        let calls: Vec<_> = own.then(|| request("add_track", &json!({"name": "Vox"}))).into_iter().chain([add]).collect();
+        let answers = round(&w, &mut h, &calls);
+        if person {
+            h.app.session.as_mut().unwrap().add_track(true);
+            h.app.session_push("The Person");
+        }
+        if !ask {
+            h.frames_with(2, vec![crate::tests_app::primary(at, false)]);
+        }
+        allow_each(&mut h);
+        let said = text_of(answers.last().unwrap());
+        assert_eq!(said.contains("ask again"), person, "{said}");
+        let t = &sess(&h).tracks[5];
+        assert_eq!((t.clips.len(), t.name == "Vox", sess(&h).tracks.len()), (usize::from(!person), own, 6), "{said}");
+    }
+}
+
+/// ISSUES #1022, #1038: the numbers of the other racks and envelopes (the Master's, the open file's, a clip's),
+/// when the person changes what they count: refused, held by a drag and waiting for Allow.
+#[test]
+fn issue1022_numbers_in_the_other_racks_and_envelopes() {
+    let amp = |gain_db| crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db });
+    let slot = |args: serde_json::Value| {
+        let mut a = args;
+        (a["slot"], a["mix"]) = (json!(1), json!(0.5));
+        a
+    };
+    let hold = |args: serde_json::Value| {
+        let mut a = args;
+        (a["keyframe"], a["curve"]) = (json!(1), json!("hold"));
+        a
+    };
+    for (tool, args) in [
+        ("set_effect", slot(json!({"track": "master"}))),
+        ("set_effect", slot(json!({"track": "File"}))),
+        ("set_effect", slot(json!({"track": 0, "clip": 1}))),
+        ("move_effect", json!({"track": "master", "slot": 1, "to": 0})),
+        ("set_curve", hold(json!({"track": "Master", "param": "Volume"}))),
+        ("set_curve", hold(json!({"track": 0, "clip": 1, "param": "volume"}))),
+        ("set_curve", hold(json!({"track": 0, "clip": 1, "param": "pan"}))),
+        ("set_curve", hold(json!({"track": 0, "clip": 1, "param": "fade_in"}))),
+        ("set_curve", hold(json!({"track": 0, "clip": 1, "param": "fade_out"}))),
+        ("set_curve", hold(json!({"track": 0, "param": "pan"}))),
+        ("set_curve", hold(json!({"track": 0, "param": "fx.0.gain_db"}))),
+        ("set_curve", hold(json!({"track": 0, "param": " Amplify: Gain (dB)"}))),
+    ] {
+        for (ask, person) in [(false, true), (true, true), (false, false), (true, false)] {
+            let mut h = five_tracks();
+            let d = crate::audio::AudioData { rate: 48_000, ch: vec![vec![0.1; 48_000]; 2] };
+            let id = h.app.add_file("a.wav".into(), None, d, 32, true, "New File");
+            h.app.file_mut(id).unwrap().rack = vec![amp(1.0), amp(2.0), amp(3.0)];
+            h.app.mode = crate::app::Mode::Multitrack;
+            let env = vec![(0.1, 0.5), (0.2, 0.1), (0.3, 0.5), (0.4, 0.2)];
+            let s = h.app.session.as_mut().unwrap();
+            (s.master.rack, s.master.vol_env) = (vec![amp(1.0), amp(2.0), amp(3.0)], env.clone());
+            let t = &mut s.tracks[0];
+            (t.rack, t.auto.pan_env) = (vec![amp(0.0)], env.clone());
+            let lane = t.lane_for("fx.0.gain_db").unwrap();
+            t.auto.params[lane].env = env.clone();
+            let c = &mut t.clips[1];
+            (c.rack, c.env, c.pan_env) = (vec![amp(1.0), amp(2.0), amp(3.0)], env.clone(), env.clone());
+            (c.curves.fin_pts, c.curves.fout_pts) = (env.clone(), env);
+            h.app.session_push("Racks");
+            let w = Wire::new(&mut h, 2, ask);
+            let (ctx, at) = (h.ctx.clone(), egui::pos2(3.0, 3.0));
+            if !ask {
+                h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+            }
+            let a = w.call(&mut h, tool, args.clone());
+            assert!(a.try_recv().is_err(), "{tool} {args}: waits");
+            if person {
+                h.app.file_mut(id).unwrap().rack.remove(0);
+                let s = h.app.session.as_mut().unwrap();
+                s.master.rack.remove(0);
+                s.master.vol_env.remove(0);
+                let t = &mut s.tracks[0];
+                t.auto.pan_env.remove(0);
+                t.auto.params[lane].env.remove(0);
+                let c = &mut t.clips[1];
+                c.rack.remove(0);
+                for e in [&mut c.env, &mut c.pan_env, &mut c.curves.fin_pts, &mut c.curves.fout_pts] {
+                    e.remove(0);
+                }
+                h.app.session_push("The Person");
+            }
+            let content = |h: &Harness| (sess(h).content_fp(), h.app.file(id).unwrap().rack.clone());
+            let before = content(&h);
+            if ask {
+                h.app.mcp_decide(1, &ctx);
+            } else {
+                h.frames_with(2, vec![crate::tests_app::primary(at, false)]);
+            }
+            let said = text_of(&a);
+            assert_eq!((said.contains("ask again"), content(&h) == before), (person, person), "{tool} {args}, ask {ask}: {said}");
+        }
+    }
+}
+
+// (the tests from here on show what is still wrong in 1.8.3)
+
+/// A command that is refused outright (no such command, or none for assistants) did not run either.
+#[test]
+#[ignore = "ISSUES #1036: fails in 1.8.3"]
+fn issue1036_a_command_that_is_refused_makes_nothing() {
+    let mut wrong = vec![];
+    for bad in [request("run_command", &json!({"id": "track.add"})), request("run_command", &json!({"id": "track.rename"})), request("add_trak", &json!({})), json!({"id": 1, "method": "tools/call", "params": {"name": "add_track", "arguments": {}}})] {
+        for batch in [false, true] {
+            let mut h = five_tracks();
+            let w = Wire::new(&mut h, 2, false);
+            let calls = [bad.clone(), request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20}))];
+            if batch { drop(w.send_old(&mut h, json!(calls), Duration::ZERO)) } else { drop(round(&w, &mut h, &calls)) }
+            let t = &sess(&h).tracks[5];
+            if (t.name.as_str(), t.volume_db) != ("FX", 0.0) {
+                wrong.push((bad["params"].to_string(), batch));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "FX got what was meant for another: {wrong:?}");
+}
+
+/// A change of the MCP settings refuses what waits; what is held behind it goes on.
+#[test]
+#[ignore = "ISSUES #1036: fails in 1.8.3"]
+fn issue1036_refused_for_new_settings_makes_nothing() {
+    let mut h = five_tracks();
+    let w = Wire::new(&mut h, 2, true);
+    let at = egui::pos2(3.0, 3.0);
+    let _vox = w.call(&mut h, "add_track", json!({"name": "Vox"}));
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+    let _a = round(&w, &mut h, &[request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20}))]);
+    h.app.prefs.mcp_confirm = false;
+    h.frames_with(2, vec![crate::tests_app::primary(at, false)]);
+    let t = &sess(&h).tracks[5];
+    assert_eq!((t.name.as_str(), t.volume_db), ("FX", 0.0));
+}
+
+/// A script ahead runs over many frames: an edit sent for the track it adds is not for the next one.
+#[test]
+#[ignore = "ISSUES #1036: fails in 1.8.3"]
+fn issue1036_a_script_that_still_runs_has_made_nothing_yet() {
+    let mut wrong = vec![];
+    for ask in [true, false] {
+        let mut h = five_tracks();
+        let w = Wire::new(&mut h, 2, ask);
+        let ctx = h.ctx.clone();
+        let code = "local n = 0 for i = 1, 3000000 do n = n + i % 7 end session.add_track('Vox')";
+        let _a = round(&w, &mut h, &[request("run_script", &json!({"code": code})), request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20}))]);
+        if ask {
+            h.app.mcp_decide(2, &ctx);
+        }
+        finish(&mut h);
+        if sess(&h).tracks.iter().any(|t| t.name == "FX" && t.volume_db != 0.0) {
+            wrong.push(if ask { "allow all" } else { "not asked" });
+        }
+    }
+    assert!(wrong.is_empty(), "FX got what was meant for the script's track: {wrong:?}");
+}
+
+/// A track that only moved is not one the edit ahead made.
+#[test]
+#[ignore = "ISSUES #1031: fails in 1.8.3"]
+fn issue1031_a_number_that_something_moved_to_is_not_new() {
+    let mut h = five_tracks();
+    h.app.mode = crate::app::Mode::Multitrack;
+    h.app.session.as_mut().unwrap().selected_track = 0;
+    let w = Wire::new(&mut h, 2, false);
+    let a = round(&w, &mut h, &[request("run_command", &json!({"id": "track.duplicate"})), request("set_track", &json!({"track": 5, "volume_db": -20}))]);
+    let bus = sess(&h).tracks.iter().find(|t| t.name == "Reverb").unwrap();
+    assert_eq!(bus.volume_db, 0.0, "the bus was there before: {}", text_of(&a[1]));
+}
+
+/// Once an earlier call changed the editor, the edit works on what that editor shows, and another session (or
+/// file) opened then refuses it.
+#[test]
+#[ignore = "ISSUES #1037: fails in 1.8.3"]
+fn issue1037_what_follows_an_edit_ahead_stays_in_its_session() {
+    use crate::app::Mode;
+    let mut wrong = vec![];
+    for (first, from, to) in [("view.multitrack", Mode::Waveform, Mode::Multitrack), ("view.waveform", Mode::Multitrack, Mode::Waveform)] {
+        let mut h = file_harness();
+        let one = sess(&h).uid;
+        let mut other = sess(&h).clone();
+        other.uid = crate::session::next_session_uid();
+        assert!(h.app.park_session());
+        h.app.set_session(other, "Other");
+        h.app.mode = from;
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let answers = round(&w, &mut h, &[request("run_command", &json!({"id": first})), request("add_marker", &json!({"seconds": 0.05}))]);
+        assert_eq!((h.app.mcp.pending.len(), h.app.mode), (1, to));
+        // the person opens the other one, in the same editor
+        if to == Mode::Multitrack {
+            assert!(h.app.switch_session(one));
+        } else {
+            h.app.current = Some(h.app.files[1].id);
+        }
+        h.app.mode = to;
+        h.frames(1);
+        h.app.mcp_decide(1, &ctx);
+        if !sess(&h).markers.is_empty() || h.app.files.iter().any(|f| !f.markers.is_empty()) {
+            wrong.push((first, text_of(&answers[1])));
+        }
+    }
+    assert!(wrong.is_empty(), "the marker went into another session or file: {wrong:?}");
+}
+
+/// A script's effect numbers are numbers too.
+#[test]
+#[ignore = "ISSUES #985: fails in 1.8.3"]
+fn issue985_a_waiting_script_counts_effects() {
+    let amp = |g: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: g });
+    let mut h = five_tracks();
+    h.app.session.as_mut().unwrap().tracks[0].rack = vec![amp(1.0), amp(2.0)];
+    h.app.session_push("Rack");
+    let w = Wire::new(&mut h, 2, true);
+    let ctx = h.ctx.clone();
+    let a = w.call(&mut h, "run_script", json!({"code": "session.track(1):effects()[2].mix = 0.5"}));
+    h.app.session.as_mut().unwrap().tracks[0].rack.swap(0, 1);
+    h.app.session_push("The Person");
+    h.app.mcp_decide(1, &ctx);
+    finish(&mut h);
+    let mixes: Vec<f32> = sess(&h).tracks[0].rack.iter().map(|e| e.mix).collect();
+    assert_eq!(mixes, [1.0, 1.0], "{}", a.try_recv().unwrap().unwrap());
+}
+
+/// The assistant's Undo is for the step that was last when it was sent, not for the person's own one since.
+#[test]
+#[ignore = "ISSUES #1047: fails in 1.8.3"]
+fn issue1022_a_waiting_undo_takes_back_no_step_of_the_persons() {
+    let mut wrong = vec![];
+    for way in ["allow", "allow all", "held"] {
+        let mut h = five_tracks();
+        h.app.mode = crate::app::Mode::Multitrack;
+        let w = Wire::new(&mut h, 2, way != "held");
+        let (ctx, at) = (h.ctx.clone(), egui::pos2(3.0, 3.0));
+        if way == "held" {
+            h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+        }
+        let a = w.call(&mut h, "run_command", json!({"id": "edit.undo"}));
+        h.app.session.as_mut().unwrap().tracks[1].volume_db = -3.0;
+        h.app.session_push("The Person");
+        match way {
+            "held" => h.frames_with(3, vec![crate::tests_app::primary(at, false)]),
+            "allow" => h.app.mcp_decide(1, &ctx),
+            _ => h.app.mcp_decide(2, &ctx),
+        }
+        if sess(&h).tracks[1].volume_db != -3.0 {
+            wrong.push((way, text_of(&a)));
+        }
+    }
+    assert!(wrong.is_empty(), "the person's own step is undone: {wrong:?}");
+}
+
+/// A command on the selected track is for the one selected when it was sent.
+#[test]
+#[ignore = "ISSUES #1046: fails in 1.8.3"]
+fn issue1022_a_waiting_command_stays_with_the_selected_track() {
+    let mut wrong = vec![];
+    for shown in [false, true] {
+        let mut h = five_tracks();
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.app.session.as_mut().unwrap().selected_track = 2;
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let a = w.call(&mut h, "run_command", json!({"id": "track.delete"}));
+        if shown {
+            h.frames(1);
+        }
+        let what = h.app.mcp.pending[0].what.clone();
+        h.app.session.as_mut().unwrap().selected_track = 0;
+        h.app.mcp_decide(1, &ctx);
+        if sess(&h).tracks[0].name != "Drums" {
+            wrong.push((shown, what, text_of(&a)));
+        }
+    }
+    assert!(wrong.is_empty(), "another track is deleted than was selected: {wrong:?}");
+}
+
+/// A bus and a file named by their names are those that had the names.
+#[test]
+#[ignore = "ISSUES #1048: fails in 1.8.3"]
+fn issue1035_a_name_means_what_it_meant() {
+    let mut wrong = vec![];
+    for what in ["bus", "file"] {
+        let mut h = five_tracks();
+        let rate = sess(&h).rate;
+        let d = crate::audio::AudioData { rate, ch: vec![vec![0.1; 4_800]; 2] };
+        let a = h.app.add_file("a.wav".into(), None, d.clone(), 32, true, "New File");
+        h.app.session.as_mut().unwrap().add_bus();
+        h.app.session_push("Bus");
+        h.app.mode = crate::app::Mode::Multitrack;
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let answer = if what == "bus" { w.call(&mut h, "set_routing", json!({"track": 0, "output": "Reverb"})) } else { w.call(&mut h, "add_clip", json!({"track": 1, "file": "a.wav", "start": 1})) };
+        if what == "bus" {
+            let s = h.app.session.as_mut().unwrap();
+            (s.tracks[4].name, s.tracks[5].name) = ("Old".into(), "Reverb".into());
+            h.app.session_push("The Person");
+        } else {
+            h.app.close_file(a);
+            h.app.add_file("a.mp3".into(), None, d, 32, true, "New File");
+            h.app.mode = crate::app::Mode::Multitrack;
+        }
+        let before = sess(&h).content_fp();
+        h.app.mcp_decide(1, &ctx);
+        if sess(&h).content_fp() != before {
+            wrong.push((what, text_of(&answer)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

@@ -10345,3 +10345,57 @@ fn issue913_914_group_mutes_reach_no_kept_render_and_no_bounce() {
         assert!(peak(&file.data) > 0.01, "the bounce is no silence (another's solo: {solo_other})");
     }
 }
+
+/// A TrueType font without hinting instructions, whose one letter, the Hebrew bet, is a bar 20 units wide and 700
+/// tall: what egui draws through the automatic hinter.
+fn bar_font() -> Vec<u8> {
+    let words = |w: &[i32]| w.iter().flat_map(|w| (*w as i16).to_be_bytes()).collect::<Vec<u8>>();
+    let longs = |l: &[u32]| l.iter().flat_map(|l| l.to_be_bytes()).collect::<Vec<u8>>();
+    // one contour of four points on the curve, each with two-byte steps
+    let glyph = [words(&[1, 0, 0, 20, 700, 3, 0]), vec![1; 4], words(&[0, 0, 20, 0, 0, 700, 0, -700])].concat();
+    let tables: [(&[u8; 4], Vec<u8>); 7] = [
+        (b"cmap", [words(&[0, 1, 3, 10]), longs(&[12]), words(&[12, 0]), longs(&[28, 0, 1, 0x5d1, 0x5d1, 1])].concat()),
+        (b"glyf", glyph.clone()),
+        (b"head", [longs(&[0x10000, 0x10000, 0, 0x5f0f_3cf5]), words(&[0, 1000]), longs(&[0; 4]), words(&[0, 0, 20, 700, 0, 8, 2, 0, 0])].concat()),
+        (b"hhea", [longs(&[0x10000]), words(&[800, -200, 0, 500, 0, 0, 20, 1, 0, 0, 0, 0, 0, 0, 0, 2])].concat()),
+        (b"hmtx", words(&[500, 0, 300, 0])),
+        (b"loca", words(&[0, 0, glyph.len() as i32 / 2])),
+        (b"maxp", [longs(&[0x10000]), words(&[2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])].concat()),
+    ];
+    let mut font = [longs(&[0x10000]), words(&[7, 64, 2, 48])].concat();
+    let mut at = font.len() + 16 * tables.len();
+    for (tag, t) in &tables {
+        font.extend([tag.to_vec(), longs(&[0, at as u32, t.len() as u32])].concat());
+        at += t.len().next_multiple_of(4);
+    }
+    for (_, mut t) in tables {
+        t.resize(t.len().next_multiple_of(4), 0);
+        font.extend(t);
+    }
+    font
+}
+
+/// ISSUES #1011: a name with a tall Hebrew letter, in a font without hinting instructions, is laid out (the
+/// automatic hinter of the `skrifa` on crates.io goes round its outline for ever).
+#[test]
+fn issue1011_a_tall_hebrew_letter_is_laid_out() {
+    let (done, width) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::empty();
+        fonts.font_data.insert("bar".into(), std::sync::Arc::new(egui::FontData::from_owned(bar_font())));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.insert(family, vec!["bar".into()]);
+        }
+        ctx.set_fonts(fonts);
+        let mut w = 0.0;
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            w = ui.painter().layout_no_wrap("\u{5d1}".into(), egui::FontId::proportional(14.0), egui::Color32::WHITE).size().x;
+        })
+        .textures_delta
+        .clear();
+        let _ = done.send(w);
+    });
+    let w = width.recv_timeout(std::time::Duration::from_secs(20)).expect("the letter is laid out");
+    assert!((w - 14.0 * 0.3).abs() < 1.5, "as wide as the font says: {w}");
+}

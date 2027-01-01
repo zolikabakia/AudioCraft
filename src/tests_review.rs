@@ -12915,3 +12915,49 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     assert_eq!(raw.events.len(), 1, "Space is Play again once AltGr is up in the same frame");
     h.app.reset_all_shortcuts();
 }
+
+/// ISSUES #1010, #1021, #1033: what a press with AltGr held means on each system, as `AltGr` reads it: the key and
+/// the modifiers it is looked up with (none: it runs nothing). A right Option or Alt key that is an Alt says so in
+/// the press and is read as it came.
+#[test]
+fn issue1021_altgr_on_each_system() {
+    use craft_keymap::Platform::{Linux, Mac, Windows};
+    use egui::{Event, Key, Modifiers};
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.reset_all_shortcuts();
+    let press = |key, physical, pressed, modifiers| Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers };
+    let ctrl_alt = Modifiers { alt: true, ctrl: true, command: true, ..Modifiers::NONE };
+    let (none, alt) = (Modifiers::NONE, Modifiers::ALT);
+    for (platform, key, physical, came, meant) in [
+        // a letter, a digit, Space and a key that types nothing
+        (Windows, Key::B, Key::B, none, Some((ctrl_alt, Some(Key::B)))),
+        (Linux, Key::B, Key::B, none, None),
+        (Linux, Key::Num8, Key::Num8, none, None),
+        (Linux, Key::Space, Key::Space, none, None),
+        (Linux, Key::Delete, Key::Delete, none, None),
+        // a symbol, on the key another layout has it on and on its own: never that key
+        (Windows, Key::OpenBracket, Key::Num8, none, Some((none, None))),
+        (Linux, Key::OpenBracket, Key::Num8, none, Some((none, None))),
+        (Linux, Key::OpenBracket, Key::OpenBracket, none, Some((none, None))),
+        (Linux, Key::Backslash, Key::Minus, none, Some((none, None))),
+        // an Alt key on the right
+        (Mac, Key::OpenBracket, Key::Num5, alt, Some((alt, Some(Key::Num5)))),
+        (Linux, Key::K, Key::K, alt, Some((alt, Some(Key::K)))),
+        (Windows, Key::K, Key::K, alt, Some((alt, Some(Key::K)))),
+    ] {
+        let mut keys = crate::shortcuts::AltGr::of_last_frame(&egui::Context::default());
+        let plain = press(key, physical, true, came);
+        assert_eq!(keys.read(&plain, platform), Some(plain.clone()), "before AltGr is down");
+        keys.read(&press(Key::AltRight, Key::AltRight, true, came), platform);
+        let got = keys.read(&plain, platform).map(|e| match e {
+            Event::Key { key: k, physical_key, modifiers, .. } => (k, modifiers, physical_key),
+            e => panic!("{e:?}"),
+        });
+        assert_eq!(got, meant.map(|(m, p)| (key, m, p)), "{platform:?}: {key:?} on {physical:?}");
+        // the release, and a press after AltGr is up, are as they came
+        let up = press(key, physical, false, came);
+        assert_eq!(keys.read(&up, platform), Some(up));
+        keys.read(&press(Key::AltRight, Key::AltRight, false, none), platform);
+        assert_eq!(keys.read(&plain, platform), Some(plain), "after it");
+    }
+}

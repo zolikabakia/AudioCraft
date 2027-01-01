@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSUES(119).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUES(38).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2027-01-01: 943 fixed**: 915 numbered issues (41 High, 364 Medium, 510 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2027-01-01: 1033 fixed**: 1005 numbered issues (41 High, 423 Medium, 541 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 14 | 54 | 56 | 124 |
 | Security and network | 2 | 24 | 43 | 69 |
-| MCP | 3 | 49 | 36 | 88 |
+| MCP | 3 | 64 | 37 | 104 |
 | Files: open, import, export | 9 | 81 | 83 | 173 |
-| Effects and plug-ins | 10 | 60 | 58 | 128 |
-| Interface | 1 | 68 | 93 | 162 |
-| Tests and startup | 1 | 12 | 87 | 100 |
+| Effects and plug-ins | 10 | 79 | 67 | 156 |
+| Interface | 1 | 93 | 105 | 199 |
+| Tests and startup | 1 | 12 | 96 | 109 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **41** | **364** | **510** | **915** |
+| **All numbered** | **41** | **423** | **541** | **1005** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1207,7 +1207,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Fixed:** 0.38.2: the rest is #815 (with #789) (fixed in the same version).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: `own.iter().chain(handed)` → `own.iter()` (main.rs:666) fails `the_person_is_told_which_files_were_not_opened`; its rests #789 and #815 proven; the failure path in `main` by a read
 
-## MCP (88: 3 High, 49 Medium, 36 Low)
+## MCP (104: 3 High, 64 Medium, 37 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1744,6 +1744,102 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
 - **Fixed:** 2026-12-30, 1.7.2: lists and objects, their argument names and ids that name nothing go through the same cleaner (`one_line`). Test: `tests_script::issue937_938_no_text_hides_in_the_allow_window`
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue937_938_... (2 parts: values, argument names).
+
+### 970. An assistant's edit can hit the wrong track when a late file lands (Medium)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: no track is removed for a file that failed (#980), and a held edit is compared only with what it names itself (#985, #986). Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for`, `tests_groups::files_go_where_they_belong_whatever_happens_meanwhile`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue970_...: the held edit changes the track that moved there.
+
+### 980. An assistant's edit can hit the wrong track when a file fails and its track is removed (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: with #978: no track is removed, so no number changes. Test: `tests_groups::issue978_the_track_of_a_file_left_out_stays`, `tests_groups::files_go_where_they_belong_whatever_happens_meanwhile`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_groups::issue978_... and files_go_where_...: the track is gone, later numbers drop by one.
+
+### 986. Held edits that name no track are refused when the person reorders tracks (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: an edit that names nothing by a number still runs after the person reorders tracks, but not in another session, file or editor (#990). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `issue970_a_held_edit_finds_the_track_it_was_meant_for`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue970_...: refused though what it names did not move.
+
+### 988. An assistant that redraws an automation lane can have its values cut to a smaller range (Medium)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.8: no value of a redraw, or of a keyframe added, is cut to a guessed range: while nobody knows how far a setting goes, the values given widen it (`EnvRef::make_room`), and AudioCraft's own effects have the range of their knobs (#995). Test: `tests_fxcraft::issue988_a_lane_drawn_anew_keeps_its_values`, `issue995_a_lane_reaches_where_its_knob_does`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_fxcraft::issue988_...: 5 and 3 cut to 1 (both parts undone); a keyframe of 7 cut to 5 (one part).
+
+### 990. An assistant's held edit can run in another session when the person switches meanwhile (Medium)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.8: what a waiting command works on comes from one table of every command (`commands::works_on`), not from the editor on screen (#996, #997). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session` (22 cases, each held by a drag and waiting for Allow, sent as real messages).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue990_... (session, file, editor; and the check when held and at Allow: 5 parts). see P3.
+
+### 996. An allowed or held Apply Effects Rack can process a different file (Medium)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: Play Selected File and Repeat Last Command are entered with what they work on (#1007, #1008). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue990_...: rack.apply runs on the other file.
+
+### 997. Session commands sent from the Waveform editor are refused needlessly or run in another session (Medium)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.8: see #996: Mute All and the other session commands go by the session, whichever editor is on screen, and the Allow question names the selection and the playhead of what the command works on. Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session` (it reads the question too), `issue996_every_command_says_what_it_works_on`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue990_...: mute_all refused for another file. the other half (another session) was not reached: the table stops at its first failure.
+
+### 1007. An allowed or held Play Selected File can play a different file, or be refused needlessly (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: Play Selected File is checked by the file it would play, or that it would stop one, from the function the command and the button use too (`App::preview_next`), and the Allow question names that file. Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session` (another file picked, another file current, a file started meanwhile; held and waiting for Allow).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue990_... (2 parts: the file, its name in the question).
+
+### 1008. An allowed or held Repeat Last Command can edit a different file from the Multitrack editor (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: in a batch Repeat Last Command comes first or not at all (#1018), and it is not refused for a change the person allowed before it (#1019). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `issue1018_a_batch_does_what_the_window_says`, `issue1019_an_allowed_change_refuses_none_behind_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue990_... (3 parts: what it works on, which command, its name in the question).
+
+### 1018. In a batch, the Allow window can name another command for Repeat Last Command than the one that runs (Medium)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.1: Repeat Last Command and Play Selected File are refused in a batch after a call that is more than looking, with a message that says to send them alone or first, before the person is asked (`mcp::batch_refused`). Test: `tests_script::issue1018_a_batch_does_what_the_window_says`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1018_.
+
+### 1019. An assistant's Repeat Last Command is refused after the person allowed its own earlier edit (Medium)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.2: #1022 and #1023 did the rest.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1019_... (3 parts: text after an allowed change, text when the window appears, places).
+
+### 1022. With Allow all, a waiting edit can change another clip, track or effect than it was sent for (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: #1031 and #1034 to #1038 did the rest: one rule for what a waiting edit means (`mcp::Meant`, `App::own_call`). Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue1022_a_waiting_number_never_means_another` (4 parts: numbers taken anew; the check at Allow, held/round, batch). new gaps beside it: N1, N2.
+
+### 1023. The person's own change can turn a waiting set_curve into an edit of another keyframe (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: #1031 and #1034 did the rest: a keyframe of an envelope the assistant drew anew is taken from that, and a lane's slot is remembered whether anything is in it or not. Tests: `tests_script::issue1023_a_waiting_curve_stays_with_its_keyframe`, `issue1022_a_waiting_number_never_means_another`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1023_... (2 parts: keyframe, lane).
+
+### 1032. A batch or a round with many set_curve calls can freeze the window (Medium)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: a call ahead looks only at what it can have changed (what is open, and numbers that counted nothing yet), no longer at everything all waiting edits act on, and a keyframe is looked up without copying the session. Test: `tests_script::issue1032_a_long_batch_looks_once_for_each_edit` (counts the looks: 200 edits take less than five times what 50 take).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1032_...: 4,775 looks for 50, 64,100 for 200. that a look copies no session: READ (the test counts looks, not copies).
+
+### 1034. A waiting edit for an effect that is not in the rack yet can write on the person's own effect (Medium)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: a lane's slot is remembered whether anything is in it or not (`Place::Lane`), by its key `fx.N.`; an effect of the person's that comes into it is not what the edit was sent for. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue1022_a_waiting_number_never_means_another` (2 parts), one of them the issue's own case: the person's effect gets the keyframes.
+
+### 1035. A waiting set_automation that names a setting by its label can land on another effect of the same name (Medium)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: a setting named by its label becomes its key when the edit arrives, in the request itself, so it runs on the effect that had the name then; the Allow window says both. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue1022_a_waiting_number_never_means_another`. names of busses and files: N3.
 
 ## Files: open, import, export (173: 9 High, 81 Medium, 83 Low)
 
@@ -2824,7 +2920,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Fixed:** 1.0.4: the rest is #877 (`start_files`, tested directly).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: in `start_files` (app.rs:6160-6168) taking `none` before the system queue is added fails issue875's test at tests_review.rs:12521; app.rs:1519/1530 use that value (read)
 
-## Effects and plug-ins (128: 10 High, 60 Medium, 58 Low)
+## Effects and plug-ins (156: 10 High, 79 Medium, 67 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -3610,7 +3706,175 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Fixed:** 2026-12-31, 1.7.4: the rest, #965: a flush owed together with the sync waits for it. Test: `tests_review::issue965_a_flush_waits_for_the_sync_owed_with_it`.
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `tests_review::issue956_...`: not owed but made there; `ready_owed` undone: built under the lock. `ready_owed`'s "busy is not nothing" answer alone (9562) undone fails no test: read, looks right.
 
-## Interface (162: 1 High, 68 Medium, 93 Low)
+### 965. A seek while a track worker is late can play the new place through the effects from before an edit (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the flush asks one rule, `Shared::can_flush`: no worker busy and no sync owed. The frame's catch-up, the waker and a seek (`flush_outside`, which then owes the flush too) all go by it; the waker's own check is gone. Test: `tests_review::issue965_a_flush_waits_for_the_sync_owed_with_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_review::issue965_a_flush_waits_for_the_sync_owed_with_it. both call sites (catch-up flush, flush from outside).
+
+### 966. A value a lane has already left can still be played when the slot has a second lane or its rack is edited (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.5: nothing is put back any more: a refused lane is still owed and set anew on the next block, wherever it is by then, so a value it has left is never sent, and every lane of the effect goes into one request (#973). Test: `tests_fxcraft::issue966_a_refused_value_is_not_sent_later`, `issue973_two_slow_lanes_of_one_effect_both_follow`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue966_a_refused_value_is_not_sent_later.
+
+### 967. An old Bit Crusher lane in Hz that goes down to 50 Hz or lower loses the effect once a Rate Divide is set (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.5: a lane drawn in Hz stays in Hz only while it has those keyframes (#974). Test: `tests_fxcraft::issue967_an_old_rates_lane_stays_in_hz`, `issue974_an_old_rates_lane_drawn_anew_is_one_of_divides`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue967_an_old_rates_lane_stays_in_hz.
+
+### 973. Two slow lanes on one effect: the second stands still while the first moves (Medium)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.5: `render_mix` sets every due lane of an effect first and makes one request for them all; a refused one is still owed and nothing is put back, so #966 stays solved without a rule of its own. Nothing is allocated. Test: `tests_fxcraft::issue973_two_slow_lanes_of_one_effect_both_follow` (Effects menu and rack FFT Filter, both lanes moving), `issue966_a_refused_value_is_not_sent_later`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue973_two_slow_lanes_of_one_effect_both_follow.
+
+### 974. New keyframes on an old Bit Crusher's rate lane are played as Hz when they were written as Rate Divide values (Medium)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: lanes without keyframes follow their setting again, whatever it is (#987). Test: `tests_fxcraft::issue987_an_empty_lane_reaches_its_settings_value`, `issue974_an_old_rates_lane_drawn_anew_is_one_of_divides`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue974_an_old_rates_lane_drawn_anew_is_one_of_divides, issue974_the_menu_names_a_lane_for_what_it_holds. 4 parts.
+
+### 987. An automation lane without keyframes keeps an outdated range after its setting is raised past it (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: lanes without keyframes still follow their setting, at each undo step (#989), and where a setting's own range is not known the lane's is only ever widened (#988). Test: `tests_fxcraft::issue987_an_empty_lane_reaches_its_settings_value`, `issue988_a_lane_drawn_anew_keeps_its_values`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue987_an_empty_lane_reaches_its_settings_value.
+
+### 989. Dragging a clip can stutter when a session has automation lanes without keyframes (Medium)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.8: nothing is refitted any more, in a drag or at its end: a lane without keyframes has no name or range of its own; they come from its setting where they are needed (`Track::lane_look`) and become the lane's at its first keyframe (`settle_lane`). Test: `tests_fxcraft::issue989_a_clip_drag_looks_at_no_settings`, `issue1000_undo_brings_no_old_range_back`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue989_a_clip_drag_looks_at_no_settings.
+
+### 995. Redrawing a lane of AudioCraft's own effects can cut its keyframes to a smaller range (Medium)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: one more keyframe on a lane that has some is not cut to its old guessed range either (#1001). Test: `tests_fxcraft::issue1001_a_drawn_lane_grows_to_its_settings_range`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue995_a_lane_reaches_where_its_knob_does. 2 parts.
+
+### 998. An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet (Medium)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: a lane that was first shown before its plug-in was scanned is saved with the plug-in's range too (#1002). Test: `tests_fxcraft::issue1002_a_saved_lane_has_its_plugins_range`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue998_a_lane_keeps_its_range_while_its_plugin_is_not_found.
+
+### 999. An empty lane on a setting of unknown range only ever grows (Low)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: a value far too large that an assistant or a script gave is forgotten with its keyframes (#1006). Test: `tests_fxcraft::issue1006_a_lane_forgets_the_range_its_keyframes_gave_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue999_an_empty_lane_shrinks_again.
+
+### 1000. After Undo or Redo an empty lane can keep an outdated name and range (Medium)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2026-12-31, 1.7.8: see #998: nothing is stored that Undo or Redo could bring back. Test: `tests_fxcraft::issue1000_undo_brings_no_old_range_back` (the range, the keyframes drawn, and the names on screen).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1000_undo_brings_no_old_range_back. fails at "undone" with the old refit put back at open and at each step.
+
+### 1001. A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: a drawn lane grows to the knob's own range, not to a value typed past it (#1017); the rule is in one place, the docs of `AutoParam`. Test: `tests_fxcraft::issue1001_a_drawn_lane_grows_to_its_settings_range`, `issue1017_a_typed_value_does_not_stretch_a_drawn_lane`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1001_a_drawn_lane_grows_to_its_settings_range. 3 parts; the script part is not reachable today, see remarks.
+
+### 1002. An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: how far a plug-in's setting goes is saved with lanes that have keyframes too (#1016). Test: `tests_fxcraft::issue1016_a_lane_remembers_how_far_its_plugin_goes`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1002_a_saved_lane_has_its_plugins_range.
+
+### 1003. Redrawing a lane can let values through that playback used to cut, which can be suddenly loud (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: what was cut when it played is stored as it played, and every other curve stays as it is (#1013; `curves::keep_played`, which replaces `keep_within`). Test: `tests_fxcraft::issue1003_a_grown_lane_lets_nothing_through_it_cut_before`, `issue1013_a_keyframe_changes_nothing_beside_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1003_a_grown_lane_lets_nothing_through_it_cut_before. 3 parts.
+
+### 1004. Some settings of AudioCraft's own effects reach less far than in 1.7.7 (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: a setting goes as far as its name says and as its knob goes, inside what is safe (`Effect::full_range`). Test: `tests_fxcraft::issue1004_no_setting_reaches_less_far_than_its_name_says` (every setting of every effect, and the DeHummer's Q at 2 as an assistant sets and draws it).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1004_no_setting_reaches_less_far_than_its_name_says.
+
+### 1006. A lane on a setting of unknown range drawn by an assistant or a script still only ever grows (Low)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: the second range of a lane means one thing, how far its setting goes as last known, and is kept up to date (#1016). Test: `tests_fxcraft::issue1006_a_lane_forgets_the_range_its_keyframes_gave_it`, `issue1016_a_lane_remembers_how_far_its_plugin_goes`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1006_a_lane_forgets_the_range_its_keyframes_gave_it.
+
+### 1014. An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less (Low)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.1: the unit is checked in one place for all callers (`Track::lane_setting`): a lane in Hz never takes the range of divides, and gets one that holds its keyframes. Test: `tests_fxcraft::issue1014_a_damaged_lane_in_hz_stays_in_hz`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1014_a_damaged_lane_in_hz_stays_in_hz.
+
+### 1015. A damaged session with a `before` range that is no number opens, but can't be opened again once saved (Medium)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.2: #1028 did the rest, and #1026 and #1027 the two repairs that did harm.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1015_a_damaged_session_opens_again_once_saved; also new issue1015_a_damaged_file_opens_saves_and_opens. 4 parts; the new test goes through real files.
+
+### 1016. A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session (Medium)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.1: the range kept beside a lane (`AutoParam::reach`, in the file `before` as ever) is how far the setting goes, as last known. It is written for every lane on a plug-in's setting, and used only while nobody knows it and the lane is empty. Test: `tests_fxcraft::issue1016_a_lane_remembers_how_far_its_plugin_goes`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue1016_a_lane_remembers_how_far_its_plugin_goes (saving), new issue1016_a_plugin_that_goes_leaves_its_range (settle_lane). no test covered the second part.
+
+### 1017. A lane with keyframes can get a far too wide range that stays after its setting goes back (Low)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.1: `Reach::Knob` is the knob's own range; the value now counts only for a lane without keyframes and its first one (`Setting::shown_range`). Test: `tests_fxcraft::issue1017_a_typed_value_does_not_stretch_a_drawn_lane`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1017_a_typed_value_does_not_stretch_a_drawn_lane.
+
+### 1026. Opening a damaged session can make a plug-in's automation lanes drive the wrong settings (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: #1039 and #1042 did the rest: the mark for a setting that is not set is gone as soon as the plug-in is there. Tests: `tests_fxcraft::issue1026_a_damaged_setting_keeps_its_place`, `issue1042_a_damaged_setting_is_what_its_plugin_plays`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1026_a_damaged_setting_keeps_its_place. 2 parts.
+
+### 1027. A damaged keyframe that played as silence now plays at full level (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: #1041 did the rest. Test: `tests_fxcraft::issue1041_every_band_is_repaired`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1027_a_damaged_number_gets_no_louder. 3 parts.
+
+### 1028. A damaged effect kept from an imported session still makes the saved session impossible to open (Low)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.2: the settings of an effect kept from an imported session are repaired with the rest: one that is no number is 0, and its place is kept. Tests: `tests_fxcraft::issue1026_a_damaged_setting_keeps_its_place` and `issue1015_a_damaged_session_opens_again_once_saved`, which now has such an effect.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1026_a_damaged_setting_keeps_its_place, issue1015_a_damaged_session_opens_again_once_saved.
+
+### 1029. A script's keyframe on a curve that leaves the old range becomes a narrow spike (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: #1040 did the rest: the handles beside the new keyframe are shortened together, and only as far as the curve needs. Tests: `tests_fxcraft::issue1029_a_keyframe_on_a_cut_curve_is_no_spike`, `issue1040_a_keyframe_leaves_the_curves_beside_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue1029_a_keyframe_on_a_cut_curve_is_no_spike, issue1013_a_keyframe_changes_nothing_beside_it, new issue1030_a_dragged_keyframe_stays_the_selected_one (drag). no test covered the drag.
+
+### 1039. A playing plug-in keeps the last value when its setting goes back to not set (Low)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: a playing plug-in whose setting is not set again gets its saved state loaded again, or the setting's default without one (`PluginProc::set`), which is what a fresh one plays. Test: `tests_fxcraft::issue1039_a_setting_not_set_again_plays_as_in_a_fresh_one`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1039_a_setting_not_set_again_plays_as_in_a_fresh_one. the fix has a side effect: new finding N1.
+
+### 1040. Adding a keyframe still flattens the curves beside it that never left the range (Medium)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: the handles beside a new keyframe are left as they are where the curve itself stays in the lane's old range (and the new value), however far they point; else both are shortened by one factor, as far as the curve needs (`curves::pull_in`). Test: `tests_fxcraft::issue1040_a_keyframe_leaves_the_curves_beside_it`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1040_a_keyframe_leaves_the_curves_beside_it.
+
+### 1041. An EQ band past the default effect's bands still goes from minus infinity to 0 dB (Low)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: every band is repaired: one past those a new effect has is as the first one of its list. Test: `tests_fxcraft::issue1041_every_band_is_repaired`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1041_every_band_is_repaired.
+
+### 1042. A plug-in's setting that is not set is shown at its default, and a keyframe stores that (Low)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: when a session opens, and after a scan for plug-ins, the plug-in says with its saved state loaded what such a setting is, and that value takes the mark's place, in the undo steps too, without an undo step or the unsaved mark (`plugins::settle`, `App::scan_plugins`). While the plug-in is missing the value is unknown: no line in the lane, Add is greyed out, and the assistant and scripts get none. Test: `tests_fxcraft::issue1042_a_damaged_setting_is_what_its_plugin_plays`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1042_a_damaged_setting_is_what_its_plugin_plays. 6 parts; new issue1042_a_scan_settles_every_rack_and_session covers the Master's and clips' racks, a parked session and undo steps.
+
+## Interface (199: 1 High, 93 Medium, 105 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -4602,7 +4866,229 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Fixed:** 2026-12-31, 1.7.4: `claim_button_keys` goes through a frame's key events in their order: the repeats and the release of a press it took never reach the editor, also while the person types. The editor's look at `claimed_keys` is gone. Test: `tests_script_window::issue963_a_repeat_and_the_release_in_one_frame`.
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue963_a_repeat_and_the_release_in_one_frame, with 1.7.3's code put back.
 
-## Tests and startup (100: 1 High, 12 Medium, 87 Low)
+### 1010. AltGr with a letter runs the letter's own command (Medium)
+
+- **Found:** 2026-12-31, by the builder while reading craft-libs' changes for 1.8.0 (craft fixed the same in its own runtime); in 1.7.9 and before too
+- **Fixed:** 2027-01-01, 1.8.2: #1025 and, for Linux, #1021 did the rest.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_review::issue1010_... (3 parts: the reading, before the window, in the frame): V's own command runs.
+
+### 1011. Some Hebrew letters could stop the window for good (Low)
+
+- **Found:** 2026-12-31, by the builder with the update of craft-libs; in 1.7.9 and before too
+- **Fixed:** 2026-12-31, 1.8.0: AudioCraft's `[patch.crates-io]` names craft-libs' patched `skrifa` (and its other patched copies in the build), and `scripts/check-build-files.py` fails when one is missing. Test: craft-libs' own `a_face_without_hinting_instructions_lays_out_a_tall_hebrew_letter`; none in AudioCraft.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): tests_app::issue1011_a_tall_hebrew_letter_is_laid_out: with the patch in skrifa off, egui never returns (20 s limit). it had no test in AudioCraft.
+
+### 1021. On Linux, a symbol or letter typed with AltGr runs the command of the key it is on (Low)
+
+- **Found:** 2027-01-01, by the fixer with #1010's test (its Linux half); in 1.8.0 and before too
+- **Fixed:** 2027-01-01, 1.8.3: #1033 did the rest. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_review::issue1010_... (2 parts) and new issue1021_altgr_on_each_system. a real Linux keyboard: not tried.
+
+### 1025. On Windows, AltGr+Space or AltGr+Enter can press the button that was clicked last (Low)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.2: with AltGr held, Space and Enter never reach the button clicked last, also where they run no command. Test: `tests_app::issue1025_altgr_with_space_presses_no_button`, with a focused button.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_app::issue1025_...: AltGr+Enter presses Loop.
+
+### 1033. On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key (Low)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: a symbol is a symbol whichever key it is on. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter` (`[` on the 8 and on its US key).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_review::issue1010_... (fails first in its Windows half); the Linux half by new issue1021_altgr_on_each_system. a real keyboard: not tried.
+
+### 994. A damaged session's empty automation lane can keep an infinite range and cannot be used (Low)
+
+- **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
+- **Fixed:** 2027-01-01, 1.8.1: the range of every lane, drawn or empty, and the one kept beside it are numbers once a session is open; a lane in Hz gets one that holds its keyframes (#1014, #1015). Test: `tests_fxcraft::issue994_a_lane_without_a_usable_range_is_usable`, `issue1014_a_damaged_lane_in_hz_stays_in_hz`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue994_a_lane_without_a_usable_range_is_usable.
+
+### 1005. The lane picker and the lane's tools walk an effect's settings several times per frame again (Medium)
+
+- **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
+- **Fixed:** 2026-12-31, 1.7.9: which envelope a lane edits is told without a look at its effect (`lanes::edited_target`), the picker keeps a lane's name with what it kept already (`lane_said`, before `lane_problem_kept`), and the scale a lane was drawn with goes on to the mouse. One look per shown lane without keyframes and frame is left, to draw it. Test: `tests_fxcraft::issue1005_a_frame_looks_once_per_lane`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1005_a_frame_looks_once_per_lane. 3 parts.
+
+### 1009. One drag on an automation lane fills the undo list with a step for every frame (Medium)
+
+- **Found:** 2026-12-31, by the fixer with #1001's test, in 1.7.8 (and before)
+- **Fixed:** 2026-12-31, 1.7.9: a drag that draws a keyframe on a track's or the Master's lane is one undo step, made when the button is let go. Test: `tests_fxcraft::issue1009_a_drag_on_the_masters_lane_is_one_step`, `issue1001_a_drawn_lane_grows_to_its_settings_range` (a track's lane).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1009_a_drag_on_the_masters_lane_is_one_step (Master), issue1001_... (track).
+
+### 1030. After the lane's Add tool, Delete can remove keyframes that are not selected (Medium)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.2: the Add tool selects the keyframe it added, and nothing else; a script's set_automation clears the selected keyframes of the lanes, as their numbers can mean others after it. Test: `tests_fxcraft::issue1030_the_add_tool_selects_its_keyframe`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue1030_the_add_tool_selects_its_keyframe; new issue1030_others_edits_leave_no_keyframe_selected (script, assistant), issue1030_a_dragged_keyframe_stays_the_selected_one (drag). 3 of 4 parts had no test.
+
+### 940. Clear All Solos and Mute / Unmute All Tracks ignore track groups (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: Clear All Solos and Unmute All Tracks clear the groups' own solo and mute too, and which of Mute / Unmute it is follows what the mix plays. Test: `tests_groups::issue940_all_solos_and_mutes_count_the_groups`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue940_... (3 parts: solos, which of Mute/Unmute, the groups' mute).
+
+### 941. Dropping a file on a group's header makes a new track at the bottom (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: every drop (from outside, from the Files panel, a dragged clip) asks `tgroups::drop_place`: over an open group's header the group's first track on screen, over a folded one nothing (and it says so), a new track only below the last row. Test: `tests_groups::issue941_a_file_dropped_on_a_group_header_stays_with_the_group`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue941_a_file_dropped_... (2 parts: from outside, from the Files panel); new issue941_a_clip_dragged_onto_a_group_header. the dragged clip had no test.
+
+### 942. Dragging picked clips up or down can put some on folded tracks (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). The drag counts those tracks only; a clip of the unit on a track off screen keeps its track. Test: `tests_groups::issue942_a_dragged_unit_skips_the_tracks_off_screen`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue942_.
+
+### 943. Paste and other commands act on a folded group's hidden first track (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Paste, Duplicate, Add Below, Group, Move and Delete Track, Match Clip Loudness and the volume automation commands are refused with the reason (`refuse_off_screen`); the Insert commands take the next track on screen. Hidden tracks are treated the same, and a take recorded on a folded track is not selected. Test: `tests_groups::issue943_nothing_lands_on_a_track_off_screen`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue943_nothing_lands_... (12 call sites), existing_track_features_... (a take); new issue943_match_loudness_leaves_a_track_off_screen. the old test passed with Match Clip Loudness unguarded (its clip had no sound); N1 below is a new gap beside it.
+
+### 944. Clicking an open group's header also picks its hidden tracks, so Delete removes them (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). The header picks those tracks only, and tracks hidden after they were picked are let go (`let_go_off_screen`). Test: `tests_groups::issue944_a_group_header_never_picks_hidden_tracks`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue944_a_group_header_... (2 parts: the click, the hide commands); new issue944_the_eye_lets_go_of_the_track. the eye in the Tracks panel had no test.
+
+### 945. Fit all tracks can blow up the heights of folded tracks (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Only the open tracks on screen are scaled. Test: `tests_groups::issue945_fit_leaves_the_tracks_off_screen_alone`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue945_.
+
+### 946. Delete can remove automation keyframes that were folded out of sight (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: picked keyframes on a track off screen are let go before any edit and on every frame (`forget_unseen_keys`), whatever folded or hid the track. Test: `tests_groups::issue946_delete_leaves_keyframes_off_screen_alone`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue946_... with both call sites off. either one alone is enough (each frame, and in Delete), so one off passes.
+
+### 948. Dropping several files can put the later ones on folded tracks (Medium)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: `Session::on_screen` is now the one rule for the tracks on screen (not hidden, not folded). Dropped files and Insert Files share one helper (`insert_path`) that goes on to the next of them, or a new track. Test: `tests_groups::issue948_several_files_skip_the_tracks_off_screen`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue948_.
+
+### 949. The Track EQ graph in the track header is blank for some equalizer settings (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: one `fxcraft::response` draws every equalizer curve (track header, Track EQ window, effect dialog). Test: `tests_fxcraft::issue949_the_small_equalizer_draws_every_curve`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_fxcraft::issue949_...: no curve. tried with two low shelves; a notch, a second high-pass or a sixth peak go through the same kept_original (read).
+
+### 957. Several files put on new tracks land in the order they finish loading (Medium)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-30, 1.7.3: every file waits in one list (`place_waiting`), and one for a new track also waits for those given before it and for their Sample Rate Mismatch question. The new tracks are made in the order of the files, and a file that can't be read leaves no empty track (its own place for each, the plan's example, would have left one). Audio opened together with a session follows the same rule. Test: `tests_groups::issue957_new_tracks_are_in_the_order_of_the_files` (Insert Files and a drop: one read late, one already open, one that asks), `tests_groups::issue957_an_unreadable_file_holds_nothing_back`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue957_new_tracks_... and ALL: the slow file's track is missing or last.
+
+### 960. A file AudioCraft holds as an Offline placeholder is not inserted, and nothing says so (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: a file held as Offline is read again when it is dropped, inserted or opened with others (`file_to_place`). Still not there: it is left out and the status bar says so, from the Files panel too; the assistant's add_clip gets an error. A waiting file follows a relink to a file already open. Test: `tests_groups::issue960_an_offline_file_put_into_the_session`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes (with a new test): issue960_an_offline_file_put_... (4 parts: read again, Insert into, relink, the assistant); new issue960_an_offline_file_makes_no_track. the check in place_files had no test that failed without it.
+
+### 961. Files already read are lost when the session is switched or unused media closed while they wait behind a slow one (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: a file left out leaves its track, so Redo brings back no track that was removed for it, and nothing else changes (#978). Test: `tests_groups::issue978_the_track_of_a_file_left_out_stays`, `tests_groups::files_go_where_they_belong_whatever_happens_meanwhile`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue961_waiting_files_... (2 parts: Close Unused, kept with the session), issue961_a_late_file_..., ALL. N2 below beside it.
+
+### 962. Waiting files are put into the session while the Save Changes question about it is up (Medium)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: `place_waiting` does nothing while the Save Changes question is up; the files land after the answer when the session stays, and go with it when it closes. Test: `tests_groups::issue962_no_file_lands_behind_the_save_question` (Cancel and Close).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue962_..., ALL.
+
+### 969. A held track knob or fader can jump to another track when a late file lands (Medium)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: the width of a new track no longer goes by whether something was changed on it (#975). Test: `tests_groups::issue975_a_new_track_is_as_wide_as_its_file`, `issue969_a_held_control_stays_with_its_track`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue969_... (3 parts: header, Mixer, border). undone by using the track's place for the ids; the name field shares the header's id, the test stops at the volume first.
+
+### 971. A file waiting for a session put aside is lost when it is relinked from another session (Medium)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.5: a relink to an open file goes through one step for every open session: its clips, its undo steps and the files on their way into it. `parked_uses` counts those files, so none is closed under a session put aside, and the length check counts every session's clips. Test: `tests_groups::issue971_a_relink_reaches_the_sessions_put_aside`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue971_... (4 parts: waiting files, clips and undo steps, parked_uses, the length).
+
+### 972. Insert into a new session asks about a mismatch with the session just made for that file (Low)
+
+- **Found:** 2026-12-31, commit `6abeb74b` (medium `/code-review`, cycle 5: 1.7.4's fixes)
+- **Fixed:** 2026-12-31, 1.7.5: a session made for a file still being read takes the file's sample rate and bit depth when it lands, as long as nothing else is in it; also with Insert Files and from the Files panel when no session is open. With something else in it by then, the question comes. Test: `tests_groups::issue972_a_session_made_for_a_file_is_in_its_format`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue972_... (4 parts: the format taken, and each of the three ways).
+
+### 975. A stereo file plays in mono when its new track was changed while the file was being read (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: a track made for a file is stereo until the file goes on it, and becomes mono only then, for a mono file on a track with nothing on it yet. So whatever was changed on the track meanwhile, a stereo file is heard in stereo, and a track the person made mono stays mono. Simpler than the plan's mark for the track: `Waiting` keeps one yes or no (`new_track`) in place of a copy of the whole track. Test: `tests_groups::issue975_a_new_track_is_as_wide_as_its_file`, `tests_groups::files_go_where_they_belong_whatever_happens_meanwhile`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue975_...: stereo file mono after a volume change.
+
+### 976. Answering the Sample Rate Mismatch question after its track is gone changes another clip's speed (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: the answers do their work only while the file can go in (`App::asked_about`: it is read and its track is in the session), and Keep as it is changes the very clip that was put in (`land` gives its id), not the selected one. The question closes when its track goes, and comes again when an Undo or Redo brings the track back. Test: `tests_groups::issue976_an_answer_for_a_track_that_is_gone_changes_nothing` (all three answers, in the frame the track goes and after it).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue976_... (2 parts: an answer, the question closing); ALL.
+
+### 977. A second file put on a track still waiting for its first can play in mono or leave the track empty (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: with #975 and #978: the track stays and is stereo until a file is on it, so the second file is heard in stereo. (If that one is mono the track stays stereo, which sounds the same.) Test: `tests_groups::issue975_a_new_track_is_as_wide_as_its_file` (its last case).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue975_... (its last case, with only this undone).
+
+### 978. Redo brings back an empty track for a file that can no longer arrive (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: AudioCraft never removes a track by itself: a file that cannot be read, is offline, was closed, or whose question was closed leaves its new track, empty, and the status names the file and says that its track stays. `leave_out`, `is_as_made`, the copy of the track as made and the wait for a drag are gone. Test: `tests_groups::issue978_the_track_of_a_file_left_out_stays`, `tests_groups::files_go_where_they_belong_whatever_happens_meanwhile`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue978_..., WALK.
+
+### 979. A file that fails to read throws away the person's Redo steps (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: with #978: no track is removed, so there is no step that cuts Redo. Test: `tests_groups::issue978_the_track_of_a_file_left_out_stays`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue978_...: a step cuts Redo. for a file that fails; one that goes in still cuts Redo: N3.
+
+### 981. A file that fails to read closes the Rack Effect window open on another track (Medium)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: with #978: no track is removed, so no window is closed. Test: `tests_groups::issue978_the_track_of_a_file_left_out_stays`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue978_...: the rack window closes.
+
+### 982. One Undo after inserting several files already read leaves an empty track (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: `place_files` records one Insert Files step for the new tracks and everything that goes in at once (`place_next` puts a file in without a step; one that goes in later gets its own Insert Clip). Test: `tests_groups::issue982_files_inserted_at_once_are_one_step`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue982_...: a step for each file.
+
+### 983. A track removed while its border or colour strip is dragged can leave the drag switched on (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.6: one place, at the end of each frame: with no mouse button down and none let go in this frame, every drag of the tracks is over (`MultiDrag::end`, also used when a drag ends and by Undo). What a drag keeps for itself (the clips it takes along, the track it made, the snap line) goes with it. Test: `tests_groups::issue983_a_drag_ends_with_the_button_though_its_track_is_gone` (border and colour strip).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue983_.
+
+### 984. Two tracks with the same id in a session file share their controls (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: the ids of a session that is opened are repaired as before, but a bus keeps its id (#992) and no id left over from a deleted clip is given out (#991). Test: `tests_groups::issue984_repeated_ids_in_a_file_are_repaired`, and those of #991 and #992.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue984_... (3 parts: tracks, clips, the clip's group).
+
+### 991. After a session is reopened, the first new clip can belong to an old clip group (Medium)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: when a session opens, what is left of deleted clips in its clip groups goes before new ids are counted (`Session::repair_ids`); while it is open the entries stay, as Undo needs them. Test: `tests_groups::issue991_a_new_clip_is_in_no_old_group` (a deleted group member, and with it a repeated clip id).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue991_.
+
+### 992. Opening a damaged session with a repeated track id can lose a bus's sound (Low)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: of tracks with the same id a bus keeps it, the first one where there are two (`Session::repair_ids`), so outputs and sends still reach it. Test: `tests_groups::issue992_a_bus_with_a_repeated_id_keeps_its_sound` (the mixdown is the same as with ids of their own).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue992_...: "(missing bus)".
+
+### 993. A cancelled Sample Rate Mismatch question can come back to close another file's question (Low)
+
+- **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
+- **Fixed:** 2026-12-31, 1.7.7: the question holds the waiting file it is about, and the separate `asked` mark is gone: a file whose question closes without an answer is left out right there (`App::closed_unanswered`). Test: `tests_groups::issue993_a_cancelled_question_is_over` (Escape, and closed by AudioCraft).
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue993_... (2 parts: cancel_dialog, the dialog's own close).
+
+## Tests and startup (109: 1 High, 12 Medium, 96 Low)
 
 ### 472. EnvGuard restores a key listed twice to the test's value (Low)
 
@@ -5210,6 +5696,60 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(119).md](ISSU
 - **Found:** 2026-12-24, validation of the fix run 1.0.3 (the review session) at `653a1d1a`
 - **Fixed:** 1.0.4: `finder::install` sets the delegate to none, then winit's again, after adding `application:openURLs:` (AppKit reads what a delegate answers when it is set); `start_files` opens each path once (a path given on the command line that AppKit hands over too); the method writes the paths to the file `AUDIOCRAFT_OPENED_TO` names (`instance::write_opened`). CI's macOS jobs get a step that builds a minimal bundle, sends `open -a` with a WAV and reports whether the paths arrived; it runs with `continue-on-error`, so it can never fail the build until the event is proven (src/finder.rs, src/instance.rs, src/app.rs, .github/workflows/build.yml). Tests: `issue878_the_opened_paths_are_written_where_ci_asks`, `issue875_files_handed_over_before_the_window_count_as_given` (the same path once).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: removing `if !files.contains(&f)` (app.rs:6163) fails issue875's test at :12526 (song.wav twice); CI Build run for 479dcba2: the open-files step on macOS arm64 and Intel reported "received: .../tests/fixtures/s16.wav", so AppKit calls the added method; `setDelegate(None)` then `Some` by read
+
+### 1038. The test for waiting edits that change another effect uses no effect (Low)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-01, 1.8.3: the table test of #1031 has rows for effect slots, lanes, `to_track`, `output`, `send_to` and keyframes. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue1022_a_waiting_number_never_means_another` fails with any one of slot, to_track, output, send_to, clip, track left out (6 parts).
+
+### 939. The #911 test times blocks and can fail on a busy machine (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: the test counts the processor time of its own thread (the middle of several blocks), not the clock on the wall. Test: `tests_fxcraft::issue911_a_room_is_ready_before_it_plays`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_fxcraft::issue911_...: fails with a new room set into the playing one (8.9 M cycles, limit 5.3 M) and with a new processor not settled (5 of 5). pinned to one core with 8 busy loops on that core: 6 of 6 passed.
+
+### 950. Some track group checks cannot fail (Low)
+
+- **Found:** 2026-12-30, commit `b591905c` (medium `/code-review`, cycle 2: 1.7.1's fixes, and track groups and the interface of 1.0.6-1.7.0)
+- **Fixed:** 2026-12-30, 1.7.2: the test clicks along the header's lower edge, reads the file back through a copy of 1.1.0's track fields and compares every one, and records a take onto the folded track. Test: `tests_groups::folded_rows_take_no_clicks_hits_or_picks`, `tests_groups::session_files_keep_groups_and_older_ones_open`, `tests_groups::existing_track_features_keep_working_with_groups`
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: folded_rows_... (clips of a folded track hit), session_files_... (a track field saved under another name), existing_track_features_... (no take on a folded track).
+
+### 959. The #948 test does not cover Insert Files (Low)
+
+- **Found:** 2026-12-30, commit `678cf949` (medium `/code-review`, cycle 3: 1.7.2's fixes)
+- **Fixed:** 2026-12-30, 1.7.3: Insert Files is run through its command, with the files picked in the dialog (`sysui::PICKED` answers it in tests). Test: `tests_groups::issue959_insert_files_skips_the_tracks_off_screen`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue959_.
+
+### 964. Parts of the #957 and #958 fixes have no test that fails without them (Low)
+
+- **Found:** 2026-12-31, commit `66c0790e` (medium `/code-review`, cycle 4: 1.7.3's fixes)
+- **Fixed:** 2026-12-31, 1.7.4: the missing tests: Run Script on F5 held down, the key let go over another window, an offline file dropped, and a session opened with a slow and a fast file. Test: `tests_script_window::issue964_another_key_held_is_one_press`, `issue964_a_key_let_go_elsewhere_is_let_go`, `tests_groups::issue964_a_sessions_files_are_in_their_order`, `issue960_an_offline_file_put_into_the_session`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_script_window::issue964_another_key_held_..., issue964_a_key_let_go_..., tests_groups::issue960_..., issue964_a_sessions_files_.... the script-window tests: the repeat flag, the clearing on focus loss.
+
+### 968. `issue823_the_engine_counts_late_blocks` can fail on a busy computer (Low)
+
+- **Found:** 2026-12-31, the fix run 1.7.4 (the fixer): failed once in a full run with two test programs beside each other, then not in 40 runs
+- **Fixed:** 2026-12-31, 1.7.4: the test plays blocks until one is late (at most 400), instead of exactly four. Test: `tests_review::issue823_the_engine_counts_late_blocks`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: tests_review::issue823_the_engine_counts_...: fails with the count off. pinned to one core with 8 busy loops: 10 of 10 passed (slowest 44 s). It still needs a worker to wake within 400 blocks.
+
+### 1012. The stress test drives an arbitrary 12 controls of each effect window and never counts Mix (Low)
+
+- **Found:** 2027-01-01, by the builder while comparing `--stress` of 1.7.9 and 1.8.0; in 1.7.9 and before too
+- **Fixed:** 2027-01-01, 1.8.1: the stress test uses every control of each effect window, from the top down, each on the effect as it comes, scrolls hidden ones into view, compares the whole slot with its mix and its switch, and names each control that changes nothing. Test: `stress::tests::issue1012_every_control_of_an_effect_window_is_used`.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: stress::tests::issue1012_... (3 parts: first 12 only, no scrolling, the effect without its mix); part_c_short fails with the last too. all 74 windows run here: 228 controls, 228 change, stick, undo and redo.
+
+### 1020. The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml (Low)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-01, 1.8.2: #1024 did the rest.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: check-build-files.py in a copy: a copy's line, a fork's line, another winit revision, config.toml's revision, a copy's and a fork's line of craftui-compare, an unreadable list, the issue's own failure: each reported. the script before 1.8.1 says OK to most.
+
+### 1024. The build check says OK when Cargo.lock does not use CraftLibs' forks and patched copies (Low)
+
+- **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
+- **Fixed:** 2027-01-01, 1.8.2: the check reads Cargo.lock too: every package CraftLibs has a copy or a fork of must come from that copy or that fork's revision, and a copy listed as not used is named; for tools/craftui-compare the same, whose lock file was out of date and is renewed. Proven with the old lock file: 16 wrong packages listed, and OK with the new one.
+- **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: the same: skrifa from crates.io in Cargo.lock (also with the copy listed unused, and with CRLF), egui at another revision, craftui-compare's old lock (16 problems). 1.8.1's script says OK to each.
 
 ## Build and release (32: 12 Medium, 20 Low)
 

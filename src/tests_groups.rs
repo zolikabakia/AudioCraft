@@ -2192,3 +2192,307 @@ fn issue964_a_sessions_files_are_in_their_order() {
     assert_eq!(clip_names(&h)[2..], [["0"], ["1"]]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// ISSUES #957 to #982 together: four files at once on new tracks (two slow, one read, one asked
+/// about), and meanwhile their group is deleted or folded, another session is opened with one of the
+/// same files and closed again, or the Save Changes question comes while the Sample Rate Mismatch
+/// question is up. Each file ends on its own track, in the files' order; nothing lands elsewhere.
+#[test]
+fn issue961_late_files_through_groups_sessions_and_questions() {
+    let d = temp("late-all");
+    for event in ["nothing", "group deleted, undone", "group folded", "another session", "save question, Cancel", "save question, Don't Save"] {
+        let (mut h, _) = grouped(2, &[0], |_| ());
+        h.app.screenshot = None;
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 4, &|i| if i == 2 { rate / 2 } else { rate });
+        for p in &paths {
+            h.app.open_path(p);
+        }
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        let files: Vec<u64> = paths.iter().map(|p| h.app.file_at(p).unwrap()).collect();
+        let mut gates = vec![];
+        for k in [0, 3] {
+            let (go, gate) = std::sync::mpsc::channel();
+            h.app.imports.start_after(files[k], paths[k].clone(), gate);
+            gates.push(go);
+        }
+        h.app.mode = crate::app::Mode::Multitrack;
+        let below = pos2(geo(&h).1.left() + 300.0, track_row(&h, 1).bottom() + 30.0);
+        h.app.files_drop_rects.clear();
+        h.frames_with_drop(below, paths.clone());
+        asked(&mut h);
+        let all = ids(&h);
+        let own = all[2..].to_vec();
+        assert_eq!(clip_names(&h)[2..], [&[][..], &["1"], &[], &[]], "{event}: the one read is in");
+        let s = h.app.session.as_mut().unwrap();
+        let g = s.group_tracks(&own[1..]).unwrap();
+        h.app.session_push("Group Tracks");
+        let uid = sess(&h).uid;
+        match event {
+            "group deleted, undone" => {
+                h.app.dialog_commit(&Dialog::DeleteGroup { group: g, tracks: true });
+                h.frames(2);
+                assert!(h.app.dialog.is_none(), "{event}: nothing is asked for a track that is gone");
+                gates[1].send(()).unwrap();
+                crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(files[3]));
+                h.frames(2);
+                assert_eq!(clip_names(&h)[2..], [Vec::<String>::new()], "{event}: nor put anywhere else");
+                h.app.undo();
+                asked(&mut h);
+            }
+            "group folded" => {
+                h.app.session.as_mut().unwrap().set_group_folded(g, true);
+            }
+            "another session" => {
+                let p = d.join("other.acsession");
+                saved(Session::new("Other", rate, 1), &p);
+                h.app.open_one_session(&p, vec![paths[1].clone()]);
+                assert_ne!(sess(&h).uid, uid, "{event}");
+                for go in &gates {
+                    go.send(()).unwrap();
+                }
+                crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+                h.frames(3);
+                assert_eq!(clip_names(&h), [&[][..], &["1"]], "{event}: only its own file");
+                assert!(h.app.dialog.is_none(), "{event}: nothing is asked here");
+                h.app.finish_close_after(crate::filecmds::CloseAfter::SessionAndMedia);
+                h.frames(2);
+                assert_eq!(sess(&h).uid, uid, "{event}: the first one is back");
+                asked(&mut h);
+            }
+            "nothing" => {}
+            _ => {
+                h.app.close_with_prompt(crate::filecmds::CloseAfter::SessionAndMedia);
+                h.frames(2);
+                for go in &gates {
+                    go.send(()).unwrap();
+                }
+                crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+                h.frames(3);
+                assert!(h.app.question_up(), "{event}: (waits behind the other question)");
+                assert_eq!(clip_names(&h)[2..], [&[][..], &["1"], &[], &[]], "{event}: nothing lands");
+                answer(&mut h, 3);
+                h.frames(3);
+                assert_eq!(clip_names(&h)[2..], [&[][..], &["1"], &["2"], &[]], "{event}: only the one answered");
+                if event.ends_with("Don't Save") {
+                    let no = crate::tests_app::find_all_named(&mut h, "Don't Save").into_iter().next().expect("the button");
+                    h.click(no.center());
+                    h.frames(3);
+                    assert!(h.app.session.is_none() && h.app.pending_placements.is_empty() && h.app.dialog.is_none(), "{event}");
+                    continue;
+                }
+                press_keys(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                h.frames(3);
+            }
+        }
+        for go in &gates {
+            let _ = go.send(());
+        }
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        h.frames(2);
+        if !event.starts_with("save") {
+            asked(&mut h);
+            answer(&mut h, 3);
+        }
+        all_in(&mut h);
+        assert_eq!(ids(&h), all, "{event}: every track in its place");
+        assert_eq!(clip_names(&h)[..2], [Vec::<String>::new(), vec![]], "{event}");
+        assert_eq!(clip_names(&h)[2..], [["0"], ["1"], ["2"], ["3"]], "{event}: {}", h.app.status);
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A clip being dragged while a slow file goes in: one Undo after the drop takes the whole move back.
+/// Fails in 1.8.3 (beside ISSUES #961 and #969): the file's own undo step records the clip half-way.
+#[test]
+#[ignore = "ISSUES #1053: a late file's undo step cuts the drag going on in two"]
+fn issue961_a_late_file_leaves_a_drag_one_step() {
+    let d = temp("drag961");
+    let mut id = 0;
+    let (mut h, _) = grouped(3, &[1, 2], |s| id = put_clip(s, 0, 1.0));
+    h.app.snapping = false;
+    h.app.tool = crate::app::Tool::Move;
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 1, &|_| rate);
+    let (slow, go) = slow_file(&mut h, &paths[0]);
+    h.app.place_file(slow, crate::app::NEW_TRACK, 0.0);
+    h.frames(2);
+    let (_, lanes, _) = geo(&h);
+    let view = sess(&h).view;
+    let x = |t: f64| lanes.left() + (((t - view.0) / (view.1 - view.0)) as f32) * lanes.width();
+    let y = track_row(&h, 0).top() + 9.0;
+    let start = |h: &Harness| {
+        let (t, c) = sess(h).find_clip(id).unwrap();
+        sess(h).tracks[t].clips[c].start
+    };
+    h.frames_with(2, vec![egui::Event::PointerMoved(pos2(x(3.0), y))]);
+    h.frames_with(1, vec![primary(pos2(x(3.0), y), true)]);
+    h.frames_with(2, vec![egui::Event::PointerMoved(pos2(x(5.0), y))]);
+    go.send(()).unwrap();
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+    assert!(start(&h) > 1.5, "(held half-way)");
+    h.frames_with(2, vec![egui::Event::PointerMoved(pos2(x(8.0), y))]);
+    h.frames_with(1, vec![primary(pos2(x(8.0), y), false)]);
+    h.frames(3);
+    h.app.undo();
+    h.frames(2);
+    let _ = std::fs::remove_dir_all(&d);
+    assert!((start(&h) - 1.0).abs() < 1e-6, "one Undo takes the whole move back: at {}", start(&h));
+}
+
+/// A late file whose track was folded or hidden meanwhile is not selected, so Delete leaves it.
+/// Fails in 1.8.3 (beside ISSUES #943).
+#[test]
+#[ignore = "ISSUES #1052: a late file's clip off screen is selected, and Delete removes it"]
+fn issue943_a_late_file_off_screen_is_not_selected() {
+    let d = temp("fold943");
+    let mut bad = vec![];
+    for hidden in [false, true] {
+        let (mut h, _) = grouped(2, &[0], |_| ());
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 1, &|_| rate);
+        let (slow, go) = slow_file(&mut h, &paths[0]);
+        h.app.place_file(slow, crate::app::NEW_TRACK, 0.0);
+        let own = ids(&h)[2];
+        if hidden {
+            exec(&mut h, "tracks.hide_all").unwrap();
+        } else {
+            let s = h.app.session.as_mut().unwrap();
+            s.group_tracks(&[own]).unwrap();
+            h.app.session_push("Group Tracks");
+            exec(&mut h, "track.group_fold_all").unwrap();
+        }
+        h.frames(2);
+        go.send(()).unwrap();
+        all_in(&mut h);
+        h.frames(2);
+        let sel = sess(&h).selected_clip;
+        press_keys(&mut h, egui::Key::Delete, Default::default());
+        h.frames(2);
+        bad.push((hidden, sel, clip_counts(&h)));
+    }
+    let _ = std::fs::remove_dir_all(&d);
+    assert!(bad.iter().all(|b| b.1.is_none() && b.2[2] == 1), "{bad:?}");
+}
+
+/// An edit undone to compare can still be redone after a slow file went in meanwhile.
+/// Fails in 1.8.3 (the other half of ISSUES #979, where the file failed).
+#[test]
+#[ignore = "ISSUES #1054: a late file going in cuts off Redo"]
+fn issue979_a_late_file_keeps_redo() {
+    let d = temp("redo979");
+    let (mut h, _) = grouped(1, &[0], |_| ());
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 1, &|_| rate);
+    let (slow, go) = slow_file(&mut h, &paths[0]);
+    h.app.place_file(slow, crate::app::NEW_TRACK, 0.0);
+    h.app.session.as_mut().unwrap().tracks[0].volume_db = -3.0;
+    h.app.session_push("Track Volume");
+    h.app.undo();
+    go.send(()).unwrap();
+    all_in(&mut h);
+    h.app.redo();
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!(sess(&h).tracks[0].volume_db, -3.0, "{:?}", hist_labels(&h));
+}
+
+/// ISSUES #941: a clip dragged over a folded group's header keeps its own row, and over an open
+/// one's goes to the group's first track on screen.
+#[test]
+fn issue941_a_clip_dragged_onto_a_group_header() {
+    for folded in [true, false] {
+        let mut id = 0;
+        let (mut h, _) = grouped(5, &[1, 2, 3], |s| {
+            s.tracks[1].hidden = true;
+            id = put_clip(s, 4, 1.0);
+            let g = s.track_groups[0].id;
+            s.set_group_folded(g, folded);
+        });
+        h.app.snapping = false;
+        h.app.tool = crate::app::Tool::Move;
+        h.frames(2);
+        let (_, lanes, _) = geo(&h);
+        let view = sess(&h).view;
+        let x = lanes.left() + (((3.0 - view.0) / (view.1 - view.0)) as f32) * lanes.width();
+        let from = pos2(x, track_row(&h, 4).top() + 9.0);
+        let to = pos2(x, group_row(&h, 0).center().y);
+        drag_path(&mut h, &[from, to]);
+        assert_eq!(sess(&h).tracks.len(), 5, "folded {folded}: no new track");
+        assert_eq!(sess(&h).find_clip(id).unwrap().0, if folded { 4 } else { 2 }, "folded {folded}");
+    }
+}
+
+/// ISSUES #944: a track hidden with its eye in the Tracks panel is let go with its clips.
+#[test]
+fn issue944_the_eye_lets_go_of_the_track() {
+    let mut clip = 0;
+    let (mut h, _) = grouped(3, &[0], |s| {
+        clip = put_clip(s, 1, 1.0);
+        s.tracks[1].name = "Eyed".into();
+        s.picked_tracks = vec![s.tracks[1].id];
+        s.selected_clips = vec![clip];
+        s.selected_clip = Some(clip);
+    });
+    h.app.show_panel(crate::workspace::PanelId::Tracks);
+    h.frames(3);
+    let row = track_row(&h, 1);
+    let name = h.painted_texts().into_iter().find(|(t, r)| t == "Eyed" && !row.contains(r.center())).expect("its row in the panel").1;
+    h.click(pos2(name.left() - 25.0, name.center().y));
+    h.frames(2);
+    let s = sess(&h);
+    assert!(s.tracks[1].hidden, "the eye hides it");
+    assert!(s.picked_tracks.is_empty() && s.selected_clips.is_empty() && s.selected_clip.is_none());
+    press_keys(&mut h, egui::Key::Delete, Default::default());
+    h.frames(2);
+    assert_eq!((sess(&h).tracks.len(), clip_counts(&h)), (3, vec![0, 1, 0]), "Delete leaves it");
+}
+
+/// ISSUES #943: Match Clip Loudness changes no clip of a folded or hidden track.
+#[test]
+fn issue943_match_loudness_leaves_a_track_off_screen() {
+    for hidden in [false, true] {
+        let (mut h, _) = grouped(3, &[1, 2], |s| s.selected_track = 1);
+        let rate = sess(&h).rate;
+        let file = |h: &mut Harness, v: f32| h.app.add_file("snd.wav".into(), None, crate::audio::AudioData { rate, ch: vec![vec![v; 48_000]; 2] }, 32, true, "New File");
+        let (quiet, loud) = (file(&mut h, 0.01), file(&mut h, 0.5));
+        h.app.mode = crate::app::Mode::Multitrack;
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[1].clips = vec![Clip::test(901, quiet, 0.0, 1.0), Clip::test(902, loud, 2.0, 1.0)];
+        let gains = |h: &Harness| sess(h).tracks[1].clips.iter().map(|c| c.gain_db).collect::<Vec<_>>();
+        let was = gains(&h);
+        if hidden {
+            h.app.session.as_mut().unwrap().tracks[1].hidden = true;
+        } else {
+            let g = sess(&h).track_groups[0].id;
+            h.app.session.as_mut().unwrap().set_group_folded(g, true);
+        }
+        let said = exec(&mut h, "clip.match_loudness").expect_err("refused");
+        assert!(said.contains(if hidden { "hidden" } else { "folded" }), "{said}");
+        assert_eq!(gains(&h), was);
+        // on screen it works
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[1].hidden = false;
+        s.track_groups[0].folded = false;
+        exec(&mut h, "clip.match_loudness").unwrap();
+        assert_ne!(gains(&h), was);
+    }
+}
+
+/// ISSUES #960: a file held as Offline let go below the last track, from the Files panel, makes no
+/// empty track for it.
+#[test]
+fn issue960_an_offline_file_makes_no_track() {
+    let (mut h, _) = grouped(2, &[0], |_| ());
+    let id = h.app.add_offline(temp("none960").join("gone.wav"), sess(&h).rate);
+    h.app.mode = crate::app::Mode::Multitrack;
+    h.frames(2);
+    let (all, steps) = (ids(&h), hist_labels(&h));
+    let p = pos2(geo(&h).1.left() + 300.0, track_row(&h, 1).bottom() + 20.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(p), primary(p, true)]);
+    egui::DragAndDrop::set_payload(&h.ctx, id);
+    h.frames_with(2, vec![egui::Event::PointerMoved(p + vec2(3.0, 0.0))]);
+    h.frames_with(1, vec![primary(p, false)]);
+    h.frames(2);
+    assert!(h.app.status.starts_with("gone.wav is offline: not inserted"), "{}", h.app.status);
+    assert_eq!((ids(&h), hist_labels(&h)), (all, steps), "no track and no step");
+}
