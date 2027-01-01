@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2026-12-31: 148 open issues** (8 High, 92 Medium, 48 Low; 9 open, 12 fixed in part, 127 fixed and not verified yet).
+**On 2027-01-01: 149 open issues** (8 High, 92 Medium, 49 Low; 10 open, 12 fixed in part, 127 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -150,6 +150,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 959 | Tests and startup | Low | The #948 test does not cover Insert Files | Fixed | 2026-12-30 | 2026-12-30 |
 | 964 | Tests and startup | Low | Parts of the #957 and #958 fixes have no test that fails without them | Fixed | 2026-12-31 | 2026-12-31 |
 | 968 | Tests and startup | Low | `issue823_the_engine_counts_late_blocks` can fail on a busy computer | Fixed | 2026-12-31 | 2026-12-31 |
+| 1012 | Tests and startup | Low | The stress test drives an arbitrary 12 controls of each effect window and never counts Mix | Open | 2027-01-01 |  |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -2089,7 +2090,7 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Build with craft-libs' patched copy. **Test:** craft-libs has one.
 
-## Tests and startup (11: 1 Medium, 10 Low)
+## Tests and startup (12: 1 Medium, 11 Low)
 
 ### - [ ] 164. macOS Finder opens probably start AudioCraft with no file (Medium, to confirm)
 
@@ -2260,6 +2261,17 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 **Failure:** Another program takes the processor while the four blocks play: the test fails although late blocks are counted.
 
 **Fix:** Play on until a worker has taken a track. **Test:** many runs beside a load, and failing when `Shared::render` does not count.
+
+### - [ ] 1012. The stress test drives an arbitrary 12 controls of each effect window and never counts Mix (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, by the builder while comparing `--stress` of 1.7.9 and 1.8.0; in 1.7.9 and before too
+
+`src/stress.rs:1459` (`part_c_panels`, row C1) takes the first 12 controls of `Window::controls`, whose order is egui's hash map order, and compares only `slot.effect`.
+
+**Failure:** Another version of egui gives another sample: 54 changed settings with 1.7.9 and 51 with 1.8.0, though all 233 controls of the effect windows react the same in both (each driven on a fresh effect, in both builds). Controls past the twelfth are not driven. The Mix slider and its number box, in every window, and controls scrolled out of view are driven but count as "no change", so a control that stopped working would not be seen: 171 of the 233 show no change.
+
+**Fix:** Sort the controls by place, drive all of them, scroll a hidden one into view, compare the whole slot (with its mix), and name each control in view that changes nothing. **Test:** the row's count is the same twice in one run, and a control made to do nothing is named.
 
 ## Build and release (0)
 
