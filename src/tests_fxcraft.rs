@@ -2011,9 +2011,10 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
             // the mouse: a click, and a drag
             0 => _ = crate::lanes::add_key(tr, t, clicked),
             1 => {
-                let i = crate::lanes::add_dragged_key(tr, t, clicked);
+                let mut i = crate::lanes::add_dragged_key(tr, t, clicked);
                 crate::workflows::move_auto_point(&mut tr.auto.params[0].env, i, t, crate::keys::v_at(view, area, 50.0));
-                crate::lanes::settle_edited(tr);
+                crate::lanes::settle_edited(tr, Some(&mut i));
+                assert!((tr.auto.params[0].env[i].0 - t).abs() < 1e-9, "{round}: the one dragged");
             }
             // the Add tool
             2 => {
@@ -2043,8 +2044,15 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
         let after = q.played();
         let opened = saved_and_opened(&s);
         let again = opened.tracks[0].auto.params[0].played();
+        // the keyframes it came between are its neighbours still, and the curve to it goes no farther than
+        // the old range, or the keyframe itself (ISSUES #1029)
+        let at = q.env.iter().position(|k| (k.0 - t).abs() < 1e-9).unwrap_or_else(|| panic!("{}", why()));
+        assert_eq!((at.checked_sub(1).map(|i| q.env[i].0), q.env.get(at + 1).map(|k| k.0)), (left, right), "{}", why());
+        let reach = crate::dsp::reaching((p.min, p.max), [q.env[at].1]);
         for k in 0..=(n * 40) {
             let x = k as f64 * 0.05 + 0.0123;
+            let is = eval(&after, &[], x, 0.0, false);
+            assert!((reach.0 - fine..=reach.1 + fine).contains(&is), "{is} at {x}, past {reach:?}\n{}", why());
             let beside = left.is_none_or(|l| x < l) && left.is_some() || right.is_none_or(|r| x > r) && right.is_some();
             // (a jump is where it was: not asked about on its very edge)
             if !beside || p.env.iter().any(|e| (e.0 - x).abs() < 1e-3) {
@@ -2176,6 +2184,8 @@ fn issue1015_a_damaged_session_opens_again_once_saved() {
         s.tracks[0].rack.push(crate::dsp::EffectSlot::new(e));
     }
     s.tracks[1].rack.push(crate::dsp::EffectSlot::new(crate::dsp::Effect::Plugin { id: "not-here".into(), name: "Gone".into(), params: vec![("knob".into(), 0.5)], state: None }));
+    // one kept from an imported session (ISSUES #1028)
+    s.tracks[1].rack.push(crate::dsp::EffectSlot::new(crate::dsp::Effect::Imported { name: "Other".into(), params: vec![("x".into(), 0.5)] }));
     let id = s.id();
     let handles = vec![crate::curves::Handles::smooth(0.1, 0.1); 2];
     let clip = crate::session::Clip { env: vec![(0.0, -1.0), (1.0, 0.0)], pan_env: vec![(0.0, -0.5), (1.0, 0.5)], fade_in: 0.1, ..crate::session::Clip::test(id, 1, 0.5, 4.0) };
@@ -2237,4 +2247,173 @@ fn issue1015_a_damaged_session_opens_again_once_saved() {
     }
     assert!(opened > 200, "{opened}");
     assert!(lost.is_empty(), "{} can't be opened again:\n{}", lost.len(), lost.join("\n"));
+}
+
+/// ISSUES #1027: a number too large for one (infinity) in a session file plays on as it did, never louder:
+/// an envelope goes to the end of its range on that side, and a level or a setting of minus infinity is the
+/// lowest there is.
+#[test]
+fn issue1027_a_damaged_number_gets_no_louder() {
+    use crate::curves::{Handles, bake_within};
+    use crate::session::{Session, env_db};
+    const INF: f32 = f32::INFINITY;
+    let curved = || vec![Handles::smooth(0.3, 2.0), Handles::default(), Handles::smooth(0.2, -1.0)];
+    // (the middle keyframe's value, the handles)
+    for (odd, hs) in [(-INF, vec![]), (INF, vec![]), (-INF, curved()), (INF, curved()), (f32::NAN, curved())] {
+        let (env, pan) = (vec![(0.0, -3.0), (2.0, odd), (4.0, -6.0)], vec![(0.0, -0.3), (2.0, odd), (4.0, 0.2)]);
+        let mut s = Session::new("S", 48_000, 1);
+        let id = s.id();
+        s.tracks[0].clips.push(crate::session::Clip { env: env.clone(), pan_env: pan.clone(), ..crate::session::Clip::test(id, 0, 0.0, 9.0) });
+        let c = &mut s.tracks[0].clips[0].curves;
+        (c.env_h, c.pan_h) = (hs.clone(), hs.clone());
+        (s.master.vol_env, s.master.vol_h) = (env.clone(), hs.clone());
+        let t = &mut s.tracks[0];
+        (t.vol_env, t.auto.vol_h, t.auto.pan_env, t.auto.pan_h) = (env.clone(), hs.clone(), pan.clone(), hs.clone());
+        for (key, v) in [("mute", 1.0), ("rack.in", -3.0), ("rack.out", -6.0), ("rack.mix", 0.4)] {
+            let i = t.lane_for(key).unwrap();
+            (t.auto.params[i].env, t.auto.params[i].hs) = (vec![(0.0, v), (2.0, odd), (4.0, v)], hs.clone());
+        }
+        let played = |s: &Session| -> Vec<(String, Vec<(f64, f32)>)> {
+            let (t, c) = (&s.tracks[0], &s.tracks[0].clips[0]);
+            let mut v = vec![
+                ("master".to_string(), bake_within(&s.master.vol_env, &s.master.vol_h, 0.01, -96.0, 15.0)),
+                ("volume".into(), bake_within(&t.vol_env, &t.auto.vol_h, 0.01, -96.0, 15.0)),
+                ("pan".into(), bake_within(&t.auto.pan_env, &t.auto.pan_h, 0.001, -1.0, 1.0)),
+                ("clip volume".into(), c.baked_env(0.01)),
+                ("clip pan".into(), c.baked_pan(0.001)),
+            ];
+            v.extend(t.auto.params.iter().map(|p| (p.key.clone(), p.played())));
+            v
+        };
+        let before = played(&s);
+        s.sanitize_loaded();
+        for ((name, was), (_, now)) in before.iter().zip(played(&s)) {
+            // (with curves, the stretch to the last keyframe played as no number to its very end, and so did
+            // what follows; that keyframe is a number, and plays as one)
+            let end = if hs.is_empty() || name == "mute" { 9.0 } else { 4.0 };
+            let top = |env: &[(f64, f32)]| env.iter().filter(|k| k.0 < end - 1e-6).fold(f32::MIN, |m, k| m.max(k.1));
+            assert!(top(&now) <= top(was) + 1e-3, "{name} with {odd}: {} at most, {} now", top(was), top(&now));
+            for at in (0..=500).map(|k| k as f64 * 0.01 + 0.003).filter(|t| *t < end - 0.01) {
+                let (a, b) = (env_db(was, at), env_db(&now, at));
+                let near = if name.contains("pan") || name == "mute" || name == "rack.mix" { 0.005 } else { 0.15 };
+                assert!((a - b).abs() <= near, "{name} with {odd} and {} handles at {at} s: {a} before, {b} now", hs.len());
+            }
+        }
+        s.each_envelope(&mut |e, h, _| assert!(e.iter().all(|k| k.1.is_finite()) && h.iter().all(|h| h.in_dv.is_finite() && h.out_dv.is_finite())));
+    }
+    // levels, each at minus infinity: as quiet as it gets
+    let mut s = Session::new("S", 48_000, 1);
+    let id = s.id();
+    s.tracks[0].clips.push(crate::session::Clip { gain_db: -INF, ..crate::session::Clip::test(id, 0, 0.0, 9.0) });
+    (s.master_db, s.metronome.volume_db, s.master.fx.in_db) = (-INF, -INF, -INF);
+    let t = &mut s.tracks[0];
+    (t.volume_db, t.send.level_db, t.fx.in_db, t.fx.out_db, t.fx.mix) = (-INF, -INF, -INF, -INF, -INF);
+    t.rack.push(crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -INF }));
+    s.sanitize_loaded();
+    let t = &s.tracks[0];
+    for (name, db) in [("master", s.master_db), ("click", s.metronome.volume_db), ("track", t.volume_db)] {
+        assert_eq!(db, crate::session::TRACK_DB_MIN, "{name}");
+    }
+    for (name, db) in [("master rack", s.master.fx.in_db), ("send", t.send.level_db), ("in", t.fx.in_db), ("out", t.fx.out_db), ("clip", t.clips[0].gain_db)] {
+        assert_eq!(db, -96.0, "{name}");
+    }
+    assert_eq!(t.fx.mix, 0.0);
+    let gain = |e: &crate::dsp::Effect| if let crate::dsp::Effect::Amplify { gain_db } = e { *gain_db } else { 0.0 };
+    assert!(gain(&t.rack[0].effect) <= -60.0);
+    // and an infinite one is no level to play
+    assert_eq!(gain(&crate::dsp::Effect::Amplify { gain_db: INF }.sanitized()), gain(&crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Amplify").unwrap()));
+}
+
+/// ISSUES #1026: a plug-in's setting that is no number keeps its place, which is what lanes name it by. It
+/// is the plug-in's default, or never sent while nobody knows that.
+#[test]
+fn issue1026_a_damaged_setting_keeps_its_place() {
+    use crate::dsp::{Effect, EffectSlot};
+    let of = |id: &str, params: &[(&str, f32)], state: Option<Vec<u8>>| Effect::Plugin { id: id.into(), name: "Synth".into(), params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), state };
+    let params = |e: &Effect| if let Effect::Plugin { params, .. } | Effect::Imported { params, .. } = e { params.clone() } else { vec![] };
+    let mut s = crate::session::Session::new("S", 48_000, 1);
+    let t = &mut s.tracks[0];
+    t.rack.push(EffectSlot::new(of("gone:synth", &[("cutoff", f32::INFINITY), ("resonance", 0.3), ("level", 0.5)], None)));
+    let i = t.auto.param_mut("fx.0.p.1", "Synth: resonance", "Synth", 0.0, 1.0);
+    t.auto.params[i].env = vec![(0.0, 0.1), (1.0, 0.2)];
+    s.sanitize_loaded();
+    let t = &s.tracks[0];
+    let e = &t.rack[0].effect;
+    assert_eq!(params(e).iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["cutoff", "resonance", "level"]);
+    assert_eq!(t.setting("fx.0.p.1").unwrap().1.label, "Synth: resonance");
+    // not the person's own, so it is not sent, and is shown as 0
+    assert_eq!(crate::plugins::given(&params(e)).collect::<Vec<_>>(), [("resonance", 0.3), ("level", 0.5)]);
+    assert_eq!(e.auto_params()[0].2, 0.0);
+    // saved and opened, it still is none
+    let back: Effect = serde_json::from_str(&serde_json::to_string(e).unwrap()).unwrap();
+    assert_eq!(params(&back), params(e));
+    // a plug-in that is there: its default; with a saved state, what that says
+    let known = crate::plugins::builtin_list().into_iter().find(|p| crate::plugins::info(&p.id).is_some_and(|i| !i.params.is_empty())).unwrap();
+    let info = crate::plugins::info(&known.id).unwrap();
+    let first = &info.params[0];
+    let odd = of(&known.id, &[(first.id, f32::NEG_INFINITY)], None).sanitized();
+    assert_eq!(params(&odd)[0].1, first.default);
+    let odd = of(&known.id, &[(first.id, f32::NEG_INFINITY)], Some(vec![1])).sanitized();
+    assert_eq!(params(&odd)[0].1, crate::plugins::NOT_SET);
+    assert_eq!(odd.auto_params()[0].2, first.default, "shown as the default");
+    assert_eq!(crate::craftfx::saved_value(&known.id, &params(&odd), first.id, 48_000.0), None);
+    let played = crate::plugins::PluginProc::new(&known.id, &params(&odd), None, 48_000.0);
+    assert_eq!(played.param(first.id), Some(first.default), "{}", known.id);
+    // one kept from an imported session too (ISSUES #1028)
+    let kept = Effect::Imported { name: "Other".into(), params: vec![("x".into(), f32::INFINITY), ("y".into(), 0.5)] }.sanitized();
+    assert_eq!(params(&kept), [("x".to_string(), 0.0), ("y".to_string(), 0.5)]);
+}
+
+/// ISSUES #1029: a script's keyframe on a curve that leaves the lane's old range is a move to its value and
+/// back, between the two keyframes there were, not a dip of a few milliseconds.
+#[test]
+fn issue1029_a_keyframe_on_a_cut_curve_is_no_spike() {
+    let bent = |dv: f32| crate::curves::Handles { on: true, broken: false, in_dt: -1.0, in_dv: -dv, out_dt: 1.0, out_dv: dv, hold: false };
+    for asked in [-30.0f32, 22.0] {
+        let mut s = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.0, 0.0), (4.0, 0.0)]).0;
+        let p = &mut s.tracks[0].auto.params[0];
+        (p.min, p.max, p.hs) = (-40.0, 20.0, vec![bent(60.0), bent(-60.0)]);
+        crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [2.0, asked]})).expect("added");
+        let p = &s.tracks[0].auto.params[0];
+        assert_eq!(p.env, [(0.0, 0.0), (2.0, asked), (4.0, 0.0)]);
+        let played = p.played();
+        let at = |t: f64| crate::session::env_db(&played, t);
+        assert!((at(1.8) - asked).abs() < 12.0 && (at(2.2) - asked).abs() < 12.0, "{asked}: {} and {}", at(1.8), at(2.2));
+        assert!(played.iter().all(|k| k.1 <= asked.max(20.0) + 0.01), "{asked}: {played:?}");
+        // one already there takes the new value, and its curves stay in reach too
+        crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [0.0, 10.0]})).expect("changed");
+        assert_eq!(s.tracks[0].auto.params[0].env, [(0.0, 10.0), (2.0, asked), (4.0, 0.0)]);
+    }
+}
+
+/// ISSUES #1030: the keyframe the lane's Add tool puts in is the one selected, so Delete takes that one
+/// whatever came before it: here the first stretch of an older session's lane is stored as it was cut.
+#[test]
+fn issue1030_the_add_tool_selects_its_keyframe() {
+    let mut h = guessed_lane(&[(0.0, -18.0), (4.0, 0.0), (10.0, -9.0)]);
+    let bent = crate::curves::Handles { on: true, broken: false, in_dt: -1.0, in_dv: 30.0, out_dt: 1.0, out_dv: -30.0, hold: false };
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks[0].auto.params[0].hs = vec![bent, Default::default(), Default::default()];
+    (s.tracks[0].auto.lane_h, s.cursor) = (140.0, 12.0);
+    h.app.session_push("Ready");
+    h.frames(3);
+    let env = |h: &crate::tests_app::Harness| h.app.session.as_ref().unwrap().tracks[0].auto.params[0].env.clone();
+    let target = crate::lanes::edited_target(&h.app.session.as_ref().unwrap().tracks[0]);
+    h.app.multi_drag.key_sel.only(target, 2);
+    // the tool, from the right: the one after it can do nothing here
+    let lane = h.app.multi_drag.lane_places[0].expect("open");
+    let header = h.app.prefs.track_header_w;
+    for k in 0..40 {
+        if env(&h).len() > 3 {
+            break;
+        }
+        h.click(egui::pos2(lane.left() - header + 190.0 - 5.0 * k as f32, lane.bottom() - 14.0));
+        h.frames(1);
+    }
+    let e = env(&h);
+    assert!(e.len() > 4, "the first stretch is stored as it was cut: {e:?}");
+    assert_eq!((e.last().unwrap().0, h.app.multi_drag.key_sel.idx.clone()), (12.0, vec![e.len() - 1]));
+    let ctx = h.ctx.clone();
+    h.app.exec("edit.delete", &ctx).expect("Delete");
+    assert_eq!(env(&h), e[..e.len() - 1], "the one added went, and no other");
 }

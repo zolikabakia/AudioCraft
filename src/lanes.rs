@@ -177,17 +177,19 @@ pub fn edited_now(tr: &Track, t: f64) -> f32 {
 }
 
 /// Add a keyframe to the edited envelope (on/off parameters hold their value), whose lane reaches as
-/// far as its setting from then on. Returns its index.
+/// far as its setting from then on. Returns its index: others may have come before it, so the keyframe to
+/// select is this one (ISSUES #1030).
 pub fn add_key(tr: &mut Track, t: f64, v: f32) -> usize {
-    settle_edited(tr);
-    add_dragged_key(tr, t, v)
+    let mut i = add_dragged_key(tr, t, v);
+    settle_edited(tr, Some(&mut i));
+    i
 }
 
 /// `add_key` for a keyframe still held by the mouse: on a lane with keyframes the scale would change
 /// under the pointer, so `settle_edited` follows once it is let go.
 pub fn add_dragged_key(tr: &mut Track, t: f64, v: f32) -> usize {
     if edited_env(tr).0.is_empty() {
-        settle_edited(tr);
+        settle_edited(tr, None);
     }
     let binary = matches!(edited_target(tr), EnvTarget::TrackParam(_, i) if tr.auto.params[i as usize].binary());
     let (e, h) = edited_env_mut(tr);
@@ -198,11 +200,11 @@ pub fn add_dragged_key(tr: &mut Track, t: f64, v: f32) -> usize {
     i
 }
 
-/// The edited envelope gets a keyframe, or just got one: `Track::settle_lane`, for a parameter's lane.
-/// It may put keyframes before the ones there.
-pub fn settle_edited(tr: &mut Track) {
+/// The edited envelope gets its first keyframe, or just got the one at `new`: `Track::settle_lane`, for a
+/// parameter's lane. It may put keyframes before that one: `new` follows.
+pub fn settle_edited(tr: &mut Track, new: Option<&mut usize>) {
     if let EnvTarget::TrackParam(_, i) = edited_target(tr) {
-        tr.settle_lane(i as usize, &[], &[]);
+        tr.settle_lane(i as usize, &[], &[], new);
     }
 }
 
@@ -543,14 +545,14 @@ pub fn lane_tool_states(tr: &Track, cursor: &f64) -> LaneToolStates {
 
 /// The lane's tools: protect, clear, previous / add / next keyframe. Tools that can't act are
 /// greyed out: Clear without keyframes, Previous/Next without a keyframe that way, editing tools
-/// while the lane is protected. Returns (changed, History label).
+/// while the lane is protected. Returns (changed, History label, the keyframe added).
 pub fn lane_tools(
     ui: &mut egui::Ui,
     tr: &mut Track,
     cursor: &mut f64,
-) -> (bool, Option<&'static str>) {
+) -> (bool, Option<&'static str>, Option<(EnvTarget, usize)>) {
     let mut touched = false;
-    let mut hist = None;
+    let (mut hist, mut added) = (None, None);
     let st = lane_tool_states(tr, cursor);
     let tip_lock = if st.locked {
         "Keyframes are protected (click to allow editing)"
@@ -595,7 +597,7 @@ pub fn lane_tools(
     };
     if lane_tool(ui, LaneGlyph::Add, st.on_key, st.add_enabled(), tip_add).clicked() {
         let v = edited_now(tr, *cursor);
-        add_key(tr, *cursor, v);
+        added = Some((edited_target(tr), add_key(tr, *cursor, v)));
         touched = true;
         hist = Some("Add Automation Keyframe");
     }
@@ -610,7 +612,7 @@ pub fn lane_tools(
         && let Some(t) = st.next {
             *cursor = t;
         }
-    (touched, hist)
+    (touched, hist, added)
 }
 
 #[cfg(test)]

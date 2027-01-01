@@ -431,8 +431,8 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
         Effect::Plugin { id, params, .. } => {
             let info = heavy_plugin(id)?;
             for p in info.params {
-                let stored = params.iter().find(|(k, _)| k == p.id);
-                set(p.id, stored.map_or(p.default, |(_, v)| p.sanitize(*v)));
+                let stored = crate::plugins::given(params).find(|(k, _)| *k == p.id);
+                set(p.id, stored.map_or(p.default, |(_, v)| p.sanitize(v)));
             }
             info.id
         }

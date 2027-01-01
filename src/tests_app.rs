@@ -8445,6 +8445,41 @@ fn space_plays_even_when_a_button_has_the_focus() {
     assert_eq!(h.app.engine.lock().looping, after_click, "and did not press the focused Loop button again");
 }
 
+/// ISSUES #1025: AltGr with Space or Enter does not press the button clicked last: a button takes either for
+/// the bare key, whatever is held with it.
+#[test]
+fn issue1025_altgr_with_space_presses_no_button() {
+    let key = |key: egui::Key, pressed: bool| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: Default::default() };
+    for os in [egui::os::OperatingSystem::Windows, egui::os::OperatingSystem::Nix] {
+        for k in [egui::Key::Space, egui::Key::Enter] {
+            let mut h = Harness::new(true, false);
+            h.ctx.set_os(os);
+            h.frames(2);
+            use egui::accesskit::{Action, ActionRequest, TreeId};
+            let target_node = h.accesskit_nodes().iter().find(|(_, n)| n.label() == Some("Loop Playback")).expect("the Loop button").0;
+            let before = h.ctx.memory(|m| m.focused());
+            h.frames_with(2, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Action::Focus, target_tree: TreeId::ROOT, target_node, data: None })]);
+            assert_ne!(h.ctx.memory(|m| m.focused()), before, "the Loop button has the keys");
+            let now = |h: &Harness| {
+                let looping = h.app.engine.lock().looping;
+                (looping, h.app.is_playing())
+            };
+            let was = now(&h);
+            h.frames_with(1, vec![key(egui::Key::AltRight, true)]);
+            // the press, a repeat of it and its release
+            for events in [vec![key(k, true)], vec![key(k, true)], vec![key(k, false), key(egui::Key::AltRight, false)]] {
+                h.frames_with(2, events);
+                assert_eq!(now(&h), was, "{os:?}: AltGr+{k:?}");
+            }
+            if k == egui::Key::Space {
+                h.frames_with(1, vec![key(k, true)]);
+                h.frames_with(2, vec![key(k, false)]);
+                assert_ne!(h.app.is_playing(), was.1, "Space alone plays again");
+            }
+        }
+    }
+}
+
 /// A running time does not move what stands beside it: the transport's Play button and the
 /// Selection/View fields stay where they are whatever time the playhead shows.
 #[test]

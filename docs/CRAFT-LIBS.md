@@ -398,8 +398,8 @@ of `crates/smime` had other line ends, nothing else).
 - **Still needed:** the tool windows' own answer to craft's measuring runs (`cw::tool_window`), the
   Escape rules of Preferences, and Save Changes and the export progress of our own (`JobProgress`
   still always shows Cancel).
-- `tools/craftui-compare` got the same revisions and copies; its lockfile refreshes the next time it
-  is built online.
+- `tools/craftui-compare` got the same revisions and copies; its lockfile was renewed in
+  1.8.2, and `scripts/check-build-files.py` checks it.
 
 ## The Effects menu on craft-libs' effects (1.5.0, the person's decision, 2026-12-25)
 

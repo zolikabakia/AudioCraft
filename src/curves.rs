@@ -177,23 +177,42 @@ pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bo
 /// The envelope made one that plays in any wider range as it does in `lo..=hi` (ISSUES #1013): a stretch
 /// between two keyframes that stays inside keeps its curve, one that leaves it is stored as it is
 /// played (`bake_within`).
-pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: f32) {
+///
+/// `new` is a keyframe that just came, which plays as it is asked to. Its neighbours stay the two it came
+/// between, so the stretches beside it are never stored: their handles reach no farther than the range and
+/// the new keyframe, and so does the curve (ISSUES #1029). Keyframes may come before it: `new` follows.
+pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: f32, new: Option<&mut usize>) {
     let n = env.len();
     let within = |v| crate::audio::fit(v, lo, hi);
+    let is_new = |i: usize| new.as_ref().is_some_and(|at| **at == i);
     if !has_curves(n, hs) {
-        env.iter_mut().for_each(|k| k.1 = within(k.1));
+        env.iter_mut().enumerate().filter(|(i, _)| !is_new(*i)).for_each(|(_, k)| k.1 = within(k.1));
         return;
     }
     // (each new keyframe, its handles, and whether a stored stretch follows it)
     let mut out: Vec<((f64, f32), Handles, bool)> = Vec::with_capacity(n);
+    let mut came = None;
+    // (what the stored stretch before plays at its end: not its keyframe's value where that, or the one it
+    // starts with, is no number)
+    let mut end: Option<f32> = None;
     for i in 0..n {
-        let key = (env[i].0, within(env[i].1));
-        let curve = if i + 1 < n && !hs[i].hold { polyline(&env[i..i + 2], &hs[i..i + 2], false, BAKE_STEPS) } else { vec![] };
+        let mut key = if is_new(i) { env[i] } else { (env[i].0, within(env[i].1)) };
+        if let Some(v) = end.take().filter(|v| (v - key.1).abs() > tol.max(1e-4)) {
+            if env[i].1.is_finite() {
+                out.push(((key.0, v), Handles::default(), true));
+            } else {
+                key.1 = v;
+            }
+        }
+        came = came.or(is_new(i).then_some(out.len()));
+        let beside = is_new(i) || is_new(i + 1);
+        let curve = if i + 1 < n && !hs[i].hold && !beside { polyline(&env[i..i + 2], &hs[i..i + 2], false, BAKE_STEPS) } else { vec![] };
         let leaves = curve.iter().any(|k| within(k.1) != k.1);
         out.push((key, hs[i], leaves));
         if leaves {
             let cut: Vec<(f64, f32)> = curve.iter().map(|k| (k.0, within(k.1))).collect();
             let played = simplify(&cut, tol.max(1e-4));
+            end = cut.last().map(|k| k.1);
             out.extend(played[1..played.len() - 1].iter().map(|k| (*k, Handles::default(), true)));
         }
     }
@@ -213,6 +232,18 @@ pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (
         }
         if let Some((dt, dv)) = on {
             (h.out_dt, h.out_dv, h.broken) = (dt, dv, true);
+        }
+    }
+    if let (Some(at), Some(new)) = (came, new) {
+        *new = at;
+        let (lo, hi) = (lo.min(out[at].0.1), hi.max(out[at].0.1));
+        for (i, (k, h, _)) in out.iter_mut().enumerate().skip(at.saturating_sub(1)).take(if at == 0 { 2 } else { 3 }) {
+            for dv in [(&mut h.in_dv, i >= at), (&mut h.out_dv, i <= at)].into_iter().filter(|s| s.1).map(|s| s.0) {
+                if !(lo..=hi).contains(&(k.1 + *dv)) {
+                    *dv = crate::audio::fit(k.1 + *dv, lo, hi) - k.1;
+                    h.broken = true;
+                }
+            }
         }
     }
     *env = out.iter().map(|o| o.0).collect();

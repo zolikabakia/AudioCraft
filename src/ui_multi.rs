@@ -3136,7 +3136,10 @@ impl App {
                         );
                         bui.set_clip_rect(lclip);
                         bui.spacing_mut().item_spacing.x = 8.0;
-                        let (tch, h) = crate::lanes::lane_tools(&mut bui, tr, &mut cursor);
+                        let (tch, h, added) = crate::lanes::lane_tools(&mut bui, tr, &mut cursor);
+                        if let Some((target, i)) = added {
+                            self.multi_drag.key_sel.only(target, i);
+                        }
                         if tch {
                             touched = true;
                         }
@@ -4300,20 +4303,14 @@ impl App {
                         }
                     }
             if aresp.drag_stopped()
-                && let MDrag::AutoPoint { track, idx } = self.multi_drag.drag
+                && let MDrag::AutoPoint { track, mut idx } = self.multi_drag.drag
                 && track == *ti
             {
                 self.multi_drag.drag = MDrag::None;
-                // (one undo step, with the range the lane has from now on; the keyframe stays selected
-                // when that put others before it)
-                if let Some(s) = self.session.as_mut() {
-                    let at = crate::keys::env_mut(s, target).and_then(|(e, _)| e.get(idx).copied());
-                    if let Some(t) = s.tracks.get_mut(*ti) {
-                        crate::lanes::settle_edited(t);
-                    }
-                    if let Some(i) = crate::keys::env_mut(s, target).and_then(|(e, _)| e.iter().position(|k| Some(k.0) == at.map(|k| k.0))) {
-                        self.multi_drag.key_sel.only(target, i);
-                    }
+                // (one undo step, with the range the lane has from now on; the keyframe stays selected)
+                if let Some(t) = self.session.as_mut().and_then(|s| s.tracks.get_mut(*ti)) {
+                    crate::lanes::settle_edited(t, Some(&mut idx));
+                    self.multi_drag.key_sel.only(target, idx);
                 }
                 auto_hist = Some("Edit Automation");
             }

@@ -76,14 +76,23 @@ def line(version: str) -> list:
     return parts[: next((i + 1 for i, p in enumerate(parts) if p != "0"), len(parts))]
 
 
-def replaces(name: str, source, built: list) -> bool:
-    """Whether craft-libs' fork or copy of `name` stands in for a crate that is built. (Its copies of
-    vello are of 0.0.8, for its PDF reader; egui's drawing uses 0.2, unpatched there too.)"""
-    versions = [v for n, v in built if n == name]
+def locked(lock: pathlib.Path) -> list:
+    """The packages a Cargo.lock builds: name, version and source (none for a folder). The patches it lists
+    as unused are none of them."""
+    found = re.findall(r'^\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"(?:\nsource = "([^"]+)")?', lock.read_text(encoding="utf-8"), re.M)
+    if not found:
+        problems.append(f"{lock.relative_to(ROOT).as_posix()}: no package was read")
+    return found
+
+
+def replaced(name: str, source, built: list) -> list:
+    """The built packages that craft-libs' fork or copy of `name` stands in for. (Its copies of vello are
+    of 0.0.8, for its PDF reader; egui's drawing uses 0.2, unpatched there too.)"""
+    same = [p for p in built if p[0] == name]
     if isinstance(source, tuple):
-        return bool(versions)
+        return same
     copy = re.search(r'^version = "([^"]+)"', (source / "Cargo.toml").read_text(encoding="utf-8"), re.M)
-    return any(line(v) == line(copy.group(1)) for v in versions)
+    return [p for p in same if line(p[1]) == line(copy.group(1))]
 
 
 def shown(source) -> str:
@@ -106,11 +115,17 @@ if ws.is_file():
         if not lock.is_file():
             problems.append(f"{rel} has no Cargo.lock beside it")
             continue
-        ours, built = patches(manifest), re.findall(r'^name = "([^"]+)"\nversion = "([^"]+)"', lock.read_text(encoding="utf-8"), re.M)
+        ours, built = patches(manifest), locked(lock)
         for name, source in theirs.items():
-            if replaces(name, source, built) and ours.get(name) != source:
+            uses = replaced(name, source, built)
+            if uses and ours.get(name) != source:
                 has = shown(ours[name]) if name in ours else "nothing"
                 problems.append(f"{rel}: [patch.crates-io] has {has} for {name}, craft-libs has {shown(source)}")
+            # and the lock file builds that one, not one it locked before the patch was there (ISSUES #1024)
+            want = f"git+{source[0]}?rev={source[1]}#{source[1]}" if isinstance(source, tuple) else ""
+            for _, version, at in uses:
+                if at != want:
+                    problems.append(f"{lock.relative_to(ROOT).as_posix()}: {name} {version} is built from {at or 'a folder'}, not from {shown(source)}")
         for name, source in ours.items():
             if isinstance(source, tuple) and forks.get(source[0], source[1]) != source[1]:
                 problems.append(f"{rel}: [patch.crates-io] has {name} at {source[1]}, craft-libs its fork at {forks[source[0]]}")

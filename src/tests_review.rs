@@ -8106,7 +8106,7 @@ fn issue600_a_sessions_keyframes_stay_within_the_total() {
     let thinned = s.sanitize_loaded();
     assert_eq!(thinned, 150, "every long envelope thinned");
     let mut total = 0usize;
-    s.each_envelope(&mut |e, _| total += e.len());
+    s.each_envelope(&mut |e, _, _| total += e.len());
     assert!(total <= MAX_SESSION_KEYFRAMES, "{total} keyframes kept");
     for c in &s.tracks[0].clips {
         assert_eq!(c.env.first().map(|k| k.0), Some(0.0));
@@ -12825,9 +12825,10 @@ fn issue965_a_flush_waits_for_the_sync_owed_with_it() {
     }
 }
 
-/// ISSUES #1010: on Windows a press with AltGr held comes without a modifier. It is Ctrl+Alt with the
-/// key, never the bare letter's command; a symbol typed with AltGr stays that symbol unless Ctrl+Alt with
-/// its key is a shortcut; and that is how a shortcut is recorded.
+/// ISSUES #1010, #1021: a press with AltGr held comes without a modifier. On Windows it is Ctrl+Alt with the
+/// key, never the bare letter's command, and that is how a shortcut is recorded; elsewhere it runs nothing.
+/// A symbol typed with AltGr stays that symbol unless Ctrl+Alt with its key is a shortcut, and is never the
+/// key it is on.
 #[test]
 fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     use crate::shortcuts::{action_for, chords_of, take_pressed};
@@ -12855,16 +12856,18 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
             let (v, bare) = (press(key, key, true), of(name));
             // held since an earlier frame, in the same one, and let go again before the letter
             assert_eq!(ran(&ctx, vec![alt_gr(true)]), [""; 0]);
-            let as_altgr = if windows { of(&format!("Cmd+Alt+{name}")) } else { bare.clone() };
+            let as_altgr = if windows { of(&format!("Cmd+Alt+{name}")) } else { None };
             let list = |a: &[&Option<String>]| a.iter().filter_map(|a| (*a).clone()).collect::<Vec<_>>();
             assert_eq!(ran(&ctx, vec![v.clone()]), list(&[&as_altgr]), "{name}");
             assert_eq!(ran(&ctx, vec![v.clone(), alt_gr(false), v.clone()]), list(&[&as_altgr, &bare]), "{name}");
             assert_eq!(ran(&ctx, vec![alt_gr(true), v.clone(), alt_gr(false)]), list(&[&as_altgr]), "{name}");
         }
-        // a symbol of the layout: `[` is AltGr+8 on a German one, and not the 8 (elsewhere as ever)
+        // a symbol of the layout: `[` is AltGr+8 on a German one, and not the 8
         let typed = press(Key::OpenBracket, Key::Num8, true);
-        let want = if windows { bracket.clone() } else { bracket.clone().or(of("8")) };
-        assert_eq!(ran(&ctx, vec![alt_gr(true), typed]), want.into_iter().collect::<Vec<_>>());
+        assert_eq!(ran(&ctx, vec![alt_gr(true), typed]), bracket.clone().into_iter().collect::<Vec<_>>());
+        // (a layout whose right Alt key is an Alt says so)
+        let alt = egui::Event::Key { key: Key::V, physical_key: Some(Key::V), pressed: true, repeat: false, modifiers: Modifiers::ALT };
+        assert_eq!(ran(&ctx, vec![alt]), of("Alt+V").into_iter().collect::<Vec<_>>());
         ran(&ctx, vec![alt_gr(false)]);
     }
     assert!(of("V").is_some() && of("Cmd+Alt+V").is_some_and(|a| Some(a) != of("V")), "(both are commands)");
@@ -12901,8 +12904,10 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     h.frames_with(1, vec![alt_gr(true)]);
     let mut raw = egui::RawInput { events: vec![space.clone()], ..Default::default() };
     h.app.claim_button_keys(&ctx, &mut raw);
-    assert_eq!((raw.events.len(), h.app.extra.held_keys.len()), (1, bare), "AltGr+Space passes");
+    assert_eq!((raw.events.len(), h.app.extra.held_keys.len()), (0, bare + 1), "AltGr+Space is taken (ISSUES #1025)");
+    assert_eq!(h.app.extra.held_keys.last().and_then(|e| crate::shortcuts::action_of_press(e, &ctx)), None, "and runs nothing");
     let mut raw = egui::RawInput { events: vec![alt_gr(false), space], ..Default::default() };
+    h.app.extra.claimed_keys.clear();
     h.app.claim_button_keys(&ctx, &mut raw);
     assert_eq!(raw.events.len(), 1, "Space is Play again once AltGr is up in the same frame");
     h.app.reset_all_shortcuts();

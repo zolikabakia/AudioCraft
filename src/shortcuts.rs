@@ -385,9 +385,9 @@ pub fn action_for(chord: &Chord) -> Option<String> {
     }
 }
 
-/// Whether AltGr is down, followed through a list of events. On Windows a press with AltGr held comes
-/// without any modifier, so AltGr+V was V's own command (ISSUES #1010). craft-ui reads letters so itself
-/// since 1.8.0, but not before the window's first look at the keys (`claim_button_keys`), and it does not
+/// Whether AltGr is down, followed through a list of events. A press with AltGr held comes without any
+/// modifier, so AltGr+V was V's own command (ISSUES #1010, #1021). craft-ui reads letters so itself
+/// on Windows since 1.8.0, but not before the window's first look at the keys (`claim_button_keys`), and it does not
 /// know AudioCraft's own shortcuts.
 pub struct AltGr(bool);
 
@@ -406,26 +406,37 @@ impl AltGr {
         AltGr(first.unwrap_or_else(|| i.key_down(egui::Key::AltRight)))
     }
 
+    /// Is it down, after the events read so far?
+    pub fn held(&self) -> bool {
+        self.0
+    }
+
     /// The next event as it is meant (only key presses are read anew): with AltGr held, one with Ctrl and
-    /// Alt. A symbol the layout types with AltGr (`[`, on the 8 of a German one) stays that symbol where
-    /// nothing is bound to the Ctrl+Alt chord, and is never the key it is on.
-    pub fn read(&mut self, ev: &egui::Event, platform: craft_keymap::Platform) -> egui::Event {
+    /// Alt on Windows, and elsewhere none at all, as AltGr only types there. A symbol the layout types with
+    /// AltGr (`[`, on the 8 of a German one) stays that symbol where nothing is bound to the Ctrl+Alt chord,
+    /// and is never the key it is on. (Where the right Alt key is an Alt, its presses come with Alt.)
+    pub fn read(&mut self, ev: &egui::Event, platform: craft_keymap::Platform) -> Option<egui::Event> {
         let mut meant = ev.clone();
-        let egui::Event::Key { key, physical_key, pressed, modifiers, .. } = &mut meant else { return meant };
+        let egui::Event::Key { key, physical_key, pressed, modifiers, .. } = &mut meant else { return Some(meant) };
         if *key == egui::Key::AltRight {
             self.0 = *pressed;
-            return meant;
+            return Some(meant);
         }
-        if !self.0 || !*pressed || platform != craft_keymap::Platform::Windows || modifiers.alt || modifiers.ctrl || modifiers.command {
-            return meant;
+        if !self.0 || !*pressed || modifiers.alt || modifiers.ctrl || modifiers.command {
+            return Some(meant);
         }
         let symbol = physical_key.is_some_and(|p| p != *key) && craft_keymap::Key::from_egui(*key).is_some_and(|k| k.is_symbol());
-        *modifiers = egui::Modifiers { alt: true, ctrl: true, command: true, ..*modifiers };
-        if symbol && action_in_keymap(&meant, platform).is_none() {
-            let egui::Event::Key { physical_key, modifiers, .. } = &mut meant else { return meant };
-            (*physical_key, modifiers.alt, modifiers.ctrl, modifiers.command) = (None, false, false, false);
+        if platform == craft_keymap::Platform::Windows {
+            let mut chord = ev.clone();
+            if let egui::Event::Key { modifiers, .. } = &mut chord {
+                *modifiers = egui::Modifiers { alt: true, ctrl: true, command: true, ..*modifiers };
+            }
+            if !symbol || action_in_keymap(&chord, platform).is_some() {
+                return Some(chord);
+            }
         }
-        meant
+        *physical_key = None;
+        symbol.then_some(meant)
     }
 }
 
@@ -481,7 +492,7 @@ pub fn take_pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
             let egui::Event::Key { pressed: true, repeat, .. } = ev else {
                 return true;
             };
-            match action_in_keymap(&meant, platform) {
+            match meant.and_then(|m| action_in_keymap(&m, platform)) {
                 Some(a) => {
                     out.push((a, *repeat));
                     false

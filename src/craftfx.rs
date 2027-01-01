@@ -211,12 +211,11 @@ fn rate_divide(rate: f32, hz: f32, divide: &craft_audio_dsp::ParamSpec) -> f32 {
 /// dialog: a Bit Crusher from before 1.5.0 holds its rate in Hz until its Rate Divide is moved
 /// (ISSUES #925). None: its default.
 pub fn saved_value(id: &str, params: &[(String, f32)], param: &str, rate: f32) -> Option<f32> {
-    let of = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| *v);
+    let of = |k: &str| crate::plugins::given(params).find(|(n, _)| *n == k).map(|(_, v)| v);
     if param != RATE_DIVIDE {
         return of(param);
     }
     let spec = find(migrate(id).unwrap_or(id))?.0.params.iter().find(|p| p.id == param)?;
-    let of = |k: &str| of(k).filter(|v| v.is_finite());
     of(param).or_else(|| of(OLD_CRUSH_RATE).map(|hz| rate_divide(rate, hz, spec)))
 }
 

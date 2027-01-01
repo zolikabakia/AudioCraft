@@ -1555,3 +1555,135 @@ fn issue1019_an_allowed_change_refuses_none_behind_it() {
     assert!(text_of(&second).contains("changed while the person"));
     assert!(h.app.files.iter().all(|f| f.data.ch[0][10] == 0.5), "neither file changed");
 }
+
+// ---- cycle 11 of the fix runs (#1022, #1023): what a waiting request means is settled when it arrives
+
+/// ISSUES #1022: two clips to remove, both sent before the first one goes: the second number means the next
+/// clip by then, which nobody asked for. Refused with Allow (never asked about), Allow all, held edits,
+/// edits that come in one round, and a batch.
+#[test]
+fn issue1022_a_waiting_number_never_means_another() {
+    let remove = |c: usize| ("remove_clip", json!({"track": 0, "clip": c}));
+    let all_calls = [
+        // what a number means once the first one ran: another clip, track or effect
+        (remove(0), remove(1), false),
+        (("remove_track", json!({"track": 0})), ("set_track", json!({"track": 1, "volume_db": -7.0})), false),
+        // the same still, from the end
+        (remove(1), remove(0), true),
+        // nothing then, and now the track the first one added
+        (("add_track", json!({"name": "New"})), ("set_track", json!({"track": 5, "volume_db": -7.0})), true),
+    ];
+    for way in ["allow", "allow all", "held", "round", "batch", "asked batch"] {
+        for ((tool, args), (tool2, args2), runs) in &all_calls {
+            let mut h = harness();
+            let s = h.app.session.as_mut().unwrap();
+            while s.tracks.len() > 5 {
+                s.tracks.pop();
+            }
+            s.tracks[0].clips.clear();
+            for (k, name) in ["Drums", "Bass", "Vocals"].into_iter().enumerate() {
+                let id = s.id();
+                s.tracks[0].clips.push(Clip { name: name.into(), ..Clip::test(id, 1, k as f64 * 5.0, 2.0) });
+            }
+            let third = s.tracks.get(2).map(|t| t.id);
+            h.app.session_push("Ready");
+            let w = Wire::new(&mut h, 2, way.contains("allow") || way == "asked batch");
+            let ctx = h.ctx.clone();
+            let at = egui::pos2(3.0, 3.0);
+            if way == "held" {
+                h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+            }
+            let msg = |tool: &str, args: &serde_json::Value, id: i32| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": tool, "arguments": args}});
+            let said = if way.contains("batch") {
+                let a = w.send_old(&mut h, json!([msg(tool, args, 1), msg(tool2, args2, 2)]), Duration::ZERO);
+                if way == "asked batch" {
+                    h.app.mcp_decide(1, &ctx);
+                }
+                a.try_recv().expect("answered").unwrap()[1].to_string()
+            } else {
+                let (reply, answer) = std::sync::mpsc::channel();
+                for (m, reply) in [(msg(tool, args, 1), std::sync::mpsc::channel().0), (msg(tool2, args2, 2), reply)] {
+                    w.0.send(crate::mcp::McpRequest { msg: m, reply, arrived: Instant::now() }).unwrap();
+                }
+                w.service(&mut h);
+                match way {
+                    "held" => {
+                        assert_eq!(h.app.mcp.held.len(), 2);
+                        h.frames_with(3, vec![crate::tests_app::primary(at, false)]);
+                    }
+                    "allow all" => h.app.mcp_decide(2, &ctx),
+                    "allow" => {
+                        h.app.mcp_decide(1, &ctx);
+                        h.frames(1);
+                        assert_eq!(h.app.mcp.pending.len(), usize::from(*runs), "{tool2}: asked about only when it can run");
+                        h.app.mcp_decide(1, &ctx);
+                    }
+                    _ => {}
+                }
+                text_of(&answer)
+            };
+            let s = sess(&h);
+            let names: Vec<&str> = s.tracks[0].clips.iter().map(|c| c.name.as_str()).collect();
+            let quiet: Vec<u64> = s.tracks.iter().filter(|t| t.volume_db == -7.0).map(|t| t.id).collect();
+            let at = format!("{way}, {tool} then {tool2}: {said}");
+            assert_eq!(!said.contains("ask again"), *runs, "{at}");
+            match (*tool, runs) {
+                ("remove_clip", false) => assert_eq!(names, ["Bass", "Vocals"], "{at}"),
+                ("remove_clip", true) => assert_eq!(names, ["Vocals"], "{at}"),
+                ("remove_track", _) => assert!(quiet.is_empty() && s.tracks.get(1).map(|t| t.id) == third, "{at}"),
+                _ => assert_eq!((quiet.len(), s.tracks[5].name.as_str(), s.tracks[5].volume_db), (1, "New", -7.0), "{at}"),
+            }
+        }
+    }
+}
+
+/// ISSUES #1023: the keyframe a waiting set_curve is for is the one it was when it arrived, whatever the
+/// person deletes before its window appears; and so is the effect an automation lane is for.
+#[test]
+fn issue1023_a_waiting_curve_stays_with_its_keyframe() {
+    use crate::dsp::{Effect, EffectSlot};
+    let amp = || EffectSlot::new(Effect::Amplify { gain_db: 0.0 });
+    for (what, tool, args, runs) in [
+        ("keyframe", "set_curve", json!({"track": 0, "param": "volume", "keyframe": 1, "curve": "hold"}), false),
+        ("keyframe", "set_curve", json!({"track": 0, "param": "fx.1.gain_db", "keyframe": 1, "curve": "hold"}), true),
+        ("keyframe", "set_curve", json!({"track": "master", "param": "volume", "keyframe": 1, "curve": "hold"}), true),
+        ("effects", "set_curve", json!({"track": 0, "param": "fx.1.gain_db", "keyframe": 1, "curve": "hold"}), false),
+        ("effects", "set_automation", json!({"track": 0, "param": "fx.1.gain_db", "keyframes": [[0.0, -7.0]]}), false),
+        ("effects", "set_automation", json!({"track": 0, "param": "its name", "keyframes": [[0.0, -7.0]]}), false),
+        ("effects", "set_automation", json!({"track": 0, "param": "volume", "keyframes": [[0.0, -7.0]]}), true),
+    ] {
+        for button in [1, 2] {
+            let mut h = harness();
+            let env = vec![(1.0, 0.0), (2.0, -6.0), (3.0, 0.0)];
+            let s = h.app.session.as_mut().unwrap();
+            (s.master.vol_env, s.master.vol_h) = (env.clone(), vec![]);
+            let t = &mut s.tracks[0];
+            (t.vol_env, t.auto.vol_h, t.rack) = (env.clone(), vec![], vec![amp(), amp()]);
+            for key in ["fx.0.gain_db", "fx.1.gain_db"] {
+                let i = t.lane_for(key).unwrap();
+                t.auto.params[i].env = env.clone();
+            }
+            let mut args = args.clone();
+            if args["param"] == "its name" {
+                args["param"] = json!(t.auto.params[1].label);
+            }
+            h.app.session_push("Ready");
+            let w = Wire::new(&mut h, 2, true);
+            let ctx = h.ctx.clone();
+            let _first = w.call(&mut h, "add_marker", json!({"seconds": 1.0}));
+            let second = w.call(&mut h, tool, args.clone());
+            h.frames(1);
+            h.app.mcp_decide(1, &ctx);
+            // the person's own change, before the second one's window appears
+            let t = &mut h.app.session.as_mut().unwrap().tracks[0];
+            if what == "effects" { t.rack.swap(0, 1) } else { _ = t.vol_env.remove(0) }
+            h.app.session_push("The Person");
+            let before = crate::session::Session::content_fp(sess(&h));
+            h.frames(1);
+            h.app.mcp_decide(button, &ctx);
+            let said = text_of(&second);
+            assert_eq!(!said.contains("ask again"), runs, "{what}, {tool} {args}: {said}");
+            assert_eq!(sess(&h).content_fp() != before, runs, "{what}, {tool} {args}");
+        }
+    }
+}

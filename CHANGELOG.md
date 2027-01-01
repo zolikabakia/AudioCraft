@@ -10,6 +10,32 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.8.2 (2027-01-01)
+
+Fixes: a damaged session never opens louder than it was, an assistant's waiting change never lands on
+another clip or track, and a keyframe added on a cut curve is no spike. The sound is bit for bit that of
+1.8.1, but for damaged sessions and that one curve.
+
+### Fixed
+- A damaged session: a keyframe that is no number plays as it did before (silence stays silence, #1027), a
+  plug-in's lanes stay on their own settings (#1026), and an effect kept from an imported session no longer
+  makes the saved session impossible to open (#1015, #1028).
+- Assistant: a change that waits for your Allow is refused if its clip, track, effect or keyframe number means
+  another one by then, also with Allow all (#1019, #1022, #1023).
+- Automation: a keyframe added on a curve that leaves its lane's range no longer stands out as a narrow spike
+  (#1013, #1029). The Add tool selects the keyframe it added, so Delete removes that one (#1030).
+- AltGr with Space or Enter never presses the button clicked last (#1010, #1025). On Linux a symbol typed with
+  AltGr no longer runs the command of the key it is on (#1021).
+- zbus and zbus_macros 5.19.3 (a possible deadlock on Linux, RUSTSEC-2026-0752).
+
+### For developers
+- `scripts/check-build-files.py` checks Cargo.lock too: every package CraftLibs has a copy or fork of must come
+  from it (#1020, #1024). The lock file of `tools/craftui-compare` is renewed.
+- Removed: the second list of every envelope when a session is opened (thinning and repairing are one pass) and
+  its own way to cut values; the second way to find a lane's setting by name in the MCP tools; the separate
+  check of held edits, and a second copy of set_curve's keyframe lookup; a second filter of settings that are
+  no numbers; the search by time for a keyframe just dropped.
+
 ## 1.8.1 (2027-01-01)
 
 Fixes: automation lanes keep what they play, the assistant's changes are what you allowed, AltGr. The

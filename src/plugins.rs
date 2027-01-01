@@ -493,6 +493,22 @@ pub fn effect_for(entry: &PluginEntry) -> Effect {
     }
 }
 
+/// The value of a setting a damaged file held no number for, while its plug-in's default is not known. It
+/// keeps its place in the list, as lanes name a setting by that (ISSUES #1026), and is never sent: the
+/// plug-in plays its own value, from its saved state or its default. (A number no setting has, so a
+/// session file holds it as any other.)
+pub const NOT_SET: f32 = f32::MIN;
+
+/// The settings in `params` that have a value: those a plug-in gets.
+pub fn given(params: &[(String, f32)]) -> impl Iterator<Item = (&str, f32)> {
+    params.iter().filter(|p| p.1 != NOT_SET).map(|(k, v)| (k.as_str(), *v))
+}
+
+/// The default of setting `key`, where its plug-in is known.
+pub fn default_value(info: Option<&PluginInfo>, key: &str) -> Option<f32> {
+    info?.params.iter().find(|p| p.id == key).map(|p| p.default)
+}
+
 /// The block size plug-ins are prepared for; longer buffers are fed in pieces of this size.
 pub const PLUGIN_BLOCK: usize = 1024;
 
@@ -553,8 +569,8 @@ impl PluginProc {
                 if let Some(s) = state {
                     p.load_state(s);
                 }
-                for (k, v) in params {
-                    p.set_param(k, *v);
+                for (k, v) in given(params) {
+                    p.set_param(k, v);
                 }
                 p.prepare(rate, PLUGIN_BLOCK, 2);
                 (Some(p), None)
@@ -598,8 +614,8 @@ impl PluginProc {
                 }
                 self.state = state.clone();
             }
-            for (k, v) in params {
-                p.set_param(k, *v);
+            for (k, v) in given(params) {
+                p.set_param(k, v);
             }
         }
         true
@@ -831,8 +847,8 @@ impl OpenEditor {
         if let Some(s) = state {
             p.load_state(s);
         }
-        for (k, v) in params {
-            p.set_param(k, *v);
+        for (k, v) in given(params) {
+            p.set_param(k, v);
         }
         p.prepare(48_000.0, PLUGIN_BLOCK, 2);
         let mut editor = p.editor();

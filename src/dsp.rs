@@ -467,15 +467,25 @@ impl Effect {
     /// come from outside: session files, `.sesx`, presets, the clipboard (REVIEW item 34). A
     /// notch filter keeps at most 6 frequencies. Hosted and imported plug-ins keep their own
     /// parameters (the plug-in itself defines them). One that is no number is the setting's default
-    /// (ISSUES #1015).
+    /// (ISSUES #1015), or the end of its range where that plays it as it was (ISSUES #1027).
     pub fn sanitized(&self) -> Effect {
-        if let Effect::Plugin { .. } | Effect::Imported { .. } = self {
-            let mut e = self.clone();
-            if let Effect::Plugin { params, .. } = &mut e {
-                // (a setting that isn't there is at the plug-in's default)
-                params.retain(|p| p.1.is_finite());
+        let mut e = self.clone();
+        match &mut e {
+            // (each keeps its place, as lanes name a setting by that; ISSUES #1026)
+            Effect::Plugin { id, params, state, .. } => {
+                for p in params.iter_mut().filter(|p| !p.1.is_finite()) {
+                    // (with a saved state, that holds the setting's value)
+                    let info = crate::plugins::info(id).filter(|_| state.is_none());
+                    p.1 = crate::plugins::default_value(info, &p.0).unwrap_or(crate::plugins::NOT_SET);
+                }
+                return e;
             }
-            return e;
+            // (only shown and saved back: ISSUES #1028)
+            Effect::Imported { params, .. } => {
+                params.iter_mut().filter(|p| !p.1.is_finite()).for_each(|p| p.1 = 0.0);
+                return e;
+            }
+            _ => {}
         }
         /// The settings that are no number (null in `v`), from `default`; in a list without one there, 0.
         fn fill(v: &mut serde_json::Value, default: &serde_json::Value) {
@@ -528,14 +538,25 @@ impl Effect {
             walk("", &mut v);
             serde_json::from_value::<Effect>(v)
         };
-        let Ok(top) = serde_json::to_value(self) else { return self.clone() };
-        let repaired = || {
-            let mut v = serde_json::to_value(self).ok()?;
+        let Ok(top) = serde_json::to_value(self) else { return e };
+        let mut repaired = || {
             let default = Effect::all_defaults().into_iter().find(|e| e.name() == self.name())?;
+            for (path, _, value, lo, hi) in default.auto_params() {
+                // (an infinite gain or feedback is no level to play)
+                let to_top = path.contains("thr") || path.contains("freq") || path == "gate_db";
+                if let Some(x) = e.num_mut(&path).filter(|x| !x.is_finite()) {
+                    *x = match *x {
+                        f32::NEG_INFINITY if path != "feedback" => lo,
+                        f32::INFINITY if to_top => hi,
+                        _ => value,
+                    };
+                }
+            }
+            let mut v = serde_json::to_value(&e).ok()?;
             fill(&mut v, &serde_json::to_value(default).ok()?);
             read(v).ok()
         };
-        let mut e = read(top).ok().or_else(repaired).unwrap_or_else(|| self.clone());
+        let mut e = read(top).ok().or_else(&mut repaired).unwrap_or_else(|| self.clone());
         // a curve point's value in its effect's range (REVIEW item 292)
         e.limit_points();
         e
@@ -1077,8 +1098,9 @@ impl Effect {
         let mut out = vec![];
         if let Some((params, info)) = self.plugin_params() {
             for (i, p) in params.iter().enumerate() {
-                let (lo, hi) = plugin_range(info, p).unwrap_or_else(|| range_by_value(p.1));
-                out.push((format!("p.{i}"), p.0.clone(), p.1, lo, hi));
+                let value = Self::plugin_value(info, p);
+                let (lo, hi) = plugin_range(info, p).unwrap_or_else(|| range_by_value(value));
+                out.push((format!("p.{i}"), p.0.clone(), value, lo, hi));
             }
             return out;
         }
@@ -1137,7 +1159,7 @@ impl Effect {
             AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
             let p = params.get(path.strip_prefix("p.")?.parse::<usize>().ok()?)?;
             let range = plugin_range(info, p).map_or(Reach::Unknown, |(lo, hi)| Reach::Own(lo, hi));
-            return Some(Setting { label: p.0.clone(), value: p.1, range });
+            return Some(Setting { label: p.0.clone(), value: Self::plugin_value(info, p), range });
         }
         let (_, label, value, ..) = self.auto_params().into_iter().find(|p| p.0 == path)?;
         let (lo, hi) = match self {
@@ -1181,6 +1203,12 @@ impl Effect {
             (Effect::SpeechLeveler { .. }, "max_gain_db") => (0.0, 30.0),
             _ => return None,
         })
+    }
+
+    /// The value of a plug-in's setting, as it is shown: one not set (`plugins::NOT_SET`) is at its
+    /// default, 0 while nobody knows that.
+    fn plugin_value(info: Option<&soundcraft_dsp::PluginInfo>, p: &(String, f32)) -> f32 {
+        if p.1 == crate::plugins::NOT_SET { crate::plugins::default_value(info, &p.0).unwrap_or(0.0) } else { p.1 }
     }
 
     /// A plug-in's settings (name, value), and what is known about it.

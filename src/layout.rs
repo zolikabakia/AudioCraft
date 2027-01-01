@@ -611,7 +611,8 @@ impl App {
     /// A button clicked last keeps the keyboard focus, and Space (or Enter) would press it again
     /// instead of playing. Outside text fields and open menus (dialogs included), a Space or Enter press
     /// the keymap binds is taken out of the input before any control sees it, and runs its
-    /// shortcut in `handle_keys` (Space plays and stops, whatever was clicked last).
+    /// shortcut in `handle_keys` (Space plays and stops, whatever was clicked last). One with AltGr held is
+    /// taken whatever it runs: a button takes it for the bare key (ISSUES #1025).
     pub(crate) fn claim_button_keys(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let typing = craft_ui::runtime::windows::WindowHost::of(ctx).typing();
         // dialogs are no exception: a focused slider or button in an effect's dialog took Space
@@ -633,6 +634,7 @@ impl App {
             }
             let egui::Event::Key { key, pressed, .. } = e else { return true };
             let mut meant = alt_gr.read(e, platform);
+            let runs = || meant.as_ref().is_some_and(|m| crate::shortcuts::action_of_press(m, ctx).is_some());
             if !matches!(key, egui::Key::Space | egui::Key::Enter) {
                 return true;
             }
@@ -645,14 +647,14 @@ impl App {
                 claimed.retain(|k| k != key);
                 return !held;
             }
-            if typing || busy || !held && crate::shortcuts::action_of_press(&meant, ctx).is_none() {
+            if typing || busy || !held && !alt_gr.held() && !runs() {
                 return !held;
             }
             took_space |= *key == egui::Key::Space;
-            if let egui::Event::Key { repeat, .. } = &mut meant {
+            if let Some(egui::Event::Key { repeat, .. }) = &mut meant {
                 *repeat = held;
             }
-            taken.push(meant);
+            taken.extend(meant);
             if !held {
                 claimed.push(*key);
             }

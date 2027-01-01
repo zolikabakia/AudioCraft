@@ -829,8 +829,10 @@ impl Track {
     /// and the range grows by the rule at `AutoParam`: to as far as the setting goes (not its value now;
     /// ISSUES #1001, #1017), or, while nobody knows that, to the values `asked` for (ISSUES #988). Where
     /// only a knob says it, also to `played`, what the lane played before it was cleared to be drawn
-    /// anew (ISSUES #995). What is on the lane plays on as it did (ISSUES #1003, #1013). Returns the range.
-    pub fn settle_lane(&mut self, i: usize, asked: &[f32], played: &[f32]) -> (f32, f32) {
+    /// anew (ISSUES #995). What is on the lane plays on as it did (ISSUES #1003, #1013), but for the stretches
+    /// beside `new`, the keyframe that came, where the lane had others already (`curves::keep_played`). Returns
+    /// the range.
+    pub fn settle_lane(&mut self, i: usize, asked: &[f32], played: &[f32], new: Option<&mut usize>) -> (f32, f32) {
         let p = &self.auto.params[i];
         let look = self.lane_look(p);
         let was = (look.min, look.max);
@@ -844,10 +846,13 @@ impl Track {
         };
         let now = crate::dsp::reaching(was, more.iter().copied().chain(known.into_iter().flat_map(|(lo, hi)| [lo, hi])));
         let p = &mut self.auto.params[i];
+        if let Some(k) = new.as_ref().and_then(|at| p.env.get_mut(**at)) {
+            k.1 = crate::audio::fit(k.1, now.0, now.1);
+        }
         let outside = p.env.iter().any(|k| !(was.0..=was.1).contains(&k.1));
         if (now != was || outside) && !p.binary() {
             let tol = p.tolerance();
-            curves::keep_played(&mut p.env, &mut p.hs, was, tol);
+            curves::keep_played(&mut p.env, &mut p.hs, was, tol, new);
         }
         (p.label, p.min, p.max, p.reach) = (look.label, now.0, now.1, (reach != now).then_some(reach));
         now
@@ -877,7 +882,7 @@ impl Track {
     /// first (ISSUES #994, #1015). Where `min..max` is none, it is as far as the setting goes, or holds
     /// the keyframes when nobody knows that or they are in another unit (ISSUES #1014). A lane still
     /// named for an old Bit Crusher's rate in Hz, on which 1.7.3 drew divides, is one of divides: it never
-    /// leaves their range (ISSUES #974).
+    /// leaves their range (ISSUES #974). An on/off lane holds 0 to 1, and no curve handles.
     fn repair_lanes(&mut self) {
         let old = crate::craftfx::is_old_rate;
         let number = |(a, b): (f32, f32)| (a.is_finite() && b.is_finite()).then(|| (a.min(b), a.max(b)));
@@ -901,6 +906,10 @@ impl Track {
             (p.min, p.max, p.reach) = (min, max, reach);
             if let Some(l) = label {
                 p.label = l;
+            }
+            if p.binary() {
+                p.env.iter_mut().for_each(|k| k.1 = crate::audio::fit(k.1, 0.0, 1.0));
+                p.hs.iter_mut().for_each(|h| *h = Handles { hold: h.hold, ..Default::default() });
             }
         }
     }
@@ -1011,8 +1020,9 @@ pub const MAX_ID: u64 = 1 << 53;
 /// back #522's 3,000,000 (ISSUES #600). Envelopes over it are thinned in proportion.
 pub const MAX_SESSION_KEYFRAMES: usize = 200_000;
 
-/// What `Session::each_envelope` calls for each envelope: its keyframes and curve handles.
-pub type EnvelopeVisit<'a> = dyn FnMut(&mut Vec<(f64, f32)>, &mut Vec<crate::curves::Handles>) + 'a;
+/// What `Session::each_envelope` calls for each envelope: its keyframes, its curve handles and the
+/// range it plays in.
+pub type EnvelopeVisit<'a> = dyn FnMut(&mut Vec<(f64, f32)>, &mut Vec<crate::curves::Handles>, (f32, f32)) + 'a;
 
 /// The most bands a Track EQ keeps from a session file (each runs per sample, #518).
 pub const MAX_EQ_BANDS: usize = 32;
@@ -1225,36 +1235,13 @@ impl Session {
         // racks no longer than the panel shows, keyframes and EQ bands within reason: a session
         // file could hold effects that played but could not be seen or removed, a band list
         // run per sample, and millions of keyframes baked on every mix refresh (#518, #522)
-        fn cap<T>(v: &mut Vec<T>, n: usize) {
-            v.truncate(n);
-        }
-        // a long envelope keeps its shape to the end, thinned (cut, everything past the limit
-        // was lost; ISSUES.md #599)
-        let mut thinned = 0usize;
-        let mut thin = |env: &mut Vec<(f64, f32)>, hs: &mut Vec<crate::curves::Handles>| {
-            if crate::curves::thin(env, hs, MAX_KEYFRAMES) {
-                thinned += 1;
-            }
-            hs.truncate(MAX_KEYFRAMES);
-        };
-        // no number too large for one (1e39 is infinity): saved, it is none, and the session did not open
-        // again (ISSUES #1015)
+        // Every number is one: too large for one (1e39), it is infinity, which a save writes as none, and the
+        // session did not open again (ISSUES #1015). None gets louder than it played (ISSUES #1027)
         let number = |x: &mut f32, or: f32| {
             if !x.is_finite() {
                 *x = or;
             }
         };
-        self.each_envelope(&mut |env, hs| {
-            env.iter_mut().for_each(|k| number(&mut k.1, 0.0));
-            hs.iter_mut().for_each(|h| [&mut h.in_dv, &mut h.out_dv].into_iter().for_each(|x| number(x, 0.0)));
-        });
-        let levels = |fx: &mut crate::dsp::RackOpts| {
-            number(&mut fx.in_db, 0.0);
-            number(&mut fx.out_db, 0.0);
-            number(&mut fx.mix, 1.0);
-        };
-        levels(&mut self.master.fx);
-        number(&mut self.metronome.bpm, Metronome::default().bpm);
         fn fix(slots: &mut Vec<EffectSlot>) {
             slots.truncate(crate::rack::MAX_SLOTS);
             for s in slots.iter_mut() {
@@ -1264,15 +1251,23 @@ impl Session {
         }
         let t_ok = |x: f64, hi: f64| if x.is_finite() { x.max(0.0).min(hi) } else { 0.0 };
         // gains and pans as the controls allow them: a gain of 1e39 dB (infinity as f32) made
-        // the whole mix infinite or NaN (REVIEW item 225)
-        let db = |x: f32, lo: f32, hi: f32| if x.is_finite() { x.max(lo).min(hi) } else { 0.0 };
+        // the whole mix infinite or NaN (REVIEW item 225): it is 0 dB. Minus infinity is silence: the
+        // lowest there is
+        let db = |x: f32, lo: f32, hi: f32| if x < f32::INFINITY { crate::audio::fit(x, lo, hi) } else { 0.0 };
+        let pan = |x: f32| crate::audio::fit(x, -1.0, 1.0);
+        let levels = |fx: &mut crate::dsp::RackOpts| {
+            fx.in_db = db(fx.in_db, -96.0, 48.0);
+            fx.out_db = db(fx.out_db, -96.0, 48.0);
+            fx.mix = crate::audio::fit(fx.mix, 0.0, 1.0);
+        };
+        levels(&mut self.master.fx);
+        number(&mut self.metronome.bpm, Metronome::default().bpm);
         self.master_db = db(self.master_db, TRACK_DB_MIN, TRACK_DB_MAX);
         self.metronome.volume_db = db(self.metronome.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
-        self.metronome.pan = db(self.metronome.pan, -1.0, 1.0);
+        self.metronome.pan = pan(self.metronome.pan);
         fix(&mut self.master.rack);
-        thin(&mut self.master.vol_env, &mut self.master.vol_h);
         for t in self.tracks.iter_mut() {
-            cap(&mut t.eq, MAX_EQ_BANDS);
+            t.eq.truncate(MAX_EQ_BANDS);
             // lanes of effects past the slots a rack keeps go with them (ISSUES #606)
             t.auto.params.retain(|p| {
                 p.key
@@ -1281,13 +1276,8 @@ impl Session {
                     .and_then(|n| n.parse::<usize>().ok())
                     .is_none_or(|slot| slot < crate::rack::MAX_SLOTS)
             });
-            thin(&mut t.vol_env, &mut t.auto.vol_h);
-            thin(&mut t.auto.pan_env, &mut t.auto.pan_h);
-            for p in t.auto.params.iter_mut() {
-                thin(&mut p.env, &mut p.hs);
-            }
             t.volume_db = db(t.volume_db, TRACK_DB_MIN, TRACK_DB_MAX);
-            t.pan = db(t.pan, -1.0, 1.0);
+            t.pan = pan(t.pan);
             t.send.level_db = db(t.send.level_db, -96.0, 24.0);
             t.eq_master = db(t.eq_master, -48.0, 24.0);
             for b in t.eq.iter_mut() {
@@ -1309,29 +1299,36 @@ impl Session {
                 c.fade_in = t_ok(c.fade_in, c.len);
                 c.fade_out = t_ok(c.fade_out, c.len);
                 c.gain_db = db(c.gain_db, -96.0, 48.0);
-                thin(&mut c.env, &mut c.curves.env_h);
-                thin(&mut c.pan_env, &mut c.curves.pan_h);
-                thin(&mut c.curves.fin_pts, &mut c.curves.fin_h);
-                thin(&mut c.curves.fout_pts, &mut c.curves.fout_h);
-                for k in c.env.iter_mut() {
-                    k.1 = db(k.1, -96.0, 48.0);
-                }
-                for k in c.pan_env.iter_mut() {
-                    k.1 = db(k.1, -1.0, 1.0);
-                }
                 fix(&mut c.rack);
                 levels(&mut c.fx);
                 number(&mut c.curves.fin_shape, 0.0);
                 number(&mut c.curves.fout_shape, 0.0);
             }
         }
+        // a long envelope keeps its shape to the end, thinned (cut, everything past the limit
+        // was lost; ISSUES.md #599)
+        let (mut thinned, mut total) = (0usize, 0usize);
+        self.each_envelope(&mut |env, hs, range| {
+            // one with a number too large plays on as it did: cut to its range (ISSUES #1027)
+            if env.iter().any(|k| !k.1.is_finite()) || hs.iter().any(|h| !h.in_dv.is_finite() || !h.out_dv.is_finite()) {
+                crate::curves::keep_played(env, hs, range, (range.1 - range.0) * 1e-4, None);
+                hs.iter_mut().flat_map(|h| [&mut h.in_dv, &mut h.out_dv]).for_each(|x| number(x, 0.0));
+            }
+            if crate::curves::thin(env, hs, MAX_KEYFRAMES) {
+                thinned += 1;
+            }
+            hs.truncate(MAX_KEYFRAMES);
+            total = total.saturating_add(env.len());
+        });
+        for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+            c.env.iter_mut().for_each(|k| k.1 = crate::audio::fit(k.1, -96.0, 48.0));
+            c.pan_env.iter_mut().for_each(|k| k.1 = pan(k.1));
+        }
         // the whole session within its limit too: every envelope keeps its share (its shape
         // thinned, never cut), at least its two ends
-        let mut total = 0usize;
-        self.each_envelope(&mut |e, _| total = total.saturating_add(e.len()));
         if total > MAX_SESSION_KEYFRAMES {
             let share = MAX_SESSION_KEYFRAMES as f64 / total as f64;
-            self.each_envelope(&mut |e, hs| {
+            self.each_envelope(&mut |e, hs, _| {
                 let keep = ((e.len() as f64 * share) as usize).max(2);
                 if crate::curves::thin(e, hs, keep) {
                     thinned += 1;
@@ -1393,18 +1390,18 @@ impl Session {
     /// Every keyframe envelope of the session with its curve handles: the master's volume,
     /// each track's volume, pan and parameter lanes, and each clip's volume, pan and fade curves.
     pub fn each_envelope(&mut self, f: &mut EnvelopeVisit<'_>) {
-        f(&mut self.master.vol_env, &mut self.master.vol_h);
+        f(&mut self.master.vol_env, &mut self.master.vol_h, (-96.0, TRACK_DB_MAX));
         for t in self.tracks.iter_mut() {
-            f(&mut t.vol_env, &mut t.auto.vol_h);
-            f(&mut t.auto.pan_env, &mut t.auto.pan_h);
+            f(&mut t.vol_env, &mut t.auto.vol_h, (-96.0, TRACK_DB_MAX));
+            f(&mut t.auto.pan_env, &mut t.auto.pan_h, (-1.0, 1.0));
             for p in t.auto.params.iter_mut() {
-                f(&mut p.env, &mut p.hs);
+                f(&mut p.env, &mut p.hs, (p.min, p.max));
             }
             for c in t.clips.iter_mut() {
-                f(&mut c.env, &mut c.curves.env_h);
-                f(&mut c.pan_env, &mut c.curves.pan_h);
-                f(&mut c.curves.fin_pts, &mut c.curves.fin_h);
-                f(&mut c.curves.fout_pts, &mut c.curves.fout_h);
+                f(&mut c.env, &mut c.curves.env_h, (-96.0, 48.0));
+                f(&mut c.pan_env, &mut c.curves.pan_h, (-1.0, 1.0));
+                f(&mut c.curves.fin_pts, &mut c.curves.fin_h, (0.0, 1.0));
+                f(&mut c.curves.fout_pts, &mut c.curves.fout_h, (0.0, 1.0));
             }
         }
     }
