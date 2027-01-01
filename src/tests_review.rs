@@ -12868,19 +12868,23 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
         ran(&ctx, vec![alt_gr(false)]);
     }
     assert!(of("V").is_some() && of("Cmd+Alt+V").is_some_and(|a| Some(a) != of("V")), "(both are commands)");
-    // recorded, it is Ctrl+Alt with the letter, which then runs with AltGr
+    // recorded, it is Ctrl+Alt with the letter, which then runs with AltGr (craft-ui reads the letter so,
+    // in a Windows build)
     h.ctx.set_os(OperatingSystem::Windows);
-    h.app.dialog = Some(crate::app::Dialog::Shortcuts);
-    h.frames(2);
-    h.app.extra.key_recording = Some("edit.undo".into());
-    h.frames_with(1, vec![alt_gr(true)]);
-    h.frames_with(1, vec![press(letter, letter, true)]);
-    assert!(h.app.extra.key_recording.is_none() && h.app.extra.key_conflict.is_none());
-    let want = craft_keymap::Chord::parse(&format!("Cmd+Alt+{free}")).unwrap();
-    assert_eq!(chords_of("edit.undo").iter().filter_map(|c| craft_keymap::Chord::parse(c).ok()).collect::<Vec<_>>(), [want]);
     let ctx = h.ctx.clone();
-    assert_eq!(ran(&ctx, vec![press(letter, letter, true)]), ["undo"]);
-    h.frames_with(1, vec![alt_gr(false)]);
+    if cfg!(windows) {
+        h.app.dialog = Some(crate::app::Dialog::Shortcuts);
+        h.frames(2);
+        h.app.extra.key_recording = Some("edit.undo".into());
+        h.frames_with(1, vec![alt_gr(true)]);
+        h.frames_with(1, vec![press(letter, letter, true)]);
+        assert!(h.app.extra.key_recording.is_none() && h.app.extra.key_conflict.is_none());
+        let want = craft_keymap::Chord::parse(&format!("Cmd+Alt+{free}")).unwrap();
+        assert_eq!(chords_of("edit.undo").iter().filter_map(|c| craft_keymap::Chord::parse(c).ok()).collect::<Vec<_>>(), [want]);
+        assert_eq!(ran(&ctx, vec![press(letter, letter, true)]), ["undo"]);
+        h.frames_with(1, vec![alt_gr(false)]);
+        h.app.dialog = None;
+    }
     // in the window: `[` typed with AltGr+8 is not the 8, which shows the Waveform editor
     let mut m = crate::tests_app::Harness::new(true, true);
     m.ctx.set_os(OperatingSystem::Windows);
@@ -12894,7 +12898,6 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     assert!(m.app.mode == crate::app::Mode::Waveform, "8 is the editor's key");
     // Space and Enter are read before the window sees them: AltGr+Space is not Play
     let (space, bare) = (press(Key::Space, Key::Space, true), h.app.extra.held_keys.len());
-    h.app.dialog = None;
     h.frames_with(1, vec![alt_gr(true)]);
     let mut raw = egui::RawInput { events: vec![space.clone()], ..Default::default() };
     h.app.claim_button_keys(&ctx, &mut raw);

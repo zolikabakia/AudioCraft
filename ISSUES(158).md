@@ -2204,7 +2204,7 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 - **Status:** Fixed
 - **Fixed:** 2027-01-01, 1.8.1: on Windows a key pressed with AltGr held is Ctrl+Alt with that key, for shortcuts and for Space and Enter (`shortcuts::AltGr`, one reader for both places). A symbol typed with AltGr is that symbol where Ctrl+Alt with the key is no shortcut, and never the key it is on. Text fields get the keys as before. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
 - **Found:** 2026-12-31, by the builder while reading craft-libs' changes for 1.8.0 (craft fixed the same in its own runtime); in 1.7.9 and before too
-- **Note:** 2027-01-01: craft-ui, as updated for 1.8.0, already reads a letter with AltGr as Ctrl+Alt in the window, so there and when a shortcut is recorded this was solved; recording needed no change, and the test holds it. Left were a symbol typed with AltGr over a digit (`[` ran the command of 8) and AltGr+Space (Play).
+- **Note:** 2027-01-01: craft-ui, as updated for 1.8.0, already reads a letter with AltGr as Ctrl+Alt in the window, so there and when a shortcut is recorded this was solved; recording needed no change, and the test holds it (on Windows only: craft-ui goes by the system it is built for). Left were a symbol typed with AltGr over a digit (`[` ran the command of 8) and AltGr+Space (Play).
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/shortcuts.rs:405` (`take_pressed`) and `src/shortcuts.rs:397` (`chord_of_press`, recording a shortcut) read a key press with the modifiers winit gives. On a Windows layout with AltGr (Hungarian, German, Polish...) winit reports a press with AltGr held as having no modifier at all, so AltGr+V is looked up as V.
@@ -2414,7 +2414,7 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 - **Status:** Fixed
 - **Fixed:** 2027-01-01, 1.8.1: the stress test uses every control of each effect window, from the top down, each on the effect as it comes, scrolls hidden ones into view, compares the whole slot with its mix and its switch, and names each control that changes nothing. Test: `stress::tests::issue1012_every_control_of_an_effect_window_is_used`.
 - **Found:** 2027-01-01, by the builder while comparing `--stress` of 1.7.9 and 1.8.0; in 1.7.9 and before too
-- **Note:** 2027-01-01: STRESSNOTE
+- **Note:** 2027-01-01: `--stress` of 1.8.1: 228 controls of the 74 effect windows used, all 228 change their slot, stick, and come back with Undo and Redo; the other 5 of the 233 are greyed out for the effect as it comes (Q of the Parametric Equalizer's shelves, Spline Curves of the Graphic Phase Shifter). The same check built on 1.8.0's code gives the same, with frame times alike. Every other row of the report has the same verdict in both.
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/stress.rs:1459` (`part_c_panels`, row C1) takes the first 12 controls of `Window::controls`, whose order is egui's hash map order, and compares only `slot.effect`.
