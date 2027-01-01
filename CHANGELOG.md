@@ -10,6 +10,36 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.8.1 (2027-01-01)
+
+Fixes: automation lanes keep what they play, the assistant's changes are what you allowed, AltGr. The
+sound is bit for bit that of 1.8.0, but for an automation curve that bends out of its lane's range (see
+below).
+
+### Fixed
+- One more keyframe never changes the rest of the lane: curves that were never cut stay as they are, and
+  what was cut plays on as it did (#1003, #1013). For that a curve that leaves its lane's range is cut
+  exactly where it does; before it could play a few percent of the range beside that.
+- A lane on a plug-in's setting remembers how far the setting goes, also with keyframes and when the plug-in
+  is found later, and no longer grows to a value typed past its knob (#1001, #1002, #1006, #1016, #1017).
+- A damaged session: an old Bit Crusher lane in Hz plays as drawn, and no number too large for one keeps a
+  saved session from opening again (#994, #1014, #1015).
+- Assistant: Repeat Last Command and Play Selected File are refused in a batch after another change, as the
+  Allow window could name another command than the one that ran; and they are no longer refused because of
+  a change you allowed just before (#1008, #1018, #1019).
+- Windows: a symbol typed with AltGr over a digit no longer runs the digit's command, and AltGr+Space is no
+  longer Play (#1010; letters with AltGr are Ctrl+Alt since 1.8.0's CraftLibs).
+
+### For developers
+- The rule for a lane's range is in the docs of `AutoParam`. `AutoParam::before` is `reach` in the code; the
+  file keeps its name.
+- `--stress` uses every control of every effect window, in the same order each time, and names one that does
+  nothing (#1012). `scripts/check-build-files.py` goes by CraftLibs' own list of copies and forks (#1020).
+- Removed: `AutoParam::kept_range`, `curves::keep_within`, `session::bake_within` (now `curves::bake_within`),
+  `mcp::batch_runs_script` (now `batch_refused`), a second copy of the keymap lookup in `take_pressed`, of a
+  lane's tolerance in three places and of its baking in the export for Audition, and settling after each
+  keyframe in two callers.
+
 ## 1.8.0 (2026-12-31)
 
 AudioCraft on the newest CraftLibs (`9a8bdc58`, 2026-12-31; before `5e1c6624`, 2026-12-24), with its egui

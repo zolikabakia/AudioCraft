@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2027-01-01: 157 open issues** (8 High, 97 Medium, 52 Low; 18 open, 18 fixed in part, 121 fixed and not verified yet).
+**On 2027-01-01: 158 open issues** (8 High, 97 Medium, 53 Low; 9 open, 12 fixed in part, 137 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -45,9 +45,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 996 | MCP | Medium | An allowed or held Apply Effects Rack can process a different file | Fixed | 2026-12-31 | 2026-12-31 |
 | 997 | MCP | Medium | Session commands sent from the Waveform editor are refused needlessly or run in another session | Fixed | 2026-12-31 | 2026-12-31 |
 | 1007 | MCP | Medium | An allowed or held Play Selected File can play a different file, or be refused needlessly | Fixed | 2026-12-31 | 2026-12-31 |
-| 1008 | MCP | Medium | An allowed or held Repeat Last Command can edit a different file from the Multitrack editor | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 1018 | MCP | Medium | In a batch, the Allow window can name another command for Repeat Last Command than the one that runs | Open | 2027-01-01 |  |
-| 1019 | MCP | Medium | An assistant's Repeat Last Command is refused after the person allowed its own earlier edit | Open | 2027-01-01 |  |
+| 1008 | MCP | Medium | An allowed or held Repeat Last Command can edit a different file from the Multitrack editor | Fixed | 2026-12-31 | 2027-01-01 |
+| 1018 | MCP | Medium | In a batch, the Allow window can name another command for Repeat Last Command than the one that runs | Fixed | 2027-01-01 | 2027-01-01 |
+| 1019 | MCP | Medium | An assistant's Repeat Last Command is refused after the person allowed its own earlier edit | Fixed | 2027-01-01 | 2027-01-01 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -92,16 +92,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 998 | Effects and plug-ins | Medium | An empty lane gets a wrong, wider range when its plug-in is missing or not scanned yet | Fixed | 2026-12-31 | 2026-12-31 |
 | 999 | Effects and plug-ins | Low | An empty lane on a setting of unknown range only ever grows | Fixed | 2026-12-31 | 2026-12-31 |
 | 1000 | Effects and plug-ins | Medium | After Undo or Redo an empty lane can keep an outdated name and range | Fixed | 2026-12-31 | 2026-12-31 |
-| 1001 | Effects and plug-ins | Medium | A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 1002 | Effects and plug-ins | Medium | An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 1003 | Effects and plug-ins | Medium | Redrawing a lane can let values through that playback used to cut, which can be suddenly loud | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 1001 | Effects and plug-ins | Medium | A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word | Fixed | 2026-12-31 | 2027-01-01 |
+| 1002 | Effects and plug-ins | Medium | An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions | Fixed | 2026-12-31 | 2027-01-01 |
+| 1003 | Effects and plug-ins | Medium | Redrawing a lane can let values through that playback used to cut, which can be suddenly loud | Fixed | 2026-12-31 | 2027-01-01 |
 | 1004 | Effects and plug-ins | Medium | Some settings of AudioCraft's own effects reach less far than in 1.7.7 | Fixed | 2026-12-31 | 2026-12-31 |
-| 1006 | Effects and plug-ins | Low | A lane on a setting of unknown range drawn by an assistant or a script still only ever grows | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Open | 2027-01-01 |  |
-| 1014 | Effects and plug-ins | Low | An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less | Open | 2027-01-01 |  |
-| 1015 | Effects and plug-ins | Medium | A damaged session with a `before` range that is no number opens, but can't be opened again once saved | Open | 2027-01-01 |  |
-| 1016 | Effects and plug-ins | Medium | A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session | Open | 2027-01-01 |  |
-| 1017 | Effects and plug-ins | Low | A lane with keyframes can get a far too wide range that stays after its setting goes back | Open | 2027-01-01 |  |
+| 1006 | Effects and plug-ins | Low | A lane on a setting of unknown range drawn by an assistant or a script still only ever grows | Fixed | 2026-12-31 | 2027-01-01 |
+| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed | 2027-01-01 | 2027-01-01 |
+| 1014 | Effects and plug-ins | Low | An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less | Fixed | 2027-01-01 | 2027-01-01 |
+| 1015 | Effects and plug-ins | Medium | A damaged session with a `before` range that is no number opens, but can't be opened again once saved | Fixed | 2027-01-01 | 2027-01-01 |
+| 1016 | Effects and plug-ins | Medium | A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session | Fixed | 2027-01-01 | 2027-01-01 |
+| 1017 | Effects and plug-ins | Low | A lane with keyframes can get a far too wide range that stays after its setting goes back | Fixed | 2027-01-01 | 2027-01-01 |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -141,11 +141,12 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 991 | Interface | Medium | After a session is reopened, the first new clip can belong to an old clip group | Fixed | 2026-12-31 | 2026-12-31 |
 | 992 | Interface | Low | Opening a damaged session with a repeated track id can lose a bus's sound | Fixed | 2026-12-31 | 2026-12-31 |
 | 993 | Interface | Low | A cancelled Sample Rate Mismatch question can come back to close another file's question | Fixed | 2026-12-31 | 2026-12-31 |
-| 994 | Interface | Low | A damaged session's empty automation lane can keep an infinite range and cannot be used | Fixed in part | 2026-12-31 | 2026-12-31 |
+| 994 | Interface | Low | A damaged session's empty automation lane can keep an infinite range and cannot be used | Fixed | 2026-12-31 | 2027-01-01 |
 | 1005 | Interface | Medium | The lane picker and the lane's tools walk an effect's settings several times per frame again | Fixed | 2026-12-31 | 2026-12-31 |
 | 1009 | Interface | Medium | One drag on an automation lane fills the undo list with a step for every frame | Fixed | 2026-12-31 | 2026-12-31 |
-| 1010 | Interface | Medium | AltGr with a letter runs the letter's own command | Open | 2026-12-31 |  |
+| 1010 | Interface | Medium | AltGr with a letter runs the letter's own command | Fixed | 2026-12-31 | 2027-01-01 |
 | 1011 | Interface | Low | Some Hebrew letters could stop the window for good | Fixed | 2026-12-31 | 2026-12-31 |
+| 1021 | Interface | Low | On Linux, a symbol or letter typed with AltGr runs the command of the key it is on | Open | 2027-01-01 |  |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -157,8 +158,8 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 959 | Tests and startup | Low | The #948 test does not cover Insert Files | Fixed | 2026-12-30 | 2026-12-30 |
 | 964 | Tests and startup | Low | Parts of the #957 and #958 fixes have no test that fails without them | Fixed | 2026-12-31 | 2026-12-31 |
 | 968 | Tests and startup | Low | `issue823_the_engine_counts_late_blocks` can fail on a busy computer | Fixed | 2026-12-31 | 2026-12-31 |
-| 1012 | Tests and startup | Low | The stress test drives an arbitrary 12 controls of each effect window and never counts Mix | Open | 2027-01-01 |  |
-| 1020 | Tests and startup | Low | The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml | Open | 2027-01-01 |  |
+| 1012 | Tests and startup | Low | The stress test drives an arbitrary 12 controls of each effect window and never counts Mix | Fixed | 2027-01-01 | 2027-01-01 |
+| 1020 | Tests and startup | Low | The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml | Fixed | 2027-01-01 | 2027-01-01 |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -684,13 +685,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1008. An allowed or held Repeat Last Command can edit a different file from the Multitrack editor (Medium)
 
-- **Status:** Fixed in part, see #1018
-- **Fixed:** 2026-12-31, 1.7.9: Repeat Last Command works on what the command it repeats works on, is refused when that is another command by then, and the Allow question names it (`App::command_run`). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `tests_review::issue496_waveform_marker_commands_are_not_promised_undo`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: in a batch Repeat Last Command comes first or not at all (#1018), and it is not refused for a change the person allowed before it (#1019). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `issue1018_a_batch_does_what_the_window_says`, `issue1019_an_allowed_change_refuses_none_behind_it`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.9: Repeat Last Command works on what the command it repeats works on, is refused when that is another command by then, and the Allow question names it (`App::command_run`). Test: `tests_script::issue990_a_waiting_edit_stays_in_its_session`, `tests_review::issue496_waveform_marker_commands_are_not_promised_undo`.
 - **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: in a batch, the command that is repeated can be another one than the window named (and a repeat can be refused needlessly, #1019).
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1018
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/commands.rs:71` (rest of #996): `works_on` says `Editor` for `edit.repeat_last`, so in the Multitrack editor only the session is remembered. The last command may be one that changes the current file in either editor (`spectral.silence`, `spectral.heal`, `spectral.attenuate`).
 
@@ -698,11 +701,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Repeat Last Command works on what the command it repeats works on; remember that command too, so that Allow never repeats another one than was asked for. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1018. In a batch, the Allow window can name another command for Repeat Last Command than the one that runs (Medium)
+### - [x] 1018. In a batch, the Allow window can name another command for Repeat Last Command than the one that runs (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: Repeat Last Command and Play Selected File are refused in a batch after a call that is more than looking, with a message that says to send them alone or first, before the person is asked (`mcp::batch_refused`). Test: `tests_script::issue1018_a_batch_does_what_the_window_says`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1594` (rest of #1008): `mcp_describe`, `mcp_undoable` and `acts_on` read the last command and the file that plays next as they are before the batch, but an earlier call in the same batch changes them, and `still_there` is asked only once, before the first call.
 
@@ -710,11 +715,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Simplest that is right: refuse `edit.repeat_last` and `files.play` in a batch after another call that is not only looking, with a message that says to send it alone (as batches with a script are, #936). No second model of what a batch will do. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1019. An assistant's Repeat Last Command is refused after the person allowed its own earlier edit (Medium)
+### - [x] 1019. An assistant's Repeat Last Command is refused after the person allowed its own earlier edit (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: a change the person allowed is no reason to refuse those that wait behind it: their text and places are taken anew after it, also after an assistant's script; what the person changes themselves still refuses them. The text is taken anew too when the window appears, and its Allow sleeps again when it changed (`App::allowed_change`). Test: `tests_script::issue1019_an_allowed_change_refuses_none_behind_it` (Allow for each and Allow all).
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1385` (from #1008's fix): `mcp_run_allowed` compares the text and `Place::LastCommand` taken when the request arrived, and the edit that waited before it has changed the last command since. "Allow all" runs the queue through the same check, and two waiting files.play calls fail alike.
 
@@ -1406,13 +1413,15 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1001. A script's keyframe on a lane with keyframes is still cut to an old guessed range without a word (Medium)
 
-- **Status:** Fixed in part, see #1017
-- **Fixed:** 2026-12-31, 1.7.9: with every keyframe a lane gets, from a script, an assistant or the mouse, its range grows to as far as its setting goes, where that is known; never for an old Bit Crusher's lane in Hz (`Track::settle_lane`, one rule for all of them). In a drag it grows when the button is let go, as the scale would change under the pointer. Test: `tests_fxcraft::issue1001_a_drawn_lane_grows_to_its_settings_range` (a script, a plug-in found since, a lane in Hz, a click, a drag and its Undo, the Add tool).
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: a drawn lane grows to the knob's own range, not to a value typed past it (#1017); the rule is in one place, the docs of `AutoParam`. Test: `tests_fxcraft::issue1001_a_drawn_lane_grows_to_its_settings_range`, `issue1017_a_typed_value_does_not_stretch_a_drawn_lane`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.9: with every keyframe a lane gets, from a script, an assistant or the mouse, its range grows to as far as its setting goes, where that is known; never for an old Bit Crusher's lane in Hz (`Track::settle_lane`, one rule for all of them). In a drag it grows when the button is let go, as the scale would change under the pointer. Test: `tests_fxcraft::issue1001_a_drawn_lane_grows_to_its_settings_range` (a script, a plug-in found since, a lane in Hz, a click, a drag and its Undo, the Add tool).
 - **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: the knob's range widened by the setting's value now is stored with the lane.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1017
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:3236`, `op_add_keyframe` (rest of #988 and #995): `make_room` widens only when the setting's range is unknown. For a lane with keyframes `lane_look` gives the stored range, also when the setting's real range is known to be wider.
 
@@ -1422,13 +1431,15 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1002. An empty lane first shown before its plug-in was scanned gets a wrong, narrow range in later sessions (Medium)
 
-- **Status:** Fixed in part, see #1016
-- **Fixed:** 2026-12-31, 1.7.9: a session file, and a backup, say how far its plug-in lets the setting of a lane without keyframes go (`Track::for_file`, on the copy that is written). Test: `tests_fxcraft::issue1002_a_saved_lane_has_its_plugins_range`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: how far a plug-in's setting goes is saved with lanes that have keyframes too (#1016). Test: `tests_fxcraft::issue1016_a_lane_remembers_how_far_its_plugin_goes`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.9: a session file, and a backup, say how far its plug-in lets the setting of a lane without keyframes go (`Track::for_file`, on the copy that is written). Test: `tests_fxcraft::issue1002_a_saved_lane_has_its_plugins_range`.
 - **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: a lane that has keyframes when it is saved does not get the plug-in's range for later.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1016
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:802`, `lane_for` (rest of #998): the range kept with an empty lane is written only when the lane is made. Made while the plug-in is unknown, it stays 0..1 in the file for good.
 
@@ -1438,14 +1449,16 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1003. Redrawing a lane can let values through that playback used to cut, which can be suddenly loud (Medium)
 
-- **Status:** Fixed in part, see #1013
-- **Fixed:** 2026-12-31, 1.7.9: the values from before a redraw count as they were played, cut to the lane's old range. The same where a lane grows by one more keyframe (#1001): what was cut stays cut, a curve bent past the range too (`curves::keep_within`). Test: `tests_fxcraft::issue1003_a_grown_lane_lets_nothing_through_it_cut_before`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: what was cut when it played is stored as it played, and every other curve stays as it is (#1013; `curves::keep_played`, which replaces `keep_within`). Test: `tests_fxcraft::issue1003_a_grown_lane_lets_nothing_through_it_cut_before`, `issue1013_a_keyframe_changes_nothing_beside_it`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.9: the values from before a redraw count as they were played, cut to the lane's old range. The same where a lane grows by one more keyframe (#1001): what was cut stays cut, a curve bent past the range too (`curves::keep_within`). Test: `tests_fxcraft::issue1003_a_grown_lane_lets_nothing_through_it_cut_before`.
 - **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: growing a lane's range can flatten a curve that was never cut.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1013
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: one more way in was found: since 1.7.8 a lane whose range in the file is no number got one as far as any keyframe there (#994). It has its setting's range now, where that is known.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:3210`, `op_set_automation`: the lane is widened by the old keyframes' raw values, but playback cuts those to the lane's own range (`bake_within`), and a session file may hold anything.
 
@@ -1469,14 +1482,16 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1006. A lane on a setting of unknown range drawn by an assistant or a script still only ever grows (Low)
 
-- **Status:** Fixed in part, see #1016
-- **Fixed:** 2026-12-31, 1.7.9: a lane on a setting of unknown range that is widened to the values given keeps the range from before beside it (`AutoParam::before`), and has it back when its keyframes go. Test: `tests_fxcraft::issue1006_a_lane_forgets_the_range_its_keyframes_gave_it` (drawn anew and cleared, also in a session saved in between).
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the second range of a lane means one thing, how far its setting goes as last known, and is kept up to date (#1016). Test: `tests_fxcraft::issue1006_a_lane_forgets_the_range_its_keyframes_gave_it`, `issue1016_a_lane_remembers_how_far_its_plugin_goes`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.9: a lane on a setting of unknown range that is widened to the values given keeps the range from before beside it (`AutoParam::before`), and has it back when its keyframes go. Test: `tests_fxcraft::issue1006_a_lane_forgets_the_range_its_keyframes_gave_it` (drawn anew and cleared, also in a session saved in between).
 - **Found:** 2026-12-31, commit `f3feffe0` (medium `/code-review`, cycle 9: 1.7.8's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: once the plug-in is known, a lane widened by a wrong value forgets its real range.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1016
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Note:** 2026-12-31: other than the plan: not a mark but the range from before is kept, as a plug-in's own range saved with the lane (#998) would be lost with a mark. It is written only for a lane that was widened, and an older AudioCraft opens such a file and ignores it. A lane that 1.7.8 widened already keeps its range until the plug-in is found.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:3206` (rest of #999): `make_room` widens the lane to the values given and `settle` stores that. The next redraw, or the lane after a clear, starts from the stored range.
 
@@ -1484,11 +1499,14 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** A redraw starts from the range the lane had without the values given before. Simplest that is right: what is kept with a lane says whether it is the setting's own range or was only widened by values, and the second kind is forgotten when all keyframes go (with older versions still opening the file). If that takes more than a few lines, say so and leave this one open: it is rare. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
+### - [x] 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the rule for a lane's range is written once, in the docs of `AutoParam`, and a keyframe more changes nothing of what plays beside it: a curve that stays inside the old range is left alone, one that leaves it is stored as it played (`curves::keep_played`). Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (1,500 random lanes, every way in, saved, opened and cleared), `issue1013_a_curve_that_was_never_cut_stays`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the random test found one more cause. A curve was thinned to straight lines first and cut to the lane's range after, so a keyframe anywhere could move the cut part by a few percent of the range. It is cut first now (`curves::bake_within`). So a curve that leaves its lane's range plays exactly as it is drawn and cut, up to a few percent other than in 1.8.0; every other lane plays bit for bit the same.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/curves.rs:179`, `keep_within` (#1001's and #1003's fix) cuts each Bezier handle's end to the old range. A handle may point past the range while the curve itself stays inside. It happens whenever `settle_lane` widens a drawn lane: by a click, the end of a drag, the Add tool or a script.
 
@@ -1496,11 +1514,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** One rule for #1013 to #1017: **adding a keyframe never changes how the rest of the lane plays.** When the range grows, leave every stretch alone whose curve stays inside the old range; where a curve really leaves it, store that stretch as it was played (baked and cut). **Test, for all five:** many random lanes (curves, holds, handles past the range, old ranges, damaged ranges, known and unknown settings), each given a keyframe by every way in (mouse, Add tool, script, assistant), saved, opened and cleared: what plays outside the changed stretch is the same as before, within the baking tolerance, and the range holds all keyframes and is finite.
 
-### - [ ] 1014. An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less (Low)
+### - [x] 1014. An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the unit is checked in one place for all callers (`Track::lane_setting`): a lane in Hz never takes the range of divides, and gets one that holds its keyframes. Test: `tests_fxcraft::issue1014_a_damaged_lane_in_hz_stays_in_hz`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:799`, `lane_look` takes the setting's known range for a drawn lane whose own range is no number, without looking at the unit; `settle_lane` checks the unit only for `reach`, after `was` has become 1..50 already.
 
@@ -1508,11 +1528,14 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** For a drawn lane in another unit than its setting (`is_old_rate` of the two labels differs), the range comes from its keyframes. Put the unit check in one place (`lane_setting`) for all callers. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1015. A damaged session with a `before` range that is no number opens, but can't be opened again once saved (Medium)
+### - [x] 1015. A damaged session with a `before` range that is no number opens, but can't be opened again once saved (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: every number of an opened session is one: both ranges of each lane, keyframes, curve handles, rack levels, tempo, lane height, fade shapes, and each effect's settings (one that is none is that setting's default). Test: `tests_fxcraft::issue1015_a_damaged_session_opens_again_once_saved` (each number of a full session in turn too large, opened, saved and opened).
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the test found about 60 kinds of numbers with the same fault, most of them from before 1.7.9, all repaired where the session is opened. So nothing is left to check when it is written.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:181`: `before` is read from the file and never checked; `repair_lanes` looks only at `min` and `max`, and `settle_lane` keeps the old `before`. JSON writes infinity as null, and `check_session_parts` then refuses the whole `tracks` part.
 
@@ -1520,11 +1543,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** When a session is read, every lane's ranges are made finite, drawn or empty, in `repair_lanes`. What is written is checked as well: no number in a session file may be infinite or NaN (find the other fields that can be, with a test that saves a session full of odd values and opens it again). **Test:** the failure above, failing without the fix.
 
-### - [ ] 1016. A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session (Medium)
+### - [x] 1016. A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the range kept beside a lane (`AutoParam::reach`, in the file `before` as ever) is how far the setting goes, as last known. It is written for every lane on a plug-in's setting, and used only while nobody knows it and the lane is empty. Test: `tests_fxcraft::issue1016_a_lane_remembers_how_far_its_plugin_goes`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:838` (rest of #1002 and #1006): `for_file` writes the plug-in's range only for empty lanes, and `settle_lane` sets `before` to None when the range is known, although min..max still holds the old wrong values.
 
@@ -1532,11 +1557,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Let the second range kept with a lane mean one thing: how far the setting goes, as last known. It is brought up to date whenever that is known (on the copy that is written, drawn lanes too), and is used only while nobody knows it. See #1013. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1017. A lane with keyframes can get a far too wide range that stays after its setting goes back (Low)
+### - [x] 1017. A lane with keyframes can get a far too wide range that stays after its setting goes back (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: `Reach::Knob` is the knob's own range; the value now counts only for a lane without keyframes and its first one (`Setting::shown_range`). Test: `tests_fxcraft::issue1017_a_typed_value_does_not_stretch_a_drawn_lane`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:838` (from #1001's fix): `Reach::Knob` is the knob's range widened to the setting's value now, and `settle_lane` stores that with every keyframe added.
 
@@ -1544,7 +1571,7 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** A drawn lane grows to the knob's own range, without the value now; the value counts only for an empty lane and its first keyframe. See #1013. **Test:** the failure above, failing without the fix.
 
-## Interface (44: 31 Medium, 13 Low)
+## Interface (45: 31 Medium, 14 Low)
 
 ### - [ ] 883. Feature: a Script window where the person and the AI write and run the same scripts (Low)
 
@@ -2128,13 +2155,15 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 994. A damaged session's empty automation lane can keep an infinite range and cannot be used (Low)
 
-- **Status:** Fixed in part, see #1014
-- **Fixed:** 2026-12-31, 1.7.8: the kept range of a lane without keyframes is not used where its setting has one (#998), nor when it is no number; a lane with keyframes and such a range gets one that holds them when the session opens (`Track::repair_lanes`). Test: `tests_fxcraft::issue994_a_lane_without_a_usable_range_is_usable`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the range of every lane, drawn or empty, and the one kept beside it are numbers once a session is open; a lane in Hz gets one that holds its keyframes (#1014, #1015). Test: `tests_fxcraft::issue994_a_lane_without_a_usable_range_is_usable`, `issue1014_a_damaged_lane_in_hz_stays_in_hz`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.8: the kept range of a lane without keyframes is not used where its setting has one (#998), nor when it is no number; a lane with keyframes and such a range gets one that holds them when the session opens (`Track::repair_lanes`). Test: `tests_fxcraft::issue994_a_lane_without_a_usable_range_is_usable`.
 - **Found:** 2026-12-31, commit `171ea241` (medium `/code-review`, cycle 8: 1.7.7's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `a45fe16db`: an old Bit Crusher lane in Hz with a damaged range is cut to 1..50.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1014
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:733` (#988's fix): `refit_lanes` widens the range with `lo.min(p.min)` and `hi.max(p.max)` without checking the file's own `p.min` and `p.max`.
 
@@ -2170,10 +2199,13 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Ask for the step when the drag ends, as the other drags do. **Test:** one drag is one step, and one Undo takes the keyframe away.
 
-### - [ ] 1010. AltGr with a letter runs the letter's own command (Medium)
+### - [x] 1010. AltGr with a letter runs the letter's own command (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: on Windows a key pressed with AltGr held is Ctrl+Alt with that key, for shortcuts and for Space and Enter (`shortcuts::AltGr`, one reader for both places). A symbol typed with AltGr is that symbol where Ctrl+Alt with the key is no shortcut, and never the key it is on. Text fields get the keys as before. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
 - **Found:** 2026-12-31, by the builder while reading craft-libs' changes for 1.8.0 (craft fixed the same in its own runtime); in 1.7.9 and before too
+- **Note:** 2027-01-01: craft-ui, as updated for 1.8.0, already reads a letter with AltGr as Ctrl+Alt in the window, so there and when a shortcut is recorded this was solved; recording needed no change, and the test holds it. Left were a symbol typed with AltGr over a digit (`[` ran the command of 8) and AltGr+Space (Play).
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/shortcuts.rs:405` (`take_pressed`) and `src/shortcuts.rs:397` (`chord_of_press`, recording a shortcut) read a key press with the modifiers winit gives. On a Windows layout with AltGr (Hungarian, German, Polish...) winit reports a press with AltGr held as having no modifier at all, so AltGr+V is looked up as V.
 
@@ -2193,6 +2225,17 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Failure:** A file, track or marker name with such a letter, drawn with such a font, and the window never answers again.
 
 **Fix:** Build with craft-libs' patched copy. **Test:** craft-libs has one.
+
+### - [ ] 1021. On Linux, a symbol or letter typed with AltGr runs the command of the key it is on (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01, by the fixer with #1010's test (its Linux half); in 1.8.0 and before too
+
+`src/shortcuts.rs`, `AltGr::read`: only Windows is read anew, as #1010 asked. On Linux AltGr types a symbol without any modifier, and the keymap also tries the digit the key has (`candidates`, for layouts whose digits need Shift).
+
+**Failure:** On a German layout, with no text field active, AltGr+8 types `[`, and the Waveform editor opens, the command of 8. Seen in a test that gives egui such a press; not tried on a keyboard, where a letter with AltGr may do the same.
+
+**Fix:** First see on a Linux desktop what winit reports for AltGr with a digit and with a letter. Then, with AltGr held, a symbol is only that symbol (as on Windows), and a letter runs nothing: Linux has no Ctrl+Alt behind AltGr. **Test:** the Linux half of `issue1010_altgr_with_a_letter_is_not_the_letter` expects it.
 
 ## Tests and startup (13: 1 Medium, 12 Low)
 
@@ -2366,10 +2409,13 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** Play on until a worker has taken a track. **Test:** many runs beside a load, and failing when `Shared::render` does not count.
 
-### - [ ] 1012. The stress test drives an arbitrary 12 controls of each effect window and never counts Mix (Low)
+### - [x] 1012. The stress test drives an arbitrary 12 controls of each effect window and never counts Mix (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the stress test uses every control of each effect window, from the top down, each on the effect as it comes, scrolls hidden ones into view, compares the whole slot with its mix and its switch, and names each control that changes nothing. Test: `stress::tests::issue1012_every_control_of_an_effect_window_is_used`.
 - **Found:** 2027-01-01, by the builder while comparing `--stress` of 1.7.9 and 1.8.0; in 1.7.9 and before too
+- **Note:** 2027-01-01: STRESSNOTE
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/stress.rs:1459` (`part_c_panels`, row C1) takes the first 12 controls of `Window::controls`, whose order is egui's hash map order, and compares only `slot.effect`.
 
@@ -2377,11 +2423,13 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** Sort the controls by place, drive all of them, scroll a hidden one into view, compare the whole slot (with its mix), and name each control in view that changes nothing. **Test:** the row's count is the same twice in one run, and a control made to do nothing is named.
 
-### - [ ] 1020. The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml (Low)
+### - [x] 1020. The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.1: the check goes by craft-libs' own list: every copy and fork Cargo could use for a version in Cargo.lock has to be in AudioCraft's list at the same source, for tools/craftui-compare too, with the revisions of `.cargo/config.toml`; a list that can't be read is an error. Proven by taking lines out: see the note.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: other than the plan: not every name that is in Cargo.lock at all, as craft-libs also copies versions AudioCraft doesn't use (vello 0.0.8 beside 0.2.0 from crates.io); what counts is whether Cargo could use the copy. The fixer's own check, not a validation: the line of a fork and of a copy taken out, another revision of winit, one in `.cargo/config.toml`, a line and a revision of craftui-compare, an unreadable list, and the failure above: each is reported.
 
 `scripts/check-build-files.py:79` (1.8.0): a missing copy is reported only if Cargo.lock holds exactly the copy's version, and a missing fork never, as the last test asks for `name in ours` first.
 

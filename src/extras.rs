@@ -1659,14 +1659,11 @@ impl App {
         let Some(id) = self.extra.key_recording.clone() else {
             return false;
         };
-        let platform = craft_keymap::egui::platform(ctx);
         let presses: Vec<egui::Event> = ctx.input_mut(|i| {
             let mut taken = Vec::new();
-            let mut alt_gr = crate::shortcuts::AltGr::of_frame_start(i);
             i.events.retain(|e| {
-                let meant = alt_gr.read(e, platform);
                 if matches!(e, egui::Event::Key { pressed: true, .. }) {
-                    taken.push(meant);
+                    taken.push(e.clone());
                     false
                 } else {
                     true

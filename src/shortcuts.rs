@@ -386,7 +386,9 @@ pub fn action_for(chord: &Chord) -> Option<String> {
 }
 
 /// Whether AltGr is down, followed through a list of events. On Windows a press with AltGr held comes
-/// without any modifier, so AltGr+V was V's own command (ISSUES #1010).
+/// without any modifier, so AltGr+V was V's own command (ISSUES #1010). craft-ui reads letters so itself
+/// since 1.8.0, but not before the window's first look at the keys (`claim_button_keys`), and it does not
+/// know AudioCraft's own shortcuts.
 pub struct AltGr(bool);
 
 impl AltGr {

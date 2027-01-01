@@ -12881,6 +12881,17 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     let ctx = h.ctx.clone();
     assert_eq!(ran(&ctx, vec![press(letter, letter, true)]), ["undo"]);
     h.frames_with(1, vec![alt_gr(false)]);
+    // in the window: `[` typed with AltGr+8 is not the 8, which shows the Waveform editor
+    let mut m = crate::tests_app::Harness::new(true, true);
+    m.ctx.set_os(OperatingSystem::Windows);
+    m.app.mode = crate::app::Mode::Multitrack;
+    m.frames(3);
+    m.frames_with(1, vec![alt_gr(true)]);
+    m.frames_with(2, vec![press(Key::OpenBracket, Key::Num8, true), press(Key::OpenBracket, Key::Num8, false)]);
+    assert!(m.app.mode == crate::app::Mode::Multitrack, "AltGr+8 types a symbol");
+    m.frames_with(1, vec![alt_gr(false)]);
+    m.frames_with(2, vec![press(Key::Num8, Key::Num8, true)]);
+    assert!(m.app.mode == crate::app::Mode::Waveform, "8 is the editor's key");
     // Space and Enter are read before the window sees them: AltGr+Space is not Play
     let (space, bare) = (press(Key::Space, Key::Space, true), h.app.extra.held_keys.len());
     h.app.dialog = None;

@@ -1491,6 +1491,25 @@ fn issue1019_an_allowed_change_refuses_none_behind_it() {
             assert_eq!(sound(&h), left, "{calls:?}, all {all}");
         }
     }
+    // an assistant's script that renames the track the next request names, whose window is open by then
+    for button in [1, 2] {
+        let mut h = harness();
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let _first = w.call(&mut h, "run_script", json!({"code": "local n = 0 for i = 1, 3000000 do n = n + i % 7 end session.track(1).name = \"Lead\""}));
+        let second = w.call(&mut h, "set_track", json!({"track": 0, "volume_db": -7.0}));
+        h.frames(1);
+        h.app.mcp_decide(1, &ctx);
+        h.frames(1);
+        assert!(h.app.extra.script.is_some() && h.app.mcp.pending[0].shown.is_some(), "(the script still runs)");
+        finish(&mut h);
+        assert!(h.app.mcp.pending[0].shown.is_none(), "another text: its Allow sleeps again");
+        h.frames(1);
+        assert!(h.app.mcp.pending[0].what.contains("Lead"), "{}", h.app.mcp.pending[0].what);
+        h.app.mcp_decide(button, &ctx);
+        assert!(!text_of(&second).contains("changed while the person"));
+        assert_eq!((sess(&h).tracks[0].name.as_str(), sess(&h).tracks[0].volume_db), ("Lead", -7.0));
+    }
     // the person's own change between the two: refused, as ever, by both buttons
     for button in [1, 2] {
         let mut h = file_harness();
@@ -1505,6 +1524,25 @@ fn issue1019_an_allowed_change_refuses_none_behind_it() {
         h.app.mcp_decide(button, &ctx);
         assert!(text_of(&second).contains("changed while the person"));
         assert_eq!(sound(&h), -0.5);
+    }
+    // the playhead moved before the second one's window appeared: it says where it is now, and runs; moved
+    // while the window is there, it is refused
+    for shown in [false, true] {
+        let mut h = file_harness();
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let _first = w.call(&mut h, "run_command", json!({"id": "track.mute_all"}));
+        let second = w.call(&mut h, "run_command", json!({"id": "process.invert"}));
+        h.frames(1);
+        let id = h.app.files[0].id;
+        h.app.mcp_decide(1, &ctx);
+        if shown {
+            h.frames(1);
+        }
+        h.app.file_mut(id).unwrap().cursor = 0.05;
+        h.frames(1);
+        h.app.mcp_decide(1, &ctx);
+        assert_eq!((text_of(&second).contains("changed while the person"), sound(&h)), (shown, if shown { 0.5 } else { -0.5 }));
     }
     // another file picked while both wait: the second was asked for on the first file
     let mut h = file_harness();
