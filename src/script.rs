@@ -1912,14 +1912,20 @@ impl crate::app::App {
             return rep;
         }
         let moved = after.track_ids() != s.track_ids();
-        apply(s, before, &after, edited);
-        if moved {
-            self.forget_track_windows();
-        }
-        if edited {
-            self.forget_picked_keys();
-            self.session_push(&job.label);
-        }
+        let change = |app: &mut Self| {
+            if let Some(s) = app.session.as_mut() {
+                apply(s, before, &after, edited);
+            }
+            if moved {
+                app.forget_track_windows();
+            }
+            if edited {
+                app.forget_picked_keys();
+                app.session_push(&job.label);
+            }
+        };
+        // (an assistant's script is a change the person allowed)
+        if job.reply.is_some() { self.allowed_change(change) } else { change(self) }
         rep.applied = true;
         rep.undo_step = edited;
         rep

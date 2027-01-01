@@ -306,12 +306,25 @@ pub struct Setting {
     pub range: Reach,
 }
 
-/// How far a setting goes, and who says so.
+impl Setting {
+    /// As far as a lane without keyframes shows: as a knob does, which holds its value now too.
+    pub fn shown_range(&self) -> Option<(f32, f32)> {
+        let known = self.range.known()?;
+        Some(if matches!(self.range, Reach::Knob(..)) { reaching(known, [self.value]) } else { known })
+    }
+}
+
+/// `range`, as far as each of `values` that is a number.
+pub fn reaching(range: (f32, f32), values: impl IntoIterator<Item = f32>) -> (f32, f32) {
+    values.into_iter().filter(|v| v.is_finite()).fold(range, |(lo, hi), v| (lo.min(v), hi.max(v)))
+}
+
+/// How far a setting goes, whatever its value is now, and who says so.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reach {
     /// Its plug-in.
     Own(f32, f32),
-    /// Its knob, widened to its value now.
+    /// Its knob.
     Knob(f32, f32),
     /// Nobody: its plug-in is missing or not scanned yet.
     Unknown,
@@ -332,11 +345,16 @@ fn range_by_value(v: f32) -> (f32, f32) {
     (v.min(0.0), v.max(1.0))
 }
 
-/// A sensible automation range for a parameter, from its name, kept inside the setting's safe
-/// limits (`safe_value`) and widened to hold `v`.
+/// A sensible automation range for a parameter, from its name (or its value `v`, where that says
+/// nothing), kept inside the setting's safe limits (`safe_value`).
+fn range_by_name(path: &str, v: f32) -> (f32, f32) {
+    safe_range(path, usual_range(path).unwrap_or_else(|| range_by_value(v)))
+}
+
+/// `range_by_name`, widened to hold `v`.
+#[cfg(test)]
 pub fn param_range(path: &str, v: f32) -> (f32, f32) {
-    let (lo, hi) = safe_range(path, usual_range(path).unwrap_or_else(|| range_by_value(v)));
-    (lo.min(v), hi.max(v))
+    reaching(range_by_name(path, v), [v])
 }
 
 /// `range` of the setting at `path` inside its safe limits (`safe_value`).
@@ -448,10 +466,33 @@ impl Effect {
     /// This effect with every setting kept to its safe value (`safe_value`), for effects that
     /// come from outside: session files, `.sesx`, presets, the clipboard (REVIEW item 34). A
     /// notch filter keeps at most 6 frequencies. Hosted and imported plug-ins keep their own
-    /// parameters (the plug-in itself defines them).
+    /// parameters (the plug-in itself defines them). One that is no number is the setting's default
+    /// (ISSUES #1015).
     pub fn sanitized(&self) -> Effect {
-        if matches!(self, Effect::Plugin { .. } | Effect::Imported { .. }) {
-            return self.clone();
+        if let Effect::Plugin { .. } | Effect::Imported { .. } = self {
+            let mut e = self.clone();
+            if let Effect::Plugin { params, .. } = &mut e {
+                // (a setting that isn't there is at the plug-in's default)
+                params.retain(|p| p.1.is_finite());
+            }
+            return e;
+        }
+        /// The settings that are no number (null in `v`), from `default`; in a list without one there, 0.
+        fn fill(v: &mut serde_json::Value, default: &serde_json::Value) {
+            use serde_json::Value::{Array, Null, Number, Object};
+            match v {
+                Null if matches!(default, Number(_)) => *v = default.clone(),
+                Object(m) => m.iter_mut().for_each(|(k, x)| fill(x, &default[k.as_str()])),
+                Array(a) => {
+                    for (i, x) in a.iter_mut().enumerate() {
+                        fill(x, default.get(i).unwrap_or(&default[0]));
+                        if x.is_null() {
+                            *x = 0.into();
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         fn walk(key: &str, v: &mut serde_json::Value) {
             match v {
@@ -483,9 +524,18 @@ impl Effect {
                 _ => {}
             }
         }
-        let Ok(mut top) = serde_json::to_value(self) else { return self.clone() };
-        walk("", &mut top);
-        let mut e: Effect = serde_json::from_value(top).unwrap_or_else(|_| self.clone());
+        let read = |mut v: serde_json::Value| {
+            walk("", &mut v);
+            serde_json::from_value::<Effect>(v)
+        };
+        let Ok(top) = serde_json::to_value(self) else { return self.clone() };
+        let repaired = || {
+            let mut v = serde_json::to_value(self).ok()?;
+            let default = Effect::all_defaults().into_iter().find(|e| e.name() == self.name())?;
+            fill(&mut v, &serde_json::to_value(default).ok()?);
+            read(v).ok()
+        };
+        let mut e = read(top).ok().or_else(repaired).unwrap_or_else(|| self.clone());
         // a curve point's value in its effect's range (REVIEW item 292)
         e.limit_points();
         e
@@ -1057,8 +1107,8 @@ impl Effect {
                 }
                 serde_json::Value::Number(n) if n.is_f64() => {
                     let val = n.as_f64().unwrap_or(0.0) as f32;
-                    let (lo, hi) = param_range(path, val);
-                    out.push((path.to_string(), param_label(path), val, lo, hi));
+                    // (its range follows below)
+                    out.push((path.to_string(), param_label(path), val, 0.0, 0.0));
                 }
                 _ => {}
             }
@@ -1069,12 +1119,14 @@ impl Effect {
             out.retain(|r| !hidden.contains(&r.0.as_str()));
         }
         for row in out.iter_mut() {
-            if let Some((lo, hi)) = self.point_value_range(&row.0).or_else(|| self.full_range(&row.0, extra)) {
-                row.3 = lo.min(row.2);
-                row.4 = hi.max(row.2);
-            }
+            (row.3, row.4) = reaching(self.knob_reach(&row.0, row.2, extra), [row.2]);
         }
         out
+    }
+
+    /// How far the knob of the setting at `path` goes, now at `v`. `classic`: the effect is a Classic version.
+    fn knob_reach(&self, path: &str, v: f32, classic: bool) -> (f32, f32) {
+        self.point_value_range(path).or_else(|| self.full_range(path, classic)).unwrap_or_else(|| range_by_name(path, v))
     }
 
     /// The one setting at `path`, as `auto_params` lists it; in a plug-in without a look at its other
@@ -1087,7 +1139,11 @@ impl Effect {
             let range = plugin_range(info, p).map_or(Reach::Unknown, |(lo, hi)| Reach::Own(lo, hi));
             return Some(Setting { label: p.0.clone(), value: p.1, range });
         }
-        let (_, label, value, lo, hi) = self.auto_params().into_iter().find(|p| p.0 == path)?;
+        let (_, label, value, ..) = self.auto_params().into_iter().find(|p| p.0 == path)?;
+        let (lo, hi) = match self {
+            Effect::Extra(inner) => inner.knob_reach(path, value, true),
+            _ => self.knob_reach(path, value, false),
+        };
         Some(Setting { label, value, range: Reach::Knob(lo, hi) })
     }
 

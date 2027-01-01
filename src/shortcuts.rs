@@ -385,9 +385,55 @@ pub fn action_for(chord: &Chord) -> Option<String> {
     }
 }
 
+/// Whether AltGr is down, followed through a list of events. On Windows a press with AltGr held comes
+/// without any modifier, so AltGr+V was V's own command (ISSUES #1010).
+pub struct AltGr(bool);
+
+impl AltGr {
+    /// Before the events that came since the last frame (the raw input's).
+    pub fn of_last_frame(ctx: &egui::Context) -> AltGr {
+        AltGr(ctx.input(|i| i.key_down(egui::Key::AltRight)))
+    }
+
+    /// Before this frame's events, which egui has counted already.
+    pub fn of_frame_start(i: &egui::InputState) -> AltGr {
+        let first = i.events.iter().find_map(|e| match e {
+            egui::Event::Key { key: egui::Key::AltRight, pressed, repeat, .. } => Some(!*pressed || *repeat),
+            _ => None,
+        });
+        AltGr(first.unwrap_or_else(|| i.key_down(egui::Key::AltRight)))
+    }
+
+    /// The next event as it is meant (only key presses are read anew): with AltGr held, one with Ctrl and
+    /// Alt. A symbol the layout types with AltGr (`[`, on the 8 of a German one) stays that symbol where
+    /// nothing is bound to the Ctrl+Alt chord, and is never the key it is on.
+    pub fn read(&mut self, ev: &egui::Event, platform: craft_keymap::Platform) -> egui::Event {
+        let mut meant = ev.clone();
+        let egui::Event::Key { key, physical_key, pressed, modifiers, .. } = &mut meant else { return meant };
+        if *key == egui::Key::AltRight {
+            self.0 = *pressed;
+            return meant;
+        }
+        if !self.0 || !*pressed || platform != craft_keymap::Platform::Windows || modifiers.alt || modifiers.ctrl || modifiers.command {
+            return meant;
+        }
+        let symbol = physical_key.is_some_and(|p| p != *key) && craft_keymap::Key::from_egui(*key).is_some_and(|k| k.is_symbol());
+        *modifiers = egui::Modifiers { alt: true, ctrl: true, command: true, ..*modifiers };
+        if symbol && action_in_keymap(&meant, platform).is_none() {
+            let egui::Event::Key { physical_key, modifiers, .. } = &mut meant else { return meant };
+            (*physical_key, modifiers.alt, modifiers.ctrl, modifiers.command) = (None, false, false, false);
+        }
+        meant
+    }
+}
+
 /// The action a key press runs, if the keymap binds it.
 pub fn action_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {
-    let input = craft_keymap::KeyInput::from_egui(ev, craft_keymap::egui::platform(ctx))?;
+    action_in_keymap(ev, craft_keymap::egui::platform(ctx))
+}
+
+fn action_in_keymap(ev: &egui::Event, platform: craft_keymap::Platform) -> Option<String> {
+    let input = craft_keymap::KeyInput::from_egui(ev, platform)?;
     let layout = Layout::new();
     layout.resolve(&input).and_then(|c| action_for(&c)).or_else(|| layout.candidates(&input).iter().find_map(action_for))
 }
@@ -404,7 +450,6 @@ pub fn chord_of_press(ev: &egui::Event, ctx: &egui::Context) -> Option<String> {
 /// removed from egui's input so nothing else acts on them too.
 pub fn take_pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
     let platform = craft_keymap::egui::platform(ctx);
-    let layout = Layout::new();
     // the window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard events instead of key presses,
     // so the keymap never saw them and Copy, Cut and Paste never ran from the keyboard (the
     // Effects Rack's included): they run what the keymap binds to those chords (called only
@@ -413,6 +458,7 @@ pub fn take_pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
     let (copy, cut, paste) = (clip("Cmd+C"), clip("Cmd+X"), clip("Cmd+V"));
     ctx.input_mut(|i| {
         let mut out = Vec::new();
+        let mut alt_gr = AltGr::of_frame_start(i);
         i.events.retain(|ev| {
             let from_clipboard = match ev {
                 egui::Event::Copy => Some(&copy),
@@ -429,15 +475,11 @@ pub fn take_pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
                     None => true,
                 };
             }
+            let meant = alt_gr.read(ev, platform);
             let egui::Event::Key { pressed: true, repeat, .. } = ev else {
                 return true;
             };
-            let Some(input) = craft_keymap::KeyInput::from_egui(ev, platform) else {
-                return true;
-            };
-            let first = layout.resolve(&input).and_then(|c| action_for(&c));
-            let found = first.or_else(|| layout.candidates(&input).iter().find_map(action_for));
-            match found {
+            match action_in_keymap(&meant, platform) {
                 Some(a) => {
                     out.push((a, *repeat));
                     false

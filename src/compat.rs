@@ -215,8 +215,7 @@ pub fn convert(s: &mut Session, tol_db: f32) -> usize {
         t.auto.pan_env = curves::bake(&t.auto.pan_env, &t.auto.pan_h, false, tol / 100.0);
         t.auto.pan_h = vec![Default::default(); t.auto.pan_env.len()];
         for p in t.auto.params.iter_mut() {
-            let ptol = ((p.max - p.min).abs() * 0.002).max(1e-4);
-            p.env = curves::bake(&p.env, &p.hs, false, ptol);
+            p.env = p.played();
             p.hs = vec![Default::default(); p.env.len()];
         }
     }

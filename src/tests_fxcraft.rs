@@ -1604,7 +1604,7 @@ fn issue995_a_lane_reaches_where_its_knob_does() {
     // every setting's range is known, by its name or its knob, and holds what the knob does
     for e in Effect::all_defaults() {
         for (path, _, v, lo, hi) in e.auto_params() {
-            assert!(e.setting(&path).is_some_and(|s| s.range == crate::dsp::Reach::Knob(lo, hi) || matches!(s.range, crate::dsp::Reach::Own(..))), "{} {path}", e.name());
+            assert!(e.setting(&path).is_some_and(|s| s.shown_range() == Some((lo, hi)) || matches!(s.range, crate::dsp::Reach::Own(..))), "{} {path}", e.name());
             assert!(crate::dsp::range_is_known(&e, &path), "{} {path} (at {v}) goes by a guess: add its knob's range to knob_range", e.name());
         }
     }
@@ -1777,7 +1777,7 @@ fn issue1003_a_grown_lane_lets_nothing_through_it_cut_before() {
     };
     let loudest = |s: &crate::session::Session| {
         let p = &s.tracks[0].auto.params[0];
-        crate::session::bake_within(&p.env, &p.hs, false, 0.01, p.min, p.max).iter().fold(f32::MIN, |m, k| m.max(k.1))
+        crate::curves::bake_within(&p.env, &p.hs, 0.01, p.min, p.max).iter().fold(f32::MIN, |m, k| m.max(k.1))
     };
     // the assistant sends the list back it read
     let mut s = amplify(-40.0, 20.0, vec![]);
@@ -1790,7 +1790,8 @@ fn issue1003_a_grown_lane_lets_nothing_through_it_cut_before() {
     assert_eq!(loudest(&s), 20.0);
     crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [3.0, -50.0]})).expect("added");
     let p = &s.tracks[0].auto.params[0];
-    assert_eq!((p.min, p.max, p.env[3].1), (-60.0, 24.0, -50.0));
+    // (its curves, which left the range, are kept as they played: more keyframes; #1013)
+    assert_eq!((p.min, p.max, p.env.last().map(|k| k.1)), (-60.0, 24.0, Some(-50.0)));
     assert!(loudest(&s) <= 20.001, "one more: {}", loudest(&s));
     // a range that is no number is the setting's, not as far as what the file holds
     for (lo, hi) in [(f32::NAN, f32::NAN), (-40.0, f32::INFINITY)] {
@@ -1911,4 +1912,329 @@ fn issue974_the_menu_names_a_lane_for_what_it_holds() {
         let names: Vec<String> = h.painted_texts().into_iter().map(|t| t.0).filter(|t| t.contains("Bit Crusher")).collect();
         assert!(names.iter().any(|n| n == want), "{want}: {names:?}");
     }
+}
+
+/// A small random number source, the same each run.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    /// 0 to 1.
+    fn part(&mut self) -> f32 {
+        (self.next() % 10_000) as f32 / 10_000.0
+    }
+
+    fn one_in(&mut self, n: u64) -> bool {
+        self.next().is_multiple_of(n)
+    }
+
+    fn within(&mut self, (lo, hi): (f32, f32)) -> f32 {
+        lo + (hi - lo) * self.part()
+    }
+}
+
+/// `s` saved and opened again, as the app does both.
+fn saved_and_opened(s: &crate::session::Session) -> crate::session::Session {
+    let v = crate::app::session_json(s, &s.tracks, &[], std::path::Path::new("."));
+    crate::app::check_session_parts(&v).unwrap_or_else(|e| panic!("{e}: {}", v["tracks"][0]["auto"]));
+    let mut back = crate::session::Session::new("back", 48_000, 0);
+    back.tracks = serde_json::from_value(v["tracks"].clone()).expect("reads");
+    back.sanitize_loaded();
+    back
+}
+
+/// ISSUES #1013 to #1017, the rule at `AutoParam`: whatever a lane is (its curves and holds, handles and
+/// keyframes past its range, an old or a damaged range, a setting of a known or an unknown range, one in
+/// another unit), a keyframe more, by every way in, changes nothing of what plays beside it, and the lane
+/// holds its keyframes in a range that is a number, also once saved, opened and cleared.
+#[test]
+fn issue1013_a_keyframe_changes_nothing_beside_it() {
+    use crate::curves::{Handles, eval};
+    let mut dice = Dice(0x5eed_1013);
+    // (how many lanes of each kind the test saw: none of them may be missing)
+    let (mut grew, mut curved, mut stored) = (0, 0, 0);
+    for round in 0..1500 {
+        let kind = round % 4;
+        let way = (round / 4) % 4;
+        let (mut s, knob) = match kind {
+            0 => (lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.0, 0.0)]).0, (-60.0, 24.0)),
+            1 => (missing_plugin_session(1, &[(0.0, 0.0)]), (0.0, 1.0)),
+            2 => (divide_session(2.0), (1.0, 50.0)),
+            _ => (old_rate_session(&[(0.0, 8000.0)]), (1000.0, 48_000.0)),
+        };
+        s.tracks[0].clips.clear();
+        let span = knob.1 - knob.0;
+        let wide = (knob.0 - span * 0.3, knob.1 + span * 0.3);
+        // the lane: an old range, and keyframes and handles that may go past it
+        let (a, b) = (dice.within(wide), dice.within(wide));
+        let old = (a.min(b), a.max(b).max(a.min(b) + span * 0.05));
+        let n = 2 + (dice.next() % 7) as usize;
+        let p = &mut s.tracks[0].auto.params[0];
+        p.env = (0..n).map(|i| (i as f64 * 2.0 + f64::from(dice.part()), if dice.one_in(3) { dice.within(wide) } else { dice.within(old) })).collect();
+        let bent = !dice.one_in(4);
+        p.hs = (0..n)
+            .map(|_| match dice.next() % 5 {
+                _ if !bent => Handles::default(),
+                0 => Handles::default(),
+                1 => Handles { hold: true, ..Default::default() },
+                _ => {
+                    let (x, y) = (dice.within((-span, span)) * 0.6, dice.within((-span, span)) * 0.6);
+                    Handles { on: true, broken: true, in_dt: -2.0 * f64::from(dice.part()), in_dv: x, out_dt: 2.0 * f64::from(dice.part()), out_dv: y, hold: false }
+                }
+            })
+            .collect();
+        (p.min, p.max) = if dice.one_in(6) { [(f32::NAN, 1.0), (old.0, f32::INFINITY), (old.1, old.0)][round % 3] } else { old };
+        p.reach = [None, None, Some((knob.0, knob.1)), Some((0.0, f32::INFINITY))][(dice.next() % 4) as usize];
+        s.sanitize_loaded();
+        // what it is once opened, and what plays
+        let a = &mut s.tracks[0].auto;
+        (a.param, a.sel) = (2, a.params[0].key.clone());
+        let p = a.params[0].clone();
+        assert!(p.min.is_finite() && p.max.is_finite() && p.min <= p.max, "{round}: {p:?}");
+        let before = p.played();
+        let t = f64::from(dice.within((0.0, n as f32 * 2.0)));
+        if p.env.iter().any(|k| (k.0 - t).abs() < 0.01) {
+            continue;
+        }
+        let view = crate::lanes::edited(&s.tracks[0]).1;
+        let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 100.0));
+        let clicked = crate::keys::v_at(view, area, dice.part() * 100.0);
+        let asked = dice.within(wide);
+        let tr = &mut s.tracks[0];
+        match way {
+            // the mouse: a click, and a drag
+            0 => _ = crate::lanes::add_key(tr, t, clicked),
+            1 => {
+                let i = crate::lanes::add_dragged_key(tr, t, clicked);
+                crate::workflows::move_auto_point(&mut tr.auto.params[0].env, i, t, crate::keys::v_at(view, area, 50.0));
+                crate::lanes::settle_edited(tr);
+            }
+            // the Add tool
+            2 => {
+                let now = crate::lanes::edited_now(tr, t);
+                crate::lanes::add_key(tr, t, now);
+            }
+            _ => _ = crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": p.key, "keyframe": [t, asked]})).expect("added"),
+        }
+        let q = s.tracks[0].auto.params[0].clone();
+        let why = || format!("round {round} (kind {kind}, way {way}) at {t}:\n{p:?}\nbecame\n{q:?}");
+        // the range: a number, no narrower, and round every keyframe
+        assert!(q.min <= p.min && q.max >= p.max && q.max.is_finite() && q.min.is_finite(), "{}", why());
+        // (a click at the very edge: within what its place on screen rounds to)
+        let edge = (q.max - q.min) * 1e-5;
+        assert!(q.env.iter().all(|k| (q.min - edge..=q.max + edge).contains(&k.1)) && q.hs.len() == q.env.len(), "{}", why());
+        assert!(q.env.windows(2).all(|w| w[0].0 <= w[1].0), "{}", why());
+        // (never farther than the setting goes, where somebody knows that, or the old range)
+        if kind == 0 || kind == 2 {
+            assert_eq!((q.min, q.max), (p.min.min(knob.0), p.max.max(knob.1)), "{}", why());
+        } else if kind == 3 {
+            assert_eq!((q.min, q.max), (p.min, p.max), "{}", why());
+        }
+        // what plays beside the new keyframe: as before, within what baking allows
+        let left = p.env.iter().rev().find(|k| k.0 < t).map(|k| k.0);
+        let right = p.env.iter().find(|k| k.0 > t).map(|k| k.0);
+        let fine = 3.0 * (p.tolerance() + q.tolerance()) + span * 1e-4;
+        let after = q.played();
+        let opened = saved_and_opened(&s);
+        let again = opened.tracks[0].auto.params[0].played();
+        for k in 0..=(n * 40) {
+            let x = k as f64 * 0.05 + 0.0123;
+            let beside = left.is_none_or(|l| x < l) && left.is_some() || right.is_none_or(|r| x > r) && right.is_some();
+            // (a jump is where it was: not asked about on its very edge)
+            if !beside || p.env.iter().any(|e| (e.0 - x).abs() < 1e-3) {
+                continue;
+            }
+            let (was, is, later) = (eval(&before, &[], x, 0.0, false), eval(&after, &[], x, 0.0, false), eval(&again, &[], x, 0.0, false));
+            assert!((was - is).abs() <= fine, "{was} at {x} plays as {is} (within {fine})\n{}", why());
+            assert!((is - later).abs() <= fine, "{is} at {x} is {later} once opened\n{}", why());
+        }
+        grew += usize::from((p.min, p.max) != (q.min, q.max));
+        curved += usize::from(q.hs.iter().any(|h| h.on));
+        stored += usize::from(q.env.len() > p.env.len() + 1);
+        // cleared, also in a later session in which nobody knows the plug-in: as far as the setting goes
+        if kind == 2 {
+            crate::plugins::KNOWN.with(|k| k.set(Some(None)));
+        }
+        let mut later = opened;
+        later.tracks[0].auto.params[0].env.clear();
+        let look = later.tracks[0].lane_look(&later.tracks[0].auto.params[0]);
+        crate::plugins::KNOWN.with(|k| k.set(None));
+        match kind {
+            0 | 2 => assert_eq!((look.min, look.max), knob, "cleared, {}", why()),
+            3 => assert_eq!((look.min, look.max), (1.0, 50.0), "cleared, {}", why()),
+            _ => assert!(look.min.is_finite() && look.max.is_finite() && look.max <= p.reach.map_or(p.max, |r| r.1).max(0.5), "cleared, {look:?} {}", why()),
+        }
+    }
+    assert!(grew > 300 && curved > 300 && stored > 50, "{grew} grew, {curved} kept a curve, {stored} got one stored as it was cut");
+}
+
+/// ISSUES #1013: a curve whose handles point past the old range, but which itself stays inside, is left
+/// as it is when the range grows; one that was cut plays on as it was, and a keyframe dropped with the
+/// mouse stays the selected one.
+#[test]
+fn issue1013_a_curve_that_was_never_cut_stays() {
+    let bent = |dv: f32| crate::curves::Handles { on: true, broken: true, in_dt: -1.0, in_dv: dv, out_dt: 1.0, out_dv: dv, hold: false };
+    let lane = |dv: f32| {
+        let mut s = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.0, 0.0), (3.0, 0.0), (6.0, 0.0), (9.0, 0.0)]).0;
+        let p = &mut s.tracks[0].auto.params[0];
+        (p.min, p.max, p.hs) = (-40.0, 20.0, vec![bent(dv), bent(dv), Default::default(), Default::default()]);
+        s
+    };
+    let peak = |s: &crate::session::Session| s.tracks[0].auto.params[0].played().iter().fold(f32::MIN, |m, k| m.max(k.1));
+    for (dv, was) in [(25.0, 18.75), (60.0, 20.0)] {
+        let mut s = lane(dv);
+        assert!((peak(&s) - was).abs() < 0.2, "{dv}: {}", peak(&s));
+        let hs = s.tracks[0].auto.params[0].hs.clone();
+        crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [8.0, -50.0]})).expect("added");
+        let p = &s.tracks[0].auto.params[0];
+        assert_eq!((p.min, p.max), (-60.0, 24.0));
+        assert!((peak(&s) - was).abs() < 0.2, "{dv}: {} now", peak(&s));
+        assert_eq!(p.hs[..2] == hs[..2], dv < 30.0, "{dv}: the curve itself stays where it was not cut");
+    }
+}
+
+/// ISSUES #1014: a lane in Hz of an old Bit Crusher whose range in the file is no number plays as it was
+/// drawn, not in the range of the Rate Divide that took the setting's place.
+#[test]
+fn issue1014_a_damaged_lane_in_hz_stays_in_hz() {
+    for (lo, hi) in [(0.0, f32::INFINITY), (f32::NAN, f32::NAN)] {
+        let mut s = old_rate_session(&[(0.0, 8000.0), (1.0, 4000.0)]);
+        let p = &mut s.tracks[0].auto.params[0];
+        (p.min, p.max) = (lo, hi);
+        s.sanitize_loaded();
+        assert_eq!(first_lane(&s), ("Bit Crusher: sample_rate".to_string(), 0.0, 8000.0, vec![8000.0, 4000.0]));
+        assert_eq!(s.tracks[0].auto.params[0].played(), [(0.0, 8000.0), (1.0, 4000.0)]);
+    }
+}
+
+/// ISSUES #1016: how far a plug-in's setting goes is kept up to date with a lane that has keyframes too:
+/// cleared in a later session, before the plug-in is found, it is that, not what a wrong value or a guess
+/// made of it.
+#[test]
+fn issue1016_a_lane_remembers_how_far_its_plugin_goes() {
+    let key = serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframe": [1.0, 20.0]});
+    for (wrong, one_more) in [(true, true), (true, false), (false, true), (false, false)] {
+        // while the plug-in is missing: a mistyped value, or just a keyframe on the guessed range
+        crate::plugins::KNOWN.with(|k| k.set(Some(None)));
+        let mut s = divide_session(2.0);
+        (s.tracks[0].auto.params[0].min, s.tracks[0].auto.params[0].max) = (0.0, 1.0);
+        let first = if wrong { 5000.0 } else { 0.5 };
+        crate::mcp::op_set_automation(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.p.0", "keyframes": [[0.0, first]]})).expect("drawn");
+        assert_eq!(s.tracks[0].auto.params[0].max, f32::max(first, 2.0));
+        // it is found, and the session saved, with or without a keyframe more
+        crate::plugins::KNOWN.with(|k| k.set(None));
+        if one_more {
+            crate::mcp::op_add_keyframe(&mut s, &key).expect("added");
+        }
+        let mut h = opened_before_the_scan(s, "reach1016");
+        let s = h.app.session.as_mut().unwrap();
+        assert!(!s.tracks[0].auto.params[0].env.is_empty());
+        s.tracks[0].auto.params[0].env.clear();
+        assert_eq!((first_lane(s).1, first_lane(s).2), (1.0, 50.0), "wrong value {wrong}, one more {one_more}");
+        assert_eq!(click_ends(s), (50.0, 1.0));
+        crate::plugins::KNOWN.with(|k| k.set(None));
+    }
+}
+
+/// ISSUES #1017: a lane with keyframes grows as far as its knob goes, not to a value typed past that.
+#[test]
+fn issue1017_a_typed_value_does_not_stretch_a_drawn_lane() {
+    let eq = |db: f32| {
+        let mut e = crate::tests_app::effect_named("Parametric Equalizer");
+        assert!(e.set_auto_param("bands.1.gain_db", db));
+        e
+    };
+    let (mut s, _) = lane_session(&eq(96.0), "bands.1.gain_db", &[(0.0, -10.0), (1.0, 10.0)]);
+    let p = &mut s.tracks[0].auto.params[0];
+    (p.min, p.max) = (-60.0, 24.0);
+    let a = &mut s.tracks[0].auto;
+    (a.param, a.sel) = (2, "fx.0.bands.1.gain_db".into());
+    crate::lanes::add_key(&mut s.tracks[0], 2.0, 5.0);
+    s.tracks[0].rack[0].effect = eq(0.0);
+    assert_eq!(first_lane(&s), ("bands.1.gain_db".to_string(), -60.0, 24.0, vec![-10.0, 10.0, 5.0]));
+    // without keyframes, and for its first one, the lane reaches the value
+    s.tracks[0].rack[0].effect = eq(96.0);
+    s.tracks[0].auto.params[0].env.clear();
+    assert_eq!(first_lane(&s).2, 96.0);
+    crate::lanes::add_key(&mut s.tracks[0], 0.0, 96.0);
+    assert_eq!((first_lane(&s).2, first_lane(&s).3), (96.0, vec![96.0]));
+}
+
+/// ISSUES #1015: whatever numbers a session file holds, the session it opens as can be saved and opened
+/// again: none in it is infinite or no number. Each number of a full session in turn is one far too large.
+#[test]
+fn issue1015_a_damaged_session_opens_again_once_saved() {
+    use crate::session::{Session, TrackSend};
+    let mut s = Session::new("odd", 48_000, 2);
+    for e in crate::dsp::Effect::all_defaults().into_iter().step_by(9) {
+        s.tracks[0].rack.push(crate::dsp::EffectSlot::new(e));
+    }
+    s.tracks[1].rack.push(crate::dsp::EffectSlot::new(crate::dsp::Effect::Plugin { id: "not-here".into(), name: "Gone".into(), params: vec![("knob".into(), 0.5)], state: None }));
+    let id = s.id();
+    let handles = vec![crate::curves::Handles::smooth(0.1, 0.1); 2];
+    let clip = crate::session::Clip { env: vec![(0.0, -1.0), (1.0, 0.0)], pan_env: vec![(0.0, -0.5), (1.0, 0.5)], fade_in: 0.1, ..crate::session::Clip::test(id, 1, 0.5, 4.0) };
+    s.tracks[0].clips.push(clip);
+    let c = &mut s.tracks[0].clips[0].curves;
+    (c.env_h, c.pan_h, c.fin_pts, c.fin_h) = (handles.clone(), handles.clone(), vec![(0.5, 0.5)], handles[..1].to_vec());
+    for t in &mut s.tracks {
+        (t.vol_env, t.auto.vol_h) = (vec![(0.0, -3.0), (1.0, 0.0)], handles.clone());
+        (t.auto.pan_env, t.auto.pan_h) = (vec![(0.0, -0.3), (1.0, 0.0)], handles.clone());
+        t.send = TrackSend { on: true, level_db: -6.0, ..Default::default() };
+    }
+    for (env, shown) in [(vec![(0.0, 0.25), (1.0, 0.75)], true), (vec![], true)] {
+        let i = s.tracks[1].auto.param_mut(if env.is_empty() { "fx.0.p.1" } else { "fx.0.p.0" }, "Gone: knob", "Gone", 0.0, 2.0);
+        let p = &mut s.tracks[1].auto.params[i];
+        (p.hs, p.env, p.shown, p.reach) = (if env.is_empty() { vec![] } else { handles.clone() }, env, shown, Some((0.0, 1.0)));
+    }
+    s.master.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 1.0 })];
+    s.master.vol_env = vec![(0.0, 0.0), (1.0, -3.0)];
+    s.master.vol_h = handles;
+    s.markers = vec![crate::session::Marker { name: "M".into(), time: 1.0, duration: 0.5 }];
+    s.group_tracks(&[s.tracks[0].id]);
+    let json = |s: &Session| crate::app::session_json(s, &s.tracks, &["a.wav".into()], std::path::Path::new("."));
+    let good = json(&s);
+    fn numbers(v: &serde_json::Value, at: String, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Number(_) => out.push(at),
+            serde_json::Value::Array(a) => a.iter().enumerate().for_each(|(i, x)| numbers(x, format!("{at}/{i}"), out)),
+            serde_json::Value::Object(o) => o.iter().for_each(|(k, x)| numbers(x, format!("{at}/{k}"), out)),
+            _ => {}
+        }
+    }
+    let mut all = vec![];
+    numbers(&good, String::new(), &mut all);
+    assert!(all.len() > 200 && all.iter().any(|p| p.ends_with("/before/1")), "{all:?}");
+    // opened as the app does it: see `try_load_session`
+    let open = |v: &serde_json::Value| -> Option<Session> {
+        crate::app::check_session_parts(v).ok()?;
+        let part = |k: &str| v[k].clone();
+        let mut s = Session::new("back", 48_000, 0);
+        s.master_db = v["master_db"].as_f64()? as f32;
+        (s.markers, s.master, s.metronome) = (serde_json::from_value(part("markers")).ok()?, serde_json::from_value(part("master")).ok()?, serde_json::from_value(part("metronome")).ok()?);
+        (s.tracks, s.track_groups) = (serde_json::from_value(part("tracks")).ok()?, serde_json::from_value(part("track_groups")).unwrap_or_default());
+        s.sanitize_loaded();
+        s.normalize_track_groups();
+        Some(s)
+    };
+    let (mut opened, mut lost) = (0, vec![]);
+    for at in &all {
+        for odd in [serde_json::json!(1e39), serde_json::json!(-1e39)] {
+            let mut v = good.clone();
+            *v.pointer_mut(at).unwrap() = odd;
+            // (a whole number can't be one: refused at once, as ever)
+            let Some(s) = open(&v) else { continue };
+            opened += 1;
+            if let Err(e) = crate::app::check_session_parts(&json(&s)) {
+                lost.push(format!("{at}: {e}"));
+            }
+        }
+    }
+    assert!(opened > 200, "{opened}");
+    assert!(lost.is_empty(), "{} can't be opened again:\n{}", lost.len(), lost.join("\n"));
 }

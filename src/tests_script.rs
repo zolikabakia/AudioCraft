@@ -1400,3 +1400,120 @@ fn issue970_a_held_edit_finds_the_track_it_was_meant_for() {
     }
     let _ = std::fs::remove_file(&p);
 }
+
+// ---- cycle 10 of the fix runs (#1018, #1019): what the person allows is what runs
+
+/// The demonstration files, the first one open, its sound one value to see an Invert by, and the last
+/// command Silence Spectral Selection.
+fn file_harness() -> Harness {
+    let mut h = harness();
+    for k in 0..2 {
+        let d = crate::audio::AudioData { rate: 48_000, ch: vec![vec![0.5; 4_800]; 2] };
+        h.app.add_file(format!("{k}.wav"), None, d, 32, true, "New File");
+    }
+    h.app.mode = crate::app::Mode::Waveform;
+    h.app.current = Some(h.app.files[0].id);
+    h.app.last_cmd = Some("spectral.silence".into());
+    h
+}
+
+fn sound(h: &Harness) -> f32 {
+    h.app.files[0].data.ch[0][10]
+}
+
+/// ISSUES #1018: what Repeat Last Command and Play Selected File do is decided by the calls before them,
+/// which the person is shown with them: in a batch they come first or not at all.
+#[test]
+fn issue1018_a_batch_does_what_the_window_says() {
+    let call = |id: &str| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_command", "arguments": {"id": id}}});
+    let look = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_state", "arguments": {}}});
+    for ask in [true, false] {
+        for (batch, refused) in [
+            (json!([call("process.invert"), call("edit.repeat_last")]), true),
+            (json!([call("files.play"), call("files.play")]), true),
+            (json!([look, call("process.invert"), look, call("files.play")]), true),
+            (json!([look, call("files.play"), look]), false),
+            (json!([call("files.play"), call("process.invert")]), false),
+        ] {
+            let mut h = file_harness();
+            let w = Wire::new(&mut h, 2, ask);
+            let a = w.send_old(&mut h, batch.clone(), Duration::ZERO);
+            assert_eq!(h.app.mcp.pending.len(), usize::from(ask && !refused), "{batch}");
+            if refused {
+                assert!(a.try_recv().expect("answered at once").unwrap().to_string().contains("send them alone"), "{batch}");
+                assert_eq!((sound(&h), h.app.files_preview), (0.5, None), "nothing ran: {batch}");
+            } else if !ask {
+                assert!(!a.try_recv().expect("answered").unwrap().to_string().contains("send them alone"), "{batch}");
+            }
+        }
+    }
+}
+
+/// ISSUES #1019: of two changes that wait for the person, the first one allowed is no reason to refuse
+/// the second: with Allow for each (the window then says what runs now, and its Allow sleeps again) and
+/// with "Allow all". What the person, or nobody, allowed still is one.
+#[test]
+fn issue1019_an_allowed_change_refuses_none_behind_it() {
+    let run = |id: &str| ("run_command", json!({"id": id}));
+    let script = ("run_script", json!({"code": "session.track(1).volume = -3"}));
+    let cases = [
+        (vec![run("process.invert"), run("edit.repeat_last")], 0.5),
+        (vec![run("process.invert"), run("edit.repeat_last"), run("edit.repeat_last")], -0.5),
+        (vec![run("files.play"), run("files.play")], 0.5),
+        (vec![script.clone(), run("track.mute_all"), script], 0.5),
+    ];
+    for (calls, left) in cases {
+        for all in [false, true] {
+            let mut h = file_harness();
+            let w = Wire::new(&mut h, 2, true);
+            let ctx = h.ctx.clone();
+            let answers: Vec<Answer> = calls.iter().map(|(tool, args)| w.call(&mut h, tool, args.clone())).collect();
+            assert_eq!(h.app.mcp.pending.len(), calls.len());
+            h.frames(1);
+            if all {
+                h.app.mcp_decide(2, &ctx);
+                finish(&mut h);
+            }
+            while !h.app.mcp.pending.is_empty() {
+                h.frames(1);
+                let p = &h.app.mcp.pending[0];
+                assert!(p.shown.is_some(), "the person is shown it");
+                if calls[1].1["id"] == "edit.repeat_last" && h.app.mcp.pending.len() < calls.len() {
+                    assert!(p.what.contains("repeats Invert"), "what it does now: {}", p.what);
+                }
+                h.app.mcp_decide(1, &ctx);
+                finish(&mut h);
+            }
+            for a in &answers {
+                let text = text_of(a);
+                assert!(!text.contains("changed while the person"), "{calls:?}, all {all}: {text}");
+            }
+            assert_eq!(sound(&h), left, "{calls:?}, all {all}");
+        }
+    }
+    // the person's own change between the two: refused, as ever, by both buttons
+    for button in [1, 2] {
+        let mut h = file_harness();
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let _first = w.call(&mut h, "run_command", json!({"id": "process.invert"}));
+        let second = w.call(&mut h, "run_command", json!({"id": "edit.repeat_last"}));
+        h.frames(1);
+        h.app.mcp_decide(1, &ctx);
+        h.frames(1);
+        h.app.last_cmd = Some("spectral.heal".into());
+        h.app.mcp_decide(button, &ctx);
+        assert!(text_of(&second).contains("changed while the person"));
+        assert_eq!(sound(&h), -0.5);
+    }
+    // another file picked while both wait: the second was asked for on the first file
+    let mut h = file_harness();
+    let w = Wire::new(&mut h, 2, true);
+    let ctx = h.ctx.clone();
+    let _first = w.call(&mut h, "run_command", json!({"id": "track.mute_all"}));
+    let second = w.call(&mut h, "run_command", json!({"id": "process.invert"}));
+    h.app.current = Some(h.app.files[1].id);
+    h.app.mcp_decide(2, &ctx);
+    assert!(text_of(&second).contains("changed while the person"));
+    assert!(h.app.files.iter().all(|f| f.data.ch[0][10] == 0.5), "neither file changed");
+}

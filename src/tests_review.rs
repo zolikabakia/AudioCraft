@@ -10390,8 +10390,8 @@ fn issue811_a_rack_edit_is_its_own_step_before_an_audio_edit() {
     let (mut w, id, t) = amplify_rack_window();
     let gain = |w: &crate::stress::Window| rack_gain(w, t);
     // the window's own write of an edit, with a text field holding the keyboard focus
-    let field = w.controls().into_iter().find(|c| c.1 == egui::accesskit::Role::TextInput).expect("(a text field)");
-    w.click(field.2.center());
+    let field = w.controls().into_iter().find(|c| c.role == egui::accesskit::Role::TextInput).expect("(a text field)");
+    w.click(field.rect.center());
     w.frames(1);
     assert!(w.ctx.text_edit_focused(), "(a text field has the keyboard focus)");
     let mut slots = w.app.rack_get(t).expect("the rack").1;
@@ -12823,4 +12823,73 @@ fn issue965_a_flush_waits_for_the_sync_owed_with_it() {
         let (loud, pos, _) = block();
         assert!(loud > 0.0 && pos > 1.0, "and playback goes on");
     }
+}
+
+/// ISSUES #1010: on Windows a press with AltGr held comes without a modifier. It is Ctrl+Alt with the
+/// key, never the bare letter's command; a symbol typed with AltGr stays that symbol unless Ctrl+Alt with
+/// its key is a shortcut; and that is how a shortcut is recorded.
+#[test]
+fn issue1010_altgr_with_a_letter_is_not_the_letter() {
+    use crate::shortcuts::{action_for, chords_of, take_pressed};
+    use egui::{Key, Modifiers, os::OperatingSystem};
+    let press = |key: Key, physical: Key, pressed: bool| egui::Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers: Modifiers::NONE };
+    let alt_gr = |down: bool| press(Key::AltRight, Key::AltRight, down);
+    // V has a command, and Ctrl+Alt+V another one; `free` has its own, and none with Ctrl+Alt
+    let of = |chord: &str| action_for(&craft_keymap::Chord::parse(chord).unwrap());
+    let (free, letter) = [("T", Key::T), ("H", Key::H), ("R", Key::R), ("S", Key::S), ("M", Key::M), ("E", Key::E), ("B", Key::B), ("D", Key::D)]
+        .into_iter()
+        .find(|(l, _)| of(l).is_some() && of(&format!("Cmd+Alt+{l}")).is_none())
+        .expect("such a letter");
+    let bracket = action_for(&craft_keymap::Chord::parse("[").unwrap());
+    let ran = |ctx: &egui::Context, events: Vec<egui::Event>| {
+        let mut got = vec![];
+        ctx.run_ui(egui::RawInput { events, ..Default::default() }, |_| got = take_pressed(ctx).into_iter().map(|a| a.0).collect()).textures_delta.clear();
+        got
+    };
+    let mut h = crate::tests_app::Harness::new(true, false);
+    h.app.reset_all_shortcuts();
+    for (os, windows) in [(OperatingSystem::Windows, true), (OperatingSystem::Nix, false)] {
+        let ctx = egui::Context::default();
+        ctx.set_os(os);
+        for (name, key) in [("V", Key::V), (free, letter)] {
+            let (v, bare) = (press(key, key, true), of(name));
+            // held since an earlier frame, in the same one, and let go again before the letter
+            assert_eq!(ran(&ctx, vec![alt_gr(true)]), [""; 0]);
+            let as_altgr = if windows { of(&format!("Cmd+Alt+{name}")) } else { bare.clone() };
+            let list = |a: &[&Option<String>]| a.iter().filter_map(|a| (*a).clone()).collect::<Vec<_>>();
+            assert_eq!(ran(&ctx, vec![v.clone()]), list(&[&as_altgr]), "{name}");
+            assert_eq!(ran(&ctx, vec![v.clone(), alt_gr(false), v.clone()]), list(&[&as_altgr, &bare]), "{name}");
+            assert_eq!(ran(&ctx, vec![alt_gr(true), v.clone(), alt_gr(false)]), list(&[&as_altgr]), "{name}");
+        }
+        // a symbol of the layout: `[` is AltGr+8 on a German one, and not the 8 (elsewhere as ever)
+        let typed = press(Key::OpenBracket, Key::Num8, true);
+        let want = if windows { bracket.clone() } else { bracket.clone().or(of("8")) };
+        assert_eq!(ran(&ctx, vec![alt_gr(true), typed]), want.into_iter().collect::<Vec<_>>());
+        ran(&ctx, vec![alt_gr(false)]);
+    }
+    assert!(of("V").is_some() && of("Cmd+Alt+V").is_some_and(|a| Some(a) != of("V")), "(both are commands)");
+    // recorded, it is Ctrl+Alt with the letter, which then runs with AltGr
+    h.ctx.set_os(OperatingSystem::Windows);
+    h.app.dialog = Some(crate::app::Dialog::Shortcuts);
+    h.frames(2);
+    h.app.extra.key_recording = Some("edit.undo".into());
+    h.frames_with(1, vec![alt_gr(true)]);
+    h.frames_with(1, vec![press(letter, letter, true)]);
+    assert!(h.app.extra.key_recording.is_none() && h.app.extra.key_conflict.is_none());
+    let want = craft_keymap::Chord::parse(&format!("Cmd+Alt+{free}")).unwrap();
+    assert_eq!(chords_of("edit.undo").iter().filter_map(|c| craft_keymap::Chord::parse(c).ok()).collect::<Vec<_>>(), [want]);
+    let ctx = h.ctx.clone();
+    assert_eq!(ran(&ctx, vec![press(letter, letter, true)]), ["undo"]);
+    h.frames_with(1, vec![alt_gr(false)]);
+    // Space and Enter are read before the window sees them: AltGr+Space is not Play
+    let (space, bare) = (press(Key::Space, Key::Space, true), h.app.extra.held_keys.len());
+    h.app.dialog = None;
+    h.frames_with(1, vec![alt_gr(true)]);
+    let mut raw = egui::RawInput { events: vec![space.clone()], ..Default::default() };
+    h.app.claim_button_keys(&ctx, &mut raw);
+    assert_eq!((raw.events.len(), h.app.extra.held_keys.len()), (1, bare), "AltGr+Space passes");
+    let mut raw = egui::RawInput { events: vec![alt_gr(false), space], ..Default::default() };
+    h.app.claim_button_keys(&ctx, &mut raw);
+    assert_eq!(raw.events.len(), 1, "Space is Play again once AltGr is up in the same frame");
+    h.app.reset_all_shortcuts();
 }

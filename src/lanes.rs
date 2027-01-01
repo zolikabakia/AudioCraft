@@ -103,10 +103,10 @@ pub fn session_lane_problems(s: &crate::session::Session) -> Vec<String> {
     out
 }
 
-/// The parameter's value at time `t` (its automation, or its fixed value).
+/// The parameter's value at time `t` (its automation as it plays, or its fixed value).
 pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> f32 {
     if !p.env.is_empty() {
-        return curves::eval(&p.env, &p.hs, t, p.min, false);
+        return crate::audio::fit(curves::eval(&p.env, &p.hs, t, p.min, false), p.min, p.max);
     }
     let look = tr.lane_look(p);
     look.value.unwrap_or(look.min)
@@ -176,9 +176,16 @@ pub fn edited_now(tr: &Track, t: f64) -> f32 {
     }
 }
 
-/// Add a keyframe to the edited envelope (on/off parameters hold their value). Returns its index.
-/// When the person is done placing it, `settle_edited` follows.
+/// Add a keyframe to the edited envelope (on/off parameters hold their value), whose lane reaches as
+/// far as its setting from then on. Returns its index.
 pub fn add_key(tr: &mut Track, t: f64, v: f32) -> usize {
+    settle_edited(tr);
+    add_dragged_key(tr, t, v)
+}
+
+/// `add_key` for a keyframe still held by the mouse: on a lane with keyframes the scale would change
+/// under the pointer, so `settle_edited` follows once it is let go.
+pub fn add_dragged_key(tr: &mut Track, t: f64, v: f32) -> usize {
     if edited_env(tr).0.is_empty() {
         settle_edited(tr);
     }
@@ -191,8 +198,8 @@ pub fn add_key(tr: &mut Track, t: f64, v: f32) -> usize {
     i
 }
 
-/// The edited envelope got a keyframe: its lane reaches as far as its setting (`Track::settle_lane`).
-/// Not before a drag's end: the scale would change under the pointer.
+/// The edited envelope gets a keyframe, or just got one: `Track::settle_lane`, for a parameter's lane.
+/// It may put keyframes before the ones there.
 pub fn settle_edited(tr: &mut Track) {
     if let EnvTarget::TrackParam(_, i) = edited_target(tr) {
         tr.settle_lane(i as usize, &[], &[]);
@@ -589,7 +596,6 @@ pub fn lane_tools(
     if lane_tool(ui, LaneGlyph::Add, st.on_key, st.add_enabled(), tip_add).clicked() {
         let v = edited_now(tr, *cursor);
         add_key(tr, *cursor, v);
-        settle_edited(tr);
         touched = true;
         hist = Some("Add Automation Keyframe");
     }

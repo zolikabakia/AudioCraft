@@ -1295,6 +1295,24 @@ pub fn part_b_rebuilds(sc: &Scale) -> Vec<Row> {
 // ------------------------------------------------------------------------------------------
 // Part C: the interface under load.
 
+/// A control on screen, as a screen reader is told of it.
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub id: egui::accesskit::NodeId,
+    pub role: egui::accesskit::Role,
+    pub rect: egui::Rect,
+    pub name: String,
+    pub enabled: bool,
+}
+
+impl Control {
+    /// Is it one of the kinds that set a value?
+    fn sets_a_value(&self) -> bool {
+        use egui::accesskit::Role;
+        matches!(self.role, Role::Slider | Role::SpinButton | Role::CheckBox | Role::Switch)
+    }
+}
+
 /// The app drawn without a screen, as the window draws it (eframe's own test constructors):
 /// frames are timed, events given in.
 pub struct Window {
@@ -1344,19 +1362,30 @@ impl Window {
         (0..n).map(|_| self.frame_with(vec![])).max().unwrap_or_default()
     }
 
-    /// The controls on screen: (id, role, rectangle).
-    pub fn controls(&mut self) -> Vec<(u64, egui::accesskit::Role, egui::Rect)> {
+    /// The controls there are, those scrolled out of view too, from the top down and left to right.
+    pub fn controls(&mut self) -> Vec<Control> {
         self.ctx.enable_accesskit();
         let out = self.pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)), ..Default::default() });
         let Some(update) = out.platform_output.accesskit_update else { return vec![] };
-        update
+        let mut all: Vec<Control> = update
             .nodes
             .iter()
             .filter_map(|(id, n)| {
                 let b = n.bounds()?;
-                Some((id.0, n.role(), egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))))
+                let rect = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+                Some(Control { id: *id, role: n.role(), rect, name: n.label().unwrap_or_default().to_string(), enabled: !n.is_disabled() })
             })
-            .collect()
+            .collect();
+        all.sort_by(|a, b| (a.rect.top(), a.rect.left()).partial_cmp(&(b.rect.top(), b.rect.left())).unwrap_or(std::cmp::Ordering::Equal).then(a.id.0.cmp(&b.id.0)));
+        all
+    }
+
+    /// Scroll control `id` into view; where it is then.
+    fn scroll_to(&mut self, id: egui::accesskit::NodeId) -> Option<egui::Rect> {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+        self.frame_with(vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Action::ScrollIntoView, target_tree: TreeId::ROOT, target_node: id, data: None })]);
+        self.frames(1);
+        self.controls().into_iter().find(|c| c.id == id).map(|c| c.rect)
     }
 
     fn press(p: egui::Pos2, pressed: bool) -> egui::Event {
@@ -1376,6 +1405,40 @@ impl Window {
             worst = worst.max(self.frame_with(vec![egui::Event::PointerMoved(p + d * (k as f32 / 4.0))]));
         }
         worst.max(self.frame_with(vec![Window::press(p + d, false)])).max(self.frames(1))
+    }
+
+    /// A click on the number box at `p`, and `text` typed over its value; the longest frame.
+    fn type_over(&mut self, p: egui::Pos2, text: &str) -> Duration {
+        let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        let a = self.click(p);
+        a.max(self.frame_with(vec![egui::Event::Text(text.into())])).max(self.frame_with(vec![enter(true), enter(false)])).max(self.frames(1))
+    }
+
+    /// Use `c`, now at `rect`, as a person does, one way after the other until `state` changes: a slider
+    /// and a number box are dragged up and down, a number box typed in, a switch clicked. The longest
+    /// frame of each way tried.
+    fn use_control(&mut self, c: &Control, rect: egui::Rect, state: impl Fn(&Window) -> String) -> Vec<Duration> {
+        use egui::accesskit::Role;
+        let (before, at) = (state(self), rect.center());
+        let by = egui::vec2(rect.width().max(40.0) * 0.3, -20.0);
+        let ways = match c.role {
+            Role::Slider => 2,
+            Role::SpinButton => 4,
+            _ => 1,
+        };
+        let mut took = vec![];
+        for way in 0..ways {
+            took.push(match (c.role, way) {
+                (Role::Slider | Role::SpinButton, 0) => self.drag(at, by),
+                (Role::Slider | Role::SpinButton, 1) => self.drag(at, -by),
+                (Role::SpinButton, _) => self.type_over(at, if way == 2 { "1" } else { "2" }),
+                _ => self.click(at),
+            });
+            if state(self) != before {
+                break;
+            }
+        }
+        took
     }
 }
 
@@ -1423,9 +1486,72 @@ impl SimOutput {
     }
 }
 
-/// C1: every built-in effect's panel in the Rack Effect window, its sliders dragged and its
-/// switches clicked while the file plays through it: each change sticks, Undo and Redo restore
-/// it, nothing panics, and the frames and the sound keep time.
+/// What driving the effect windows showed: how many controls were used and changed their slot, and
+/// those that changed nothing, or whose change did not stick, was not undone or not redone.
+#[derive(Default)]
+struct Driven {
+    used: usize,
+    changed: usize,
+    idle: Vec<String>,
+    unstuck: Vec<String>,
+    undo: Vec<String>,
+    redo: Vec<String>,
+    frame_ns: Vec<u32>,
+}
+
+impl Driven {
+    /// The window of effect `e`, alone in rack `t`: each control of it used on the effect as it comes,
+    /// then Undo and Redo. `state` tells what the window sets.
+    fn window(&mut self, w: &mut Window, t: crate::rack::RackTarget, e: &Effect, state: impl Fn(&Window) -> String) {
+        let slot = EffectSlot::new(e.clone());
+        w.app.rack_set(t, vec![slot.clone()], None);
+        w.app.rack_window = None;
+        w.frames(1);
+        let base: std::collections::HashSet<_> = w.controls().into_iter().map(|c| c.id).collect();
+        w.app.rack_window = Some((t, 0));
+        w.frames(2);
+        let mine: Vec<Control> = w.controls().into_iter().filter(|c| !base.contains(&c.id) && c.enabled && c.sets_a_value()).collect();
+        let ctx = w.ctx.clone();
+        for (k, c) in mine.iter().enumerate() {
+            w.app.rack_set(t, vec![slot.clone()], None);
+            w.frames(1);
+            let name = format!("{} (control {} of {}: {:?} {:?})", e.name(), k + 1, mine.len(), c.role, c.name);
+            self.used += 1;
+            let before = state(w);
+            let Some(rect) = w.scroll_to(c.id) else {
+                self.idle.push(name);
+                continue;
+            };
+            let took = w.use_control(c, rect, &state);
+            self.frame_ns.extend(took.iter().map(|d| d.as_nanos().min(u32::MAX as u128) as u32));
+            let after = state(w);
+            if after == before {
+                self.idle.push(name);
+                continue;
+            }
+            self.changed += 1;
+            w.frames(5);
+            if state(w) != after {
+                self.unstuck.push(name.clone());
+            }
+            let _ = w.app.exec("edit.undo", &ctx);
+            w.frames(2);
+            if state(w) != before {
+                self.undo.push(name.clone());
+            }
+            let _ = w.app.exec("edit.redo", &ctx);
+            w.frames(2);
+            if state(w) != after {
+                self.redo.push(name);
+            }
+        }
+        w.app.rack_window = None;
+    }
+}
+
+/// C1: every built-in effect's window of the Effects Rack, each of its controls used while the file
+/// plays through it: each changes its slot, the change sticks, Undo and Redo restore it, nothing
+/// panics, and the frames and the sound keep time.
 pub fn part_c_panels(sc: &Scale) -> Vec<Row> {
     let rate = 48_000u32;
     let mut w = Window::new(rate);
@@ -1436,96 +1562,35 @@ pub fn part_c_panels(sc: &Scale) -> Vec<Row> {
     let out = SimOutput::start(shared, rate, 512);
     let effects = builtin_effects();
     let n_fx = sc.ui_effects.unwrap_or(effects.len()).min(effects.len());
-    let json = |w: &crate::stress::Window| w.app.rack_get(t).and_then(|r| r.1.first().map(|s| serde_json::to_string(&s.effect).unwrap_or_default()));
-    let (mut controls, mut changed, mut stuck_fail, mut undo_fail, mut redo_fail) = (0usize, 0usize, vec![], vec![], vec![]);
-    let (mut panics, mut worst) = (vec![], Duration::ZERO);
-    let mut frame_ns: Vec<u32> = Vec::new();
+    let (mut seen, mut panics) = (Driven::default(), vec![]);
     for e in effects.iter().take(n_fx) {
-        let name = e.name().to_string();
-        w.app.rack_set(t, vec![EffectSlot::new(e.clone())], None);
-        w.app.rack_window = None;
-        w.frames(1);
-        let base: std::collections::HashSet<u64> = w.controls().into_iter().map(|c| c.0).collect();
-        w.app.rack_window = Some((t, 0));
-        w.frames(2);
-        let mine: Vec<_> = w
-            .controls()
-            .into_iter()
-            .filter(|c| !base.contains(&c.0))
-            .filter(|c| {
-                use egui::accesskit::Role;
-                matches!(c.1, Role::Slider | Role::SpinButton | Role::CheckBox | Role::Switch)
-            })
-            .take(12)
-            .collect();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for (_, role, rect) in &mine {
-                controls += 1;
-                let before = json(&w);
-                let dt = if matches!(role, egui::accesskit::Role::Slider | egui::accesskit::Role::SpinButton) {
-                    w.drag(rect.center(), egui::vec2(rect.width().max(40.0) * 0.3, -20.0))
-                } else {
-                    w.click(rect.center())
-                };
-                worst = worst.max(dt);
-                frame_ns.push(dt.as_nanos().min(u32::MAX as u128) as u32);
-                let after = json(&w);
-                if after == before {
-                    continue;
-                }
-                changed += 1;
-                w.frames(5);
-                if json(&w) != after {
-                    stuck_fail.push(name.clone());
-                }
-                let ctx = w.ctx.clone();
-                let _ = w.app.exec("edit.undo", &ctx);
-                w.frames(2);
-                if json(&w) != before {
-                    undo_fail.push(name.clone());
-                }
-                let _ = w.app.exec("edit.redo", &ctx);
-                w.frames(2);
-                if json(&w) != after {
-                    redo_fail.push(name.clone());
-                }
-            }
-        }));
-        if res.is_err() {
-            panics.push(name);
+        let drive = std::panic::AssertUnwindSafe(|| seen.window(&mut w, t, e, |w| whole_slot(w, t)));
+        if std::panic::catch_unwind(drive).is_err() {
+            panics.push(e.name().to_string());
         }
-        w.app.rack_window = None;
     }
     let (mut ons, missed, bad) = out.finish();
     let audio = timing(&mut ons, Duration::from_secs_f64(512.0 / rate as f64));
-    let mut ft = frame_ns.clone();
-    let frames_t = timing(&mut ft, Duration::from_millis(16));
-    let dedup = |v: &mut Vec<String>| {
-        v.dedup();
-        if v.is_empty() { "none".to_string() } else { v.join(", ") }
-    };
+    let frames_t = timing(&mut seen.frame_ns, Duration::from_millis(16));
+    let names = |v: &[String]| if v.is_empty() { "none".to_string() } else { v.join(", ") };
     vec![
         row(
             "C",
-            format!("C1 {n_fx} effect panels: {controls} sliders and switches driven while the file plays"),
-            if panics.is_empty() && stuck_fail.is_empty() { Verdict::Ok } else { Verdict::Problem },
-            format!("{changed} changed the effect; changes that did not stick: {}; panics: {}", dedup(&mut stuck_fail), dedup(&mut panics)),
+            format!("C1 {n_fx} effect panels: {} sliders and switches driven while the file plays", seen.used),
+            if panics.is_empty() && seen.unstuck.is_empty() && seen.idle.is_empty() { Verdict::Ok } else { Verdict::Problem },
+            format!("{} changed the effect or its mix; changed nothing: {}; changes that did not stick: {}; panics: {}", seen.changed, names(&seen.idle), names(&seen.unstuck), names(&panics)),
         ),
         row(
             "C",
             "C1 Undo and Redo of effect panel changes (a file's rack)",
-            if undo_fail.is_empty() && redo_fail.is_empty() { Verdict::Ok } else { Verdict::Problem },
-            format!(
-                "of the {changed} changes, Undo did not restore those in: {}; Redo did not: {}",
-                dedup(&mut undo_fail),
-                dedup(&mut redo_fail)
-            ),
+            if seen.undo.is_empty() && seen.redo.is_empty() { Verdict::Ok } else { Verdict::Problem },
+            format!("of the {} changes, Undo did not restore those in: {}; Redo did not: {}", seen.changed, names(&seen.undo), names(&seen.redo)),
         ),
         row(
             "C",
             "C1 frame times while dragging (longest frame of each interaction)",
             if frames_t.max_us > 250_000.0 { Verdict::Problem } else { Verdict::Info },
-            format!("{}; slowest {:.0} ms", frames_t.text().replace("calls", "interactions"), worst.as_secs_f64() * 1e3),
+            format!("{}; slowest {:.0} ms", frames_t.text().replace("calls", "interactions"), frames_t.max_us / 1e3),
         ),
         row(
             "C",
@@ -1534,6 +1599,11 @@ pub fn part_c_panels(sc: &Scale) -> Vec<Row> {
             format!("{}; {missed} blocks found no lock (played as a fade to silence); {bad} NaN/inf samples", audio.text()),
         ),
     ]
+}
+
+/// The first slot of rack `t`, with its mix and its switch.
+fn whole_slot(w: &Window, t: crate::rack::RackTarget) -> String {
+    w.app.rack_get(t).and_then(|r| r.1.first().and_then(|s| serde_json::to_string(s).ok())).unwrap_or_default()
 }
 
 /// A test clip: the fixture's pictures repeated to `secs` (H.264, 160×96), or a DNxHR clip of
@@ -1958,6 +2028,30 @@ mod tests {
         assert!(rows[0].result.contains(" 0 allocations on the audio thread and its track workers"), "{rows:?}");
     }
 
+    /// ISSUES #1012: the same controls of the effect windows are used each time, all of them (the Mix at
+    /// the bottom too, and those scrolled out of view), and one that does nothing is named.
+    #[test]
+    fn issue1012_every_control_of_an_effect_window_is_used() {
+        let mut w = Window::new(48_000);
+        let t = crate::rack::RackTarget::File(w.app.current.expect("a file"));
+        let many = builtin_effects().into_iter().max_by_key(|e| e.auto_params().len()).expect("an effect");
+        let run = |w: &mut Window, state: &dyn Fn(&Window) -> String| {
+            let mut d = Driven::default();
+            d.window(w, t, &many, state);
+            d
+        };
+        let (a, b) = (run(&mut w, &|w| whole_slot(w, t)), run(&mut w, &|w| whole_slot(w, t)));
+        assert!(a.used > 12 && a.changed == a.used, "{}: {} of {} changed it, not {:?}", many.name(), a.changed, a.used, a.idle);
+        assert_eq!((a.used, a.changed), (b.used, b.changed));
+        // the Mix made to do nothing: its slider and its number box are named
+        let c = run(&mut w, &|w| {
+            let mut r = w.app.rack_get(t).expect("the rack").1;
+            r[0].mix = 1.0;
+            serde_json::to_string(&r).expect("writes")
+        });
+        assert_eq!((c.used, c.idle.len()), (a.used, 2), "{:?}", c.idle);
+    }
+
     /// Part C, short: two effect panels driven while the file plays (changes stick, nothing
     /// panics), and video playback of a generated long clip and a small DNxHR clip.
     #[test]
@@ -1965,6 +2059,7 @@ mod tests {
         let sc = Scale::short();
         let rows = part_c_panels(&sc);
         assert!(rows[0].result.contains("panics: none"), "{rows:?}");
+        assert_eq!((rows[0].verdict, rows[1].verdict), (Verdict::Ok, Verdict::Ok), "{rows:?}");
         let rows = part_c_video(&sc, &dir("video"));
         assert!(rows.iter().all(|r| r.verdict != Verdict::Problem), "{rows:?}");
         assert!(rows.iter().any(|r| r.result.contains("frames shown")), "{rows:?}");

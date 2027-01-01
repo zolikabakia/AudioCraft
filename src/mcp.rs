@@ -660,6 +660,9 @@ pub struct McpPending {
     pub msg: Value,
     pub reply: mpsc::Sender<Option<Value>>,
     pub at: Instant,
+    /// What the person is asked, and what it acts on: as they are when the request arrives, and taken
+    /// again after each change the person allowed and (`what`) when its window appears. Any other
+    /// change to them refuses it (ISSUES #1019).
     pub what: String,
     pub acts_on: ActsOn,
     /// When the request came in: past `REPLY_WAIT` its client was told 504 (and may have sent
@@ -1173,7 +1176,7 @@ impl App {
         }
         for req in ready {
             // (refused at once: the person is never asked about it)
-            if batch_runs_script(&req.msg) {
+            if batch_refused(&req.msg).is_some() {
                 self.mcp_answer(req, ctx);
                 continue;
             }
@@ -1286,9 +1289,16 @@ impl App {
 
     /// The Allow / Deny window for a waiting change.
     fn mcp_confirm_window(&mut self, ctx: &egui::Context) {
-        let Some(shown) = self.mcp.pending.front_mut().map(|p| *p.shown.get_or_insert_with(Instant::now)) else {
+        let Some(p) = self.mcp.pending.front() else {
             return;
         };
+        // as it is now: the person may have moved the playhead since it arrived (ISSUES #1019)
+        let fresh = if p.shown.is_none() { self.mcp_waits_for_person_unchecked(&p.msg) } else { None };
+        let Some(p) = self.mcp.pending.front_mut() else {
+            return;
+        };
+        p.what = fresh.unwrap_or_else(|| std::mem::take(&mut p.what));
+        let shown = *p.shown.get_or_insert_with(Instant::now);
         let armed = shown.elapsed() >= ALLOW_ARMS;
         if !armed {
             ctx.request_repaint_after(ALLOW_ARMS.saturating_sub(shown.elapsed()));
@@ -1381,22 +1391,45 @@ impl App {
             let _ = p.reply.send(refuse(&p.msg, TOO_LATE));
             return;
         }
-        let now = self.mcp_waits_for_person_unchecked(&p.msg);
-        if now.is_some() && now.as_deref() != Some(p.what.as_str()) || !self.still_there(&p.acts_on) {
+        if !self.still_asked(&p) || !self.still_there(&p.acts_on) {
             self.mcp_log(format!("refused (the session or the script changed): {}", p.what));
             let _ = p.reply.send(refuse(&p.msg, "the session or the script changed while the person was asked; look again and ask again"));
             return;
         }
         self.mcp_log(format!("allowed: {}", p.what));
-        self.mcp_answer(McpRequest { msg: p.msg, reply: p.reply, arrived: p.arrived }, ctx);
+        self.allowed_change(|app| app.mcp_answer(McpRequest { msg: p.msg, reply: p.reply, arrived: p.arrived }, ctx));
+    }
+
+    /// Would `p` be described to the person now as it was?
+    fn still_asked(&self, p: &McpPending) -> bool {
+        self.mcp_waits_for_person_unchecked(&p.msg).is_none_or(|now| now == p.what)
+    }
+
+    /// Make a change the person allowed (`run`). What it changes is no reason to refuse the requests
+    /// that wait behind it: each that was still what it was before is taken anew (ISSUES #1019).
+    pub(crate) fn allowed_change(&mut self, run: impl FnOnce(&mut Self)) {
+        let same: Vec<(bool, bool)> = self.mcp.pending.iter().map(|p| (self.still_asked(p), self.still_there(&p.acts_on))).collect();
+        run(self);
+        let mut waiting = std::mem::take(&mut self.mcp.pending);
+        for (p, (asked, there)) in waiting.iter_mut().zip(same) {
+            if there {
+                p.acts_on = self.acts_on(&p.msg);
+            }
+            if asked && !self.still_asked(p) {
+                // (a window already open asks anew: its Allow sleeps again)
+                p.what = self.mcp_waits_for_person_unchecked(&p.msg).unwrap_or_default();
+                p.shown = None;
+            }
+        }
+        self.mcp.pending = waiting;
     }
 
     /// Answer a request: at once, or (run_script) when its script has run, a slice a frame,
-    /// so the window never waits for it (`batch_runs_script`: refused).
+    /// so the window never waits for it.
     fn mcp_answer(&mut self, req: McpRequest, ctx: &egui::Context) {
         let McpRequest { msg, reply, arrived } = req;
-        if batch_runs_script(&msg) {
-            let _ = reply.send(refuse(&msg, "a script runs on its own: send run_script (or script.run) alone, not in a batch"));
+        if let Some(why) = batch_refused(&msg) {
+            let _ = reply.send(refuse(&msg, why));
             return;
         }
         if msg.is_array() || !calls_tool(&msg, |n, _| n == "run_script") {
@@ -2752,7 +2785,7 @@ struct EnvRef<'a> {
     key: Option<String>,
 }
 
-/// The keyframes about to come to an envelope, for the range its lane needs (`Track::settle_lane`).
+/// The keyframes about to come to an envelope, for the range its lane gets (`Track::settle_lane`).
 #[derive(Clone, Copy, Default)]
 struct Coming<'a> {
     /// Their values. Empty: nothing comes yet.
@@ -2821,7 +2854,7 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                     if coming.is_none() {
                         return Err(format!("track {i}'s {} lane was for {}; that slot now holds {fx} (set_automation makes it afresh)", a.label, a.fx_name));
                     }
-                    *a = crate::session::AutoParam { key: a.key.clone(), fx_name: fx.clone(), shown: a.shown, ..Default::default() };
+                    *a = crate::session::AutoParam { key: a.key.clone(), fx_name: fx.clone(), shown: a.shown, max: 1.0, ..Default::default() };
                 }
                 None if a.key.starts_with("fx.") => {
                     let there = crate::session::fx_place(&a.key).and_then(|(slot, _)| t.rack.get(slot)).is_some_and(|e| e.effect.name() == a.fx_name);
@@ -2830,13 +2863,12 @@ fn env_target<'a>(s: &'a mut crate::session::Session, args: &Value, param: &str,
                 }
                 _ => {}
             }
-            let drawn = coming.filter(|c| !c.asked.is_empty());
-            if let Some(c) = drawn {
-                t.settle_lane(pi, c.asked, c.played);
-            }
             let look = t.lane_look(&t.auto.params[pi]);
+            let (lo, hi) = match coming.filter(|c| !c.asked.is_empty()) {
+                Some(c) => t.settle_lane(pi, c.asked, c.played),
+                None => (look.min, look.max),
+            };
             let a = &mut t.auto.params[pi];
-            let (lo, hi) = if drawn.is_some() { (a.min, a.max) } else { (look.min, look.max) };
             Ok(EnvRef {
                 scale: 1.0,
                 lo,
@@ -3480,12 +3512,22 @@ fn calls_tool(m: &Value, which: impl Fn(&str, &Value) -> bool) -> bool {
     m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && tool_call(m).is_some_and(|(n, a)| which(&n, &call_args(a).unwrap_or_default()))
 }
 
-/// Whether `msg` is a batch that runs a script, by the tool or by its command. It runs over many
-/// frames, and an earlier call of the batch may write another text into the Script window than the
-/// one the person was shown (ISSUES #936).
-fn batch_runs_script(msg: &Value) -> bool {
-    let runs = |n: &str, a: &Value| n == "run_script" || n == "run_command" && matches!(a["id"].as_str(), Some("script.run" | "script.trial"));
-    msg.is_array() && each_request(msg).iter().any(|m| calls_tool(m, runs))
+/// Why `msg` is a batch that can't run: the person is shown all of it before its first call, and that
+/// may decide what a later one does.
+fn batch_refused(msg: &Value) -> Option<&'static str> {
+    let command = |n: &str, a: &Value, ids: &[&str]| n == "run_command" && a["id"].as_str().is_some_and(|id| ids.contains(&id));
+    let batch = msg.as_array()?;
+    // a script runs over many frames, and an earlier call may write another text into the Script window
+    // than the one the person was shown (ISSUES #936)
+    if batch.iter().any(|m| calls_tool(m, |n, a| n == "run_script" || command(n, a, &["script.run", "script.trial"]))) {
+        return Some("a script runs on its own: send run_script (or script.run) alone, not in a batch");
+    }
+    // which command is the last one, and which file plays, an earlier call changes (ISSUES #1018)
+    let acts = batch.iter().position(|m| calls_tool(m, |n, a| call_level(n, a) != Some(0)))?;
+    batch[acts + 1..]
+        .iter()
+        .any(|m| calls_tool(m, |n, a| command(n, a, &[REPEAT_LAST, "files.play"])))
+        .then_some("edit.repeat_last and files.play depend on the calls before them: send them alone, or first in a batch")
 }
 
 /// A short readable description of a tool call for the Allow window. Text from the assistant shows

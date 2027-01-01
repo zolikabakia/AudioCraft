@@ -9623,7 +9623,7 @@ fn played_automation_stays_in_its_range() {
     use crate::curves::Handles;
     let env = vec![(0.0, 15.0), (10.0, 15.0)];
     let hs = vec![Handles { on: true, broken: true, out_dt: 3.0, out_dv: 444.0, ..Default::default() }, Handles::default()];
-    let baked = crate::session::bake_within(&env, &hs, false, 0.01, -96.0, crate::session::TRACK_DB_MAX);
+    let baked = crate::curves::bake_within(&env, &hs, 0.01, -96.0, crate::session::TRACK_DB_MAX);
     assert!(baked.iter().all(|k| k.1 <= crate::session::TRACK_DB_MAX), "{:?}", baked.iter().map(|k| k.1).fold(f32::MIN, f32::max));
 }
 

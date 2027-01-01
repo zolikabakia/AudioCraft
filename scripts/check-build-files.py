@@ -60,26 +60,66 @@ if not ws.is_file():
 
 
 def patches(manifest: pathlib.Path) -> dict:
-    """The entries of a manifest's [patch.crates-io]: crate name to its path or git revision."""
+    """The entries of a manifest's [patch.crates-io]: crate name to its folder, or its git address and
+    revision."""
     section = manifest.read_text(encoding="utf-8").partition("\n[patch.crates-io]\n")[2]
-    section = re.split(r"\n\[", section)[0]
-    return {m.group(1): m.group(2) for m in re.finditer(r'^([\w-]+)\s*=\s*\{.*?(?:path|rev)\s*=\s*"([^"]+)"', section, re.M)}
+    found = {}
+    for m in re.finditer(r"^([\w-]+)\s*=\s*\{(.*)\}", re.split(r"\n\[", section)[0], re.M):
+        at = dict(re.findall(r'(\w+)\s*=\s*"([^"]+)"', m.group(2)))
+        found[m.group(1)] = (at["git"], at.get("rev")) if "git" in at else (manifest.parent / at["path"]).resolve()
+    return found
 
 
-# Cargo ignores a dependency's [patch.crates-io], so AudioCraft's own has to name craft-libs' forks
-# at the same revisions, and those of its patched copies that AudioCraft's build contains (1.8.0)
+def line(version: str) -> list:
+    """What two versions have in common when Cargo takes one for the other: 0.44 of 0.44.1."""
+    parts = re.split(r"[-+]", version)[0].split(".")
+    return parts[: next((i + 1 for i, p in enumerate(parts) if p != "0"), len(parts))]
+
+
+def replaces(name: str, source, built: list) -> bool:
+    """Whether craft-libs' fork or copy of `name` stands in for a crate that is built. (Its copies of
+    vello are of 0.0.8, for its PDF reader; egui's drawing uses 0.2, unpatched there too.)"""
+    versions = [v for n, v in built if n == name]
+    if isinstance(source, tuple):
+        return bool(versions)
+    copy = re.search(r'^version = "([^"]+)"', (source / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+    return any(line(v) == line(copy.group(1)) for v in versions)
+
+
+def shown(source) -> str:
+    return f"{source[0]} at {source[1]}" if isinstance(source, tuple) else source.relative_to(ROOT).as_posix()
+
+
+# Cargo ignores a dependency's [patch.crates-io], so what builds with craft-libs has to name itself
+# each of craft-libs' forks and patched copies that its build contains, from the same place (1.8.0,
+# ISSUES #1020)
 if ws.is_file():
-    ours, theirs = patches(ROOT / "Cargo.toml"), patches(ws)
-    lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
-    for name, source in theirs.items():
-        copy = ws.parent / source / "Cargo.toml"
-        if copy.is_file():
-            version = re.search(r'^version = "([^"]+)"', copy.read_text(encoding="utf-8"), re.M).group(1)
-            wanted = f"vendor/craft-libs/{source}"
-            if f'name = "{name}"\nversion = "{version}"\n' in lock and ours.get(name) != wanted:
-                problems.append(f'Cargo.toml: [patch.crates-io] needs {name} = {{ path = "{wanted}" }}, as craft-libs has')
-        elif name in ours and ours[name] != source:
-            problems.append(f"Cargo.toml: [patch.crates-io] has {name} at {ours[name]}, craft-libs at {source}")
+    theirs = patches(ws)
+    if not theirs:
+        problems.append("vendor/craft-libs/Cargo.toml: no [patch.crates-io] was read")
+    forks = dict(s for s in theirs.values() if isinstance(s, tuple))
+    for manifest in [ROOT / "Cargo.toml"] + sorted(tools.glob("*/Cargo.toml") if tools.is_dir() else []):
+        text, lock = manifest.read_text(encoding="utf-8"), manifest.with_name("Cargo.lock")
+        if "vendor/craft-libs/" not in text:
+            continue
+        rel = manifest.relative_to(ROOT).as_posix()
+        if not lock.is_file():
+            problems.append(f"{rel} has no Cargo.lock beside it")
+            continue
+        ours, built = patches(manifest), re.findall(r'^name = "([^"]+)"\nversion = "([^"]+)"', lock.read_text(encoding="utf-8"), re.M)
+        for name, source in theirs.items():
+            if replaces(name, source, built) and ours.get(name) != source:
+                has = shown(ours[name]) if name in ours else "nothing"
+                problems.append(f"{rel}: [patch.crates-io] has {has} for {name}, craft-libs has {shown(source)}")
+        for name, source in ours.items():
+            if isinstance(source, tuple) and forks.get(source[0], source[1]) != source[1]:
+                problems.append(f"{rel}: [patch.crates-io] has {name} at {source[1]}, craft-libs its fork at {forks[source[0]]}")
+    # and the vendored crates stand in for the forks at those very revisions
+    if config.is_file():
+        text = config.read_text(encoding="utf-8")
+        for git, rev in sorted(forks.items()):
+            if f'[source."git+{git}?rev={rev}"]\ngit = "{git}"\nrev = "{rev}"\nreplace-with = "vendored-sources"\n' not in text:
+                problems.append(f".cargo/config.toml: no vendored source for {git} at {rev}")
 
 # what a packaged copy gets
 listing = ROOT / "build-files.txt"

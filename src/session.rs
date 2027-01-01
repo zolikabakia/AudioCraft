@@ -163,7 +163,15 @@ impl Default for TrackAuto {
 /// One automatable track parameter besides volume and pan. Keys: "mute", "rack.in",
 /// "rack.out", "rack.mix", "rack.power", "eq.<path>" (Track EQ) and "fx.<slot>.<path>" (an
 /// effect in the track's rack; `fx_name` must still match the effect in that slot).
-/// Its name and range are the lane's own from its first keyframe on (`Track::lane_look`).
+///
+/// How a lane keeps its range, the one rule for it (ISSUES #974 to #1017):
+/// - With keyframes a lane has a name, a unit and a range of its own, `min..max`: it is drawn and it
+///   plays within that. The range only ever grows, when a keyframe comes (`Track::settle_lane`), to as
+///   far as the setting goes. That changes nothing of what the lane played.
+/// - Without keyframes it has none: name and range are what its setting has now (`Track::lane_look`).
+/// - `reach` is how far the setting goes, as last known. It only counts while nobody knows that, as its
+///   plug-in is missing or not scanned yet, and there are no keyframes.
+/// - Both are numbers, the lowest first, whatever a file said (`Track::repair_lanes`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoParam {
@@ -175,19 +183,31 @@ pub struct AutoParam {
     pub shown: bool,
     pub min: f32,
     pub max: f32,
-    /// The range without the values it was widened to while nobody knew how far the setting goes: the
-    /// lane's again when its keyframes go (ISSUES #1006).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<(f32, f32)>,
+    /// How far the setting goes, as last known (see above). None: `min..max`. (1.7.9 and 1.8.0 call it
+    /// `before` and read it as the range without keyframes.)
+    #[serde(rename = "before", skip_serializing_if = "Option::is_none")]
+    pub reach: Option<(f32, f32)>,
 }
 
 impl AutoParam {
-    /// The range kept with the lane, where it is one: what it draws in, or drew in before its
-    /// keyframes went.
-    fn kept_range(&self) -> Option<(f32, f32)> {
-        let drawn = !self.env.is_empty();
-        let (a, b) = self.before.filter(|_| !drawn).unwrap_or((self.min, self.max));
-        (a.is_finite() && b.is_finite() && (drawn || a != b)).then(|| (a.min(b), a.max(b)))
+    /// How far the setting goes, as last known.
+    fn last_known(&self) -> (f32, f32) {
+        self.reach.unwrap_or((self.min, self.max))
+    }
+
+    /// How far the played lane may be from the drawn curve.
+    pub fn tolerance(&self) -> f32 {
+        ((self.max - self.min).abs() * 0.002).max(1e-4)
+    }
+
+    /// The lane as it plays, in straight lines: every value in its range, as a curve may bend out of it
+    /// and a file may hold anything (REVIEW item 185). An on/off lane holds its keyframes: curve handles
+    /// mean nothing there, so a stray one does not move the switch point.
+    pub fn played(&self) -> Vec<(f64, f32)> {
+        if self.binary() {
+            return hold_steps(&self.env, &self.hs).into_iter().map(|(t, v)| (t, crate::audio::fit(v, 0.0, 1.0))).collect();
+        }
+        curves::bake_within(&self.env, &self.hs, self.tolerance(), self.min, self.max)
     }
 
     /// On/off parameters (their keyframes hold, and 0.5 is the switch point).
@@ -213,11 +233,6 @@ pub struct LaneLook {
     pub min: f32,
     pub max: f32,
     pub value: Option<f32>,
-}
-
-/// `range`, as far as each of `values` that is a number.
-fn reaching(range: (f32, f32), values: impl IntoIterator<Item = f32>) -> (f32, f32) {
-    values.into_iter().filter(|v| v.is_finite()).fold(range, |(lo, hi), v| (lo.min(v), hi.max(v)))
 }
 
 /// The rack slot and the setting (its automation path) an effect's lane is for, by its key.
@@ -446,10 +461,10 @@ impl Clip {
     /// The volume envelope with its curves as straight-line keyframes (what plays, and what a
     /// .sesx file can hold).
     pub fn baked_env(&self, tol: f32) -> Vec<(f64, f32)> {
-        bake_within(&self.env, &self.curves.env_h, false, tol, -96.0, 48.0)
+        curves::bake_within(&self.env, &self.curves.env_h, tol, -96.0, 48.0)
     }
     pub fn baked_pan(&self, tol: f32) -> Vec<(f64, f32)> {
-        bake_within(&self.pan_env, &self.curves.pan_h, false, tol, -1.0, 1.0)
+        curves::bake_within(&self.pan_env, &self.curves.pan_h, tol, -1.0, 1.0)
     }
 }
 
@@ -777,31 +792,26 @@ impl Track {
         Some((name, s))
     }
 
-    /// The setting lane `p` moves. None: there is none, or it is one of another effect than the lane was
-    /// made for.
+    /// The setting lane `p` moves. None: there is none, it is one of another effect than the lane was
+    /// made for, or the lane's keyframes are in another unit: an old Bit Crusher's rate in Hz, which is a
+    /// Rate Divide now and has another range (ISSUES #1014).
     fn lane_setting(&self, p: &AutoParam) -> Option<Setting> {
-        self.setting(&p.key).filter(|(fx, _)| fx_place(&p.key).is_none() || *fx == p.fx_name).map(|(_, s)| s)
+        let old = crate::craftfx::is_old_rate;
+        self.setting(&p.key)
+            .filter(|(fx, s)| (fx_place(&p.key).is_none() || *fx == p.fx_name) && (p.env.is_empty() || old(&p.label) == old(&s.label)))
+            .map(|(_, s)| s)
     }
 
-    /// The name and the range of lane `p`. With keyframes they are its own: an old Bit Crusher's rate
-    /// goes on in Hz (`played_rack`). Without, they are what its setting has now, so nothing kept with
-    /// the lane can go out of date (ISSUES #974, #987, #994, #998 to #1000). Only while nobody knows
-    /// how far the setting goes (its plug-in is missing or not scanned yet) is it the range kept with
-    /// the lane, as it was when that was known, and to the setting's value.
+    /// The name and the range of lane `p`, by the rule at `AutoParam`: with keyframes its own; without,
+    /// what its setting has now, as far as its value is now too.
     pub fn lane_look(&self, p: &AutoParam) -> LaneLook {
-        let drawn = !p.env.is_empty();
-        let kept = p.kept_range();
-        if let Some((min, max)) = kept.filter(|_| drawn) {
-            return LaneLook { label: p.label.clone(), min, max, value: None };
+        if !p.env.is_empty() {
+            return LaneLook { label: p.label.clone(), min: p.min, max: p.max, value: None };
         }
         let now = self.lane_setting(p);
         let value = now.as_ref().map(|s| s.value).filter(|v| v.is_finite());
-        let (min, max) = now
-            .as_ref()
-            .and_then(|s| s.range.known())
-            .unwrap_or_else(|| reaching(kept.unwrap_or((0.0, 1.0)), p.env.iter().map(|k| k.1).chain(value)));
-        let label = now.filter(|_| !drawn).map_or_else(|| p.label.clone(), |s| s.label);
-        LaneLook { label, min, max, value }
+        let (min, max) = now.as_ref().and_then(Setting::shown_range).unwrap_or_else(|| crate::dsp::reaching(p.last_known(), value));
+        LaneLook { label: now.map_or_else(|| p.label.clone(), |s| s.label), min, max, value }
     }
 
     /// The lane for the setting `key`, made when there is none yet. None: the track has no such
@@ -815,72 +825,82 @@ impl Track {
         Some(self.auto.param_mut(key, &s.label, &fx, lo, hi))
     }
 
-    /// Lane `i` gets a keyframe: its name and range are its own from the first one on, and with each the
-    /// range grows to as far as the setting goes (ISSUES #1001), never for a lane in another unit (an old
-    /// Bit Crusher's rate in Hz). While nobody knows how far that is, it grows to `asked`, the values an
-    /// assistant or a script gives (ISSUES #988); where only a knob says it, to `played`, what the lane
-    /// played before it was drawn anew (ISSUES #995). Nothing there already gets louder by it: what was
-    /// cut to the range so far stays cut (ISSUES #1003).
-    pub fn settle_lane(&mut self, i: usize, asked: &[f32], played: &[f32]) {
-        let old = crate::craftfx::is_old_rate;
+    /// Lane `i` gets a keyframe, or just got one: its name and range are its own from the first one on,
+    /// and the range grows by the rule at `AutoParam`: to as far as the setting goes (not its value now;
+    /// ISSUES #1001, #1017), or, while nobody knows that, to the values `asked` for (ISSUES #988). Where
+    /// only a knob says it, also to `played`, what the lane played before it was cleared to be drawn
+    /// anew (ISSUES #995). What is on the lane plays on as it did (ISSUES #1003, #1013). Returns the range.
+    pub fn settle_lane(&mut self, i: usize, asked: &[f32], played: &[f32]) -> (f32, f32) {
         let p = &self.auto.params[i];
         let look = self.lane_look(p);
-        let reach = self.lane_setting(p).filter(|s| p.env.is_empty() || old(&p.label) == old(&s.label)).map(|s| s.range);
         let was = (look.min, look.max);
-        let (range, before) = match reach {
-            Some(Reach::Unknown) => {
-                let range = reaching(was, asked.iter().copied());
-                let before = p.before.or_else(|| p.kept_range()).unwrap_or((0.0, 1.0));
-                (range, (before != range).then_some(before))
-            }
-            Some(r) => {
-                let more = if matches!(r, Reach::Knob(..)) { played } else { &[] };
-                let (lo, hi) = r.known().unwrap_or(was);
-                (reaching(was, more.iter().copied().chain([lo, hi])), None)
-            }
-            None => (was, p.before),
+        let range = self.lane_setting(p).map(|s| s.range);
+        let known = range.and_then(Reach::known);
+        let reach = known.unwrap_or(p.last_known());
+        let more = match range {
+            Some(Reach::Knob(..)) => played,
+            Some(Reach::Unknown) => asked,
+            _ => &[],
         };
+        let now = crate::dsp::reaching(was, more.iter().copied().chain(known.into_iter().flat_map(|(lo, hi)| [lo, hi])));
         let p = &mut self.auto.params[i];
-        if range != was {
-            curves::keep_within(&mut p.env, &mut p.hs, was.0, was.1);
+        let outside = p.env.iter().any(|k| !(was.0..=was.1).contains(&k.1));
+        if (now != was || outside) && !p.binary() {
+            let tol = p.tolerance();
+            curves::keep_played(&mut p.env, &mut p.hs, was, tol);
         }
-        (p.label, p.min, p.max, p.before) = (look.label, range.0, range.1, before);
+        (p.label, p.min, p.max, p.reach) = (look.label, now.0, now.1, (reach != now).then_some(reach));
+        now
     }
 
-    /// The track as a session file holds it: a lane without keyframes says how far its plug-in lets the
-    /// setting go, for when the session is opened before the plug-in is found (ISSUES #1002).
+    /// The track as a session file holds it: every lane on a plug-in's setting says how far the plug-in
+    /// lets it go, for when the session is opened before the plug-in is found (ISSUES #1002, #1016). (A
+    /// knob always says it itself.)
     pub fn for_file(&self) -> Track {
         let mut t = self.clone();
-        for (p, q) in self.auto.params.iter().zip(&mut t.auto.params).filter(|(p, _)| p.env.is_empty()) {
-            if let Some(r @ Reach::Own(..)) = self.lane_setting(p).map(|s| s.range)
-                && let Some((lo, hi)) = r.known()
-            {
-                (q.min, q.max, q.before) = (lo, hi, None);
+        for (p, q) in self.auto.params.iter().zip(&mut t.auto.params) {
+            match self.lane_setting(p).map(|s| s.range) {
+                Some(Reach::Knob(..)) => q.reach = None,
+                Some(Reach::Own(lo, hi)) if lo.is_finite() && hi.is_finite() => {
+                    if p.env.is_empty() {
+                        (q.min, q.max) = (lo, hi);
+                    }
+                    q.reach = ((q.min, q.max) != (lo, hi)).then_some((lo, hi));
+                }
+                _ => {}
             }
         }
         t
     }
 
-    /// The lanes with keyframes of a session just opened: one whose range is no number gets its setting's,
-    /// or one that holds its keyframes when nobody knows that (ISSUES #994), and one still named for an
-    /// old Bit Crusher's rate in Hz, on which 1.7.3 drew divides, is one of divides: it never leaves
-    /// their range (ISSUES #974).
+    /// The lanes of a session just opened, whatever its file held: both ranges are numbers, the lowest
+    /// first (ISSUES #994, #1015). Where `min..max` is none, it is as far as the setting goes, or holds
+    /// the keyframes when nobody knows that or they are in another unit (ISSUES #1014). A lane still
+    /// named for an old Bit Crusher's rate in Hz, on which 1.7.3 drew divides, is one of divides: it never
+    /// leaves their range (ISSUES #974).
     fn repair_lanes(&mut self) {
         let old = crate::craftfx::is_old_rate;
+        let number = |(a, b): (f32, f32)| (a.is_finite() && b.is_finite()).then(|| (a.min(b), a.max(b)));
         for i in 0..self.auto.params.len() {
             let p = &self.auto.params[i];
-            if p.env.is_empty() {
-                continue;
-            }
-            if !p.min.is_finite() || !p.max.is_finite() {
-                self.settle_lane(i, &[], &[]);
-            } else if old(&p.label)
-                && let Some(s) = self.lane_setting(p).filter(|s| !old(&s.label))
+            let drawn = !p.env.is_empty();
+            let reach = p.reach.and_then(number);
+            let (mut label, mut range) = (None, number((p.min, p.max)).filter(|r| drawn || r.0 < r.1));
+            if drawn
+                && old(&p.label)
+                && let Some((_, s)) = self.setting(&p.key).filter(|(fx, s)| *fx == p.fx_name && !old(&s.label))
                 && let Reach::Own(lo, hi) = s.range
                 && p.env.iter().all(|k| (lo..=hi).contains(&k.1))
             {
-                let p = &mut self.auto.params[i];
-                (p.label, p.min, p.max) = (s.label, lo, hi);
+                (label, range) = (Some(s.label), Some((lo, hi)));
+            }
+            let (min, max) = range
+                .or_else(|| self.lane_setting(p).and_then(|s| s.range.known()))
+                .unwrap_or_else(|| crate::dsp::reaching(reach.unwrap_or((0.0, 1.0)), p.env.iter().map(|k| k.1)));
+            let p = &mut self.auto.params[i];
+            (p.min, p.max, p.reach) = (min, max, reach);
+            if let Some(l) = label {
+                p.label = l;
             }
         }
     }
@@ -1217,6 +1237,24 @@ impl Session {
             }
             hs.truncate(MAX_KEYFRAMES);
         };
+        // no number too large for one (1e39 is infinity): saved, it is none, and the session did not open
+        // again (ISSUES #1015)
+        let number = |x: &mut f32, or: f32| {
+            if !x.is_finite() {
+                *x = or;
+            }
+        };
+        self.each_envelope(&mut |env, hs| {
+            env.iter_mut().for_each(|k| number(&mut k.1, 0.0));
+            hs.iter_mut().for_each(|h| [&mut h.in_dv, &mut h.out_dv].into_iter().for_each(|x| number(x, 0.0)));
+        });
+        let levels = |fx: &mut crate::dsp::RackOpts| {
+            number(&mut fx.in_db, 0.0);
+            number(&mut fx.out_db, 0.0);
+            number(&mut fx.mix, 1.0);
+        };
+        levels(&mut self.master.fx);
+        number(&mut self.metronome.bpm, Metronome::default().bpm);
         fn fix(slots: &mut Vec<EffectSlot>) {
             slots.truncate(crate::rack::MAX_SLOTS);
             for s in slots.iter_mut() {
@@ -1258,7 +1296,9 @@ impl Session {
                 b.q = crate::audio::fit_or(b.q, 0.01, 100.0, 1.0);
             }
             fix(&mut t.rack);
+            levels(&mut t.fx);
             t.repair_lanes();
+            number(&mut t.auto.lane_h, TrackAuto::default().lane_h);
             t.height = crate::audio::fit(t.height, MIN_TRACK_H, 600.0);
             t.clips.retain(|c| c.len.is_finite() && c.len > 0.0 && c.start.is_finite() && c.offset.is_finite());
             for c in t.clips.iter_mut() {
@@ -1280,6 +1320,9 @@ impl Session {
                     k.1 = db(k.1, -1.0, 1.0);
                 }
                 fix(&mut c.rack);
+                levels(&mut c.fx);
+                number(&mut c.curves.fin_shape, 0.0);
+                number(&mut c.curves.fout_shape, 0.0);
             }
         }
         // the whole session within its limit too: every envelope keeps its share (its shape
@@ -1984,9 +2027,9 @@ impl Session {
                     rack,
                     fx,
                     mono: !t.stereo,
-                    vol_env: bake_within(&t.vol_env, &t.auto.vol_h, false, 0.01, -96.0, TRACK_DB_MAX),
+                    vol_env: curves::bake_within(&t.vol_env, &t.auto.vol_h, 0.01, -96.0, TRACK_DB_MAX),
                     automation: t.io.automation,
-                    pan_env: bake_within(&t.auto.pan_env, &t.auto.pan_h, false, 0.001, -1.0, 1.0),
+                    pan_env: curves::bake_within(&t.auto.pan_env, &t.auto.pan_h, 0.001, -1.0, 1.0),
                     vol,
                     polarity,
                     extra: track_mix_auto(t, rack_len_before_eq),
@@ -2019,7 +2062,7 @@ impl Session {
             } else {
                 undb(self.master_db)
             },
-            master_env: bake_within(&self.master.vol_env, &self.master.vol_h, false, 0.01, -96.0, TRACK_DB_MAX),
+            master_env: curves::bake_within(&self.master.vol_env, &self.master.vol_h, 0.01, -96.0, TRACK_DB_MAX),
             master_automation: self.master.automation,
             length: self.length(),
             master_rack: self.master.rack.clone(),
@@ -2028,16 +2071,6 @@ impl Session {
             mono_out: self.mix == 0,
         }
     }
-}
-
-/// `curves::bake`, every value kept within `lo..=hi`: a Bezier handle may bend a curve past its
-/// lane's range (a volume curve near +200 dB), which is never played (REVIEW item 203).
-pub fn bake_within(env: &[(f64, f32)], hs: &[curves::Handles], closed: bool, tol: f32, lo: f32, hi: f32) -> Vec<(f64, f32)> {
-    let mut v = curves::bake(env, hs, closed, tol);
-    for k in v.iter_mut() {
-        k.1 = crate::audio::fit(k.1, lo, hi);
-    }
-    v
 }
 
 /// An on/off lane as played: curve handles mean nothing there, but a keyframe set to Hold
@@ -2080,15 +2113,7 @@ fn track_mix_auto(t: &Track, eq_slot: usize) -> MixAuto {
         if p.env.is_empty() {
             continue;
         }
-        let tol = ((p.max - p.min).abs() * 0.002).max(1e-4);
-        // on/off lanes (Mute, rack power) hold their keyframes: curve handles mean nothing there,
-        // so a stray handle must not move the switch point
-        // every lane's values in its own range, as the file may hold anything (REVIEW item 185)
-        let env = if p.binary() {
-            hold_steps(&p.env, &p.hs).into_iter().map(|(t, v)| (t, crate::audio::fit(v, 0.0, 1.0))).collect()
-        } else {
-            bake_within(&p.env, &p.hs, false, tol, p.min.min(p.max), p.max.max(p.min))
-        };
+        let env = p.played();
         match p.key.as_str() {
             "mute" => m.mute = env,
             "rack.in" => m.rack_in = env,
@@ -4879,7 +4904,7 @@ mod binary_lane_tests {
             shown: true,
             min: 0.0,
             max: 1.0,
-            before: None,
+            reach: None,
         });
         let m = track_mix_auto(&t, 0);
         assert_eq!(m.mute, env);

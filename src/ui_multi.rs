@@ -4246,9 +4246,10 @@ impl App {
                 });
             }
             let value_at = |y: f32| crate::keys::v_at(kind, r, y);
-            let add = |s: &mut crate::session::Session, pp: egui::Pos2| -> Option<usize> {
+            let add = |s: &mut crate::session::Session, pp: egui::Pos2, dragged: bool| -> Option<usize> {
                 let tr = s.tracks.get_mut(*ti)?;
-                let i = crate::lanes::add_key(tr, snap_time(pp.x), value_at(pp.y));
+                let add = if dragged { crate::lanes::add_dragged_key } else { crate::lanes::add_key };
+                let i = add(tr, snap_time(pp.x), value_at(pp.y));
                 s.selected_track = *ti;
                 s.master_selected = false;
                 s.touch();
@@ -4258,9 +4259,8 @@ impl App {
                 && let Some(pp) = aresp.interact_pointer_pos() {
                     if on_line(pp) && !locked {
                         if let Some(s) = self.session.as_mut()
-                            && let Some(i) = add(s, pp)
+                            && let Some(i) = add(s, pp, false)
                         {
-                            crate::lanes::settle_edited(&mut s.tracks[*ti]);
                             self.multi_drag.key_sel.only(target, i);
                         }
                         auto_hist = Some("Add Automation Keyframe");
@@ -4277,7 +4277,7 @@ impl App {
                     .input(|i| i.pointer.press_origin())
                     .or(aresp.interact_pointer_pos())
                     && on_line(pp)
-                        && let Some(idx) = self.session.as_mut().and_then(|s| add(s, pp)) {
+                        && let Some(idx) = self.session.as_mut().and_then(|s| add(s, pp, true)) {
                             self.multi_drag.key_sel.only(target, idx);
                             self.multi_drag.drag = MDrag::AutoPoint { track: *ti, idx };
                         }
@@ -4300,12 +4300,20 @@ impl App {
                         }
                     }
             if aresp.drag_stopped()
-                && matches!(self.multi_drag.drag, MDrag::AutoPoint { track, .. } if track == *ti)
+                && let MDrag::AutoPoint { track, idx } = self.multi_drag.drag
+                && track == *ti
             {
                 self.multi_drag.drag = MDrag::None;
-                // (one undo step, with the range the lane has from now on)
-                if let Some(t) = self.session.as_mut().and_then(|s| s.tracks.get_mut(*ti)) {
-                    crate::lanes::settle_edited(t);
+                // (one undo step, with the range the lane has from now on; the keyframe stays selected
+                // when that put others before it)
+                if let Some(s) = self.session.as_mut() {
+                    let at = crate::keys::env_mut(s, target).and_then(|(e, _)| e.get(idx).copied());
+                    if let Some(t) = s.tracks.get_mut(*ti) {
+                        crate::lanes::settle_edited(t);
+                    }
+                    if let Some(i) = crate::keys::env_mut(s, target).and_then(|(e, _)| e.iter().position(|k| Some(k.0) == at.map(|k| k.0))) {
+                        self.multi_drag.key_sel.only(target, i);
+                    }
                 }
                 auto_hist = Some("Edit Automation");
             }

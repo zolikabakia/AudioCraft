@@ -624,6 +624,7 @@ impl App {
         let claimed = &mut self.extra.claimed_keys;
         let mut taken = Vec::new();
         let mut took_space = false;
+        let (mut alt_gr, platform) = (crate::shortcuts::AltGr::of_last_frame(ctx), craft_keymap::egui::platform(ctx));
         // in the order they came: one frame may bring a repeat, the release and a new press
         raw.events.retain(|e| {
             if *e == egui::Event::WindowFocused(false) {
@@ -631,6 +632,7 @@ impl App {
                 claimed.clear();
             }
             let egui::Event::Key { key, pressed, .. } = e else { return true };
+            let mut meant = alt_gr.read(e, platform);
             if !matches!(key, egui::Key::Space | egui::Key::Enter) {
                 return true;
             }
@@ -643,15 +645,14 @@ impl App {
                 claimed.retain(|k| k != key);
                 return !held;
             }
-            if typing || busy || !held && crate::shortcuts::action_of_press(e, ctx).is_none() {
+            if typing || busy || !held && crate::shortcuts::action_of_press(&meant, ctx).is_none() {
                 return !held;
             }
             took_space |= *key == egui::Key::Space;
-            let mut e = e.clone();
-            if let egui::Event::Key { repeat, .. } = &mut e {
+            if let egui::Event::Key { repeat, .. } = &mut meant {
                 *repeat = held;
             }
-            taken.push(e);
+            taken.push(meant);
             if !held {
                 claimed.push(*key);
             }

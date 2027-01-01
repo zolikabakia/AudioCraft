@@ -123,7 +123,6 @@ pub fn fit(hs: &mut Vec<Handles>, n: usize) {
     }
 }
 
-/// Insert a keyframe at its place in time; returns its index. The handles list follows.
 /// `env` thinned to at most `most` keyframes, keeping its shape from start to end (largest
 /// triangle three buckets): the first and last keyframes stay, and each stretch between keeps
 /// the keyframe that bends the line most. `hs` (curve handles) go with a thinned envelope:
@@ -175,15 +174,52 @@ pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bo
     true
 }
 
-/// The keyframes kept within `lo..=hi`, and with their handles the curve between them.
-pub fn keep_within(env: &mut [(f64, f32)], hs: &mut [Handles], lo: f32, hi: f32) {
-    let fit = |v| crate::audio::fit(v, lo, hi);
-    env.iter_mut().for_each(|k| k.1 = fit(k.1));
-    for (k, h) in env.iter().zip(hs) {
-        (h.in_dv, h.out_dv) = (fit(k.1 + h.in_dv) - k.1, fit(k.1 + h.out_dv) - k.1);
+/// The envelope made one that plays in any wider range as it does in `lo..=hi` (ISSUES #1013): a stretch
+/// between two keyframes that stays inside keeps its curve, one that leaves it is stored as it is
+/// played (`bake_within`).
+pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: f32) {
+    let n = env.len();
+    let within = |v| crate::audio::fit(v, lo, hi);
+    if !has_curves(n, hs) {
+        env.iter_mut().for_each(|k| k.1 = within(k.1));
+        return;
     }
+    // (each new keyframe, its handles, and whether a stored stretch follows it)
+    let mut out: Vec<((f64, f32), Handles, bool)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let key = (env[i].0, within(env[i].1));
+        let curve = if i + 1 < n && !hs[i].hold { polyline(&env[i..i + 2], &hs[i..i + 2], false, BAKE_STEPS) } else { vec![] };
+        let leaves = curve.iter().any(|k| within(k.1) != k.1);
+        out.push((key, hs[i], leaves));
+        if leaves {
+            let cut: Vec<(f64, f32)> = curve.iter().map(|k| (k.0, within(k.1))).collect();
+            let played = simplify(&cut, tol.max(1e-4));
+            out.extend(played[1..played.len() - 1].iter().map(|k| (*k, Handles::default(), true)));
+        }
+    }
+    // a curve that ends at a stored stretch has a straight handle on that side
+    for i in 0..out.len() {
+        let (k, before) = (out[i].0, i > 0 && out[i - 1].2);
+        let third = |to: (f64, f32)| ((to.0 - k.0) / 3.0, (to.1 - k.1) / 3.0);
+        let (back, on) = (before.then(|| third(out[i - 1].0)), out.get(i + 1).filter(|_| out[i].2).map(|o| third(o.0)));
+        let last = i + 1 == out.len();
+        let h = &mut out[i].1;
+        if !h.on || (before || i == 0) && (on.is_some() || last) {
+            *h = Handles { hold: h.hold, ..Default::default() };
+            continue;
+        }
+        if let Some((dt, dv)) = back {
+            (h.in_dt, h.in_dv, h.broken) = (dt, dv, true);
+        }
+        if let Some((dt, dv)) = on {
+            (h.out_dt, h.out_dv, h.broken) = (dt, dv, true);
+        }
+    }
+    *env = out.iter().map(|o| o.0).collect();
+    *hs = out.into_iter().map(|o| o.1).collect();
 }
 
+/// Insert a keyframe at its place in time; returns its index. The handles list follows.
 pub fn insert_key(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, t: f64, v: f32) -> usize {
     fit(hs, env.len());
     let idx = env.iter().position(|e| e.0 > t).unwrap_or(env.len());
@@ -385,6 +421,9 @@ pub fn eval(env: &[(f64, f32)], hs: &[Handles], t: f64, empty: f32, smooth: bool
     seg_value(&c, t) as f32
 }
 
+/// How many points of a curve between two keyframes `bake` looks at.
+const BAKE_STEPS: usize = 64;
+
 /// Points along the curve for drawing: (t, v), dense where it bends.
 pub fn polyline(
     env: &[(f64, f32)],
@@ -430,10 +469,23 @@ pub fn polyline(
 /// no handles and is what a player or file format without curves needs. Plain envelopes come
 /// back unchanged.
 pub fn bake(env: &[(f64, f32)], hs: &[Handles], smooth: bool, tol: f32) -> Vec<(f64, f32)> {
-    if env.len() < 2 || (!smooth && !has_curves(env.len(), hs)) {
-        return env.to_vec();
+    bake_cut(env, hs, smooth, tol, |v| v)
+}
+
+/// `bake` with every value kept within `lo..=hi`, as it plays: a file may hold keyframes past the knob's
+/// range, and a handle may bend a curve out of it (a volume curve near +200 dB; REVIEW item 203). It is
+/// cut before points are left out, so a stretch plays the same whatever the rest of the envelope does
+/// (ISSUES #1013).
+pub fn bake_within(env: &[(f64, f32)], hs: &[Handles], tol: f32, lo: f32, hi: f32) -> Vec<(f64, f32)> {
+    bake_cut(env, hs, false, tol, |v| crate::audio::fit(v, lo, hi))
+}
+
+fn bake_cut(env: &[(f64, f32)], hs: &[Handles], smooth: bool, tol: f32, cut: impl Fn(f32) -> f32) -> Vec<(f64, f32)> {
+    let mut dense = polyline(env, hs, smooth, BAKE_STEPS);
+    dense.iter_mut().for_each(|k| k.1 = cut(k.1));
+    if !smooth && !has_curves(env.len(), hs) {
+        return dense;
     }
-    let dense = polyline(env, hs, smooth, 64);
     let mut out = simplify(&dense, tol.max(1e-4));
     // never more keyframes than a session keeps: Convert for Audition (and a split or trim of a
     // curved envelope) made up to 64 per segment, which the next open thinned or cut (ISSUES #599)
