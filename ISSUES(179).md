@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2027-01-01: 179 open issues** (8 High, 109 Medium, 62 Low; 20 open, 19 fixed in part, 140 fixed and not verified yet).
+**On 2027-01-01: 179 open issues** (8 High, 109 Medium, 62 Low; 8 open, 12 fixed in part, 159 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -48,14 +48,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1008 | MCP | Medium | An allowed or held Repeat Last Command can edit a different file from the Multitrack editor | Fixed | 2026-12-31 | 2027-01-01 |
 | 1018 | MCP | Medium | In a batch, the Allow window can name another command for Repeat Last Command than the one that runs | Fixed | 2027-01-01 | 2027-01-01 |
 | 1019 | MCP | Medium | An assistant's Repeat Last Command is refused after the person allowed its own earlier edit | Fixed | 2027-01-01 | 2027-01-01 |
-| 1022 | MCP | Medium | With Allow all, a waiting edit can change another clip, track or effect than it was sent for | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1023 | MCP | Medium | The person's own change can turn a waiting set_curve into an edit of another keyframe | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1031 | MCP | Medium | An assistant that rewrites an envelope and then curves one of its keyframes is refused | Open | 2027-01-01 |  |
-| 1032 | MCP | Medium | A batch or a round with many set_curve calls can freeze the window | Open | 2027-01-01 |  |
-| 1034 | MCP | Medium | A waiting edit for an effect that is not in the rack yet can write on the person's own effect | Open | 2027-01-01 |  |
-| 1035 | MCP | Medium | A waiting set_automation that names a setting by its label can land on another effect of the same name | Open | 2027-01-01 |  |
-| 1036 | MCP | Medium | After the person denies an assistant's add_track, a waiting edit meant for it can change another track | Open | 2027-01-01 |  |
-| 1037 | MCP | Low | An edit sent after one that opens a new file is refused, though the person allowed both | Open | 2027-01-01 |  |
+| 1022 | MCP | Medium | With Allow all, a waiting edit can change another clip, track or effect than it was sent for | Fixed | 2027-01-01 | 2027-01-01 |
+| 1023 | MCP | Medium | The person's own change can turn a waiting set_curve into an edit of another keyframe | Fixed | 2027-01-01 | 2027-01-01 |
+| 1031 | MCP | Medium | An assistant that rewrites an envelope and then curves one of its keyframes is refused | Fixed | 2027-01-01 | 2027-01-01 |
+| 1032 | MCP | Medium | A batch or a round with many set_curve calls can freeze the window | Fixed | 2027-01-01 | 2027-01-01 |
+| 1034 | MCP | Medium | A waiting edit for an effect that is not in the rack yet can write on the person's own effect | Fixed | 2027-01-01 | 2027-01-01 |
+| 1035 | MCP | Medium | A waiting set_automation that names a setting by its label can land on another effect of the same name | Fixed | 2027-01-01 | 2027-01-01 |
+| 1036 | MCP | Medium | After the person denies an assistant's add_track, a waiting edit meant for it can change another track | Fixed | 2027-01-01 | 2027-01-01 |
+| 1037 | MCP | Low | An edit sent after one that opens a new file is refused, though the person allowed both | Fixed | 2027-01-01 | 2027-01-01 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
@@ -105,19 +105,19 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1003 | Effects and plug-ins | Medium | Redrawing a lane can let values through that playback used to cut, which can be suddenly loud | Fixed | 2026-12-31 | 2027-01-01 |
 | 1004 | Effects and plug-ins | Medium | Some settings of AudioCraft's own effects reach less far than in 1.7.7 | Fixed | 2026-12-31 | 2026-12-31 |
 | 1006 | Effects and plug-ins | Low | A lane on a setting of unknown range drawn by an assistant or a script still only ever grows | Fixed | 2026-12-31 | 2027-01-01 |
-| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed in part | 2027-01-01 | 2027-01-01 |
+| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed | 2027-01-01 | 2027-01-01 |
 | 1014 | Effects and plug-ins | Low | An old Bit Crusher lane in Hz with a damaged range plays at 50 Hz or less | Fixed | 2027-01-01 | 2027-01-01 |
 | 1015 | Effects and plug-ins | Medium | A damaged session with a `before` range that is no number opens, but can't be opened again once saved | Fixed | 2027-01-01 | 2027-01-01 |
 | 1016 | Effects and plug-ins | Medium | A lane with keyframes forgets how far its plug-in's setting goes, and is wrong once cleared in a later session | Fixed | 2027-01-01 | 2027-01-01 |
 | 1017 | Effects and plug-ins | Low | A lane with keyframes can get a far too wide range that stays after its setting goes back | Fixed | 2027-01-01 | 2027-01-01 |
-| 1026 | Effects and plug-ins | Medium | Opening a damaged session can make a plug-in's automation lanes drive the wrong settings | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1027 | Effects and plug-ins | Medium | A damaged keyframe that played as silence now plays at full level | Fixed in part | 2027-01-01 | 2027-01-01 |
+| 1026 | Effects and plug-ins | Medium | Opening a damaged session can make a plug-in's automation lanes drive the wrong settings | Fixed | 2027-01-01 | 2027-01-01 |
+| 1027 | Effects and plug-ins | Medium | A damaged keyframe that played as silence now plays at full level | Fixed | 2027-01-01 | 2027-01-01 |
 | 1028 | Effects and plug-ins | Low | A damaged effect kept from an imported session still makes the saved session impossible to open | Fixed | 2027-01-01 | 2027-01-01 |
-| 1029 | Effects and plug-ins | Medium | A script's keyframe on a curve that leaves the old range becomes a narrow spike | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1039 | Effects and plug-ins | Low | A playing plug-in keeps the last value when its setting goes back to not set | Open | 2027-01-01 |  |
-| 1040 | Effects and plug-ins | Medium | Adding a keyframe still flattens the curves beside it that never left the range | Open | 2027-01-01 |  |
-| 1041 | Effects and plug-ins | Low | An EQ band past the default effect's bands still goes from minus infinity to 0 dB | Open | 2027-01-01 |  |
-| 1042 | Effects and plug-ins | Low | A plug-in's setting that is not set is shown at its default, and a keyframe stores that | Open | 2027-01-01 |  |
+| 1029 | Effects and plug-ins | Medium | A script's keyframe on a curve that leaves the old range becomes a narrow spike | Fixed | 2027-01-01 | 2027-01-01 |
+| 1039 | Effects and plug-ins | Low | A playing plug-in keeps the last value when its setting goes back to not set | Fixed | 2027-01-01 | 2027-01-01 |
+| 1040 | Effects and plug-ins | Medium | Adding a keyframe still flattens the curves beside it that never left the range | Fixed | 2027-01-01 | 2027-01-01 |
+| 1041 | Effects and plug-ins | Low | An EQ band past the default effect's bands still goes from minus infinity to 0 dB | Fixed | 2027-01-01 | 2027-01-01 |
+| 1042 | Effects and plug-ins | Low | A plug-in's setting that is not set is shown at its default, and a keyframe stores that | Fixed | 2027-01-01 | 2027-01-01 |
 | 883 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed | 2026-12-28 |  |
 | 900 | Interface | Medium | A script draft over 256 KB is lost at the next start | Fixed | 2026-12-30 | 2026-12-30 |
 | 901 | Interface | Medium | Renaming or deleting a script leaves the old path in the draft | Fixed | 2026-12-30 | 2026-12-30 |
@@ -162,10 +162,10 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1009 | Interface | Medium | One drag on an automation lane fills the undo list with a step for every frame | Fixed | 2026-12-31 | 2026-12-31 |
 | 1010 | Interface | Medium | AltGr with a letter runs the letter's own command | Fixed | 2026-12-31 | 2027-01-01 |
 | 1011 | Interface | Low | Some Hebrew letters could stop the window for good | Fixed | 2026-12-31 | 2026-12-31 |
-| 1021 | Interface | Low | On Linux, a symbol or letter typed with AltGr runs the command of the key it is on | Fixed in part | 2027-01-01 | 2027-01-01 |
+| 1021 | Interface | Low | On Linux, a symbol or letter typed with AltGr runs the command of the key it is on | Fixed | 2027-01-01 | 2027-01-01 |
 | 1025 | Interface | Low | On Windows, AltGr+Space or AltGr+Enter can press the button that was clicked last | Fixed | 2027-01-01 | 2027-01-01 |
 | 1030 | Interface | Medium | After the lane's Add tool, Delete can remove keyframes that are not selected | Fixed | 2027-01-01 | 2027-01-01 |
-| 1033 | Interface | Low | On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key | Open | 2027-01-01 |  |
+| 1033 | Interface | Low | On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key | Fixed | 2027-01-01 | 2027-01-01 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -180,7 +180,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 1012 | Tests and startup | Low | The stress test drives an arbitrary 12 controls of each effect window and never counts Mix | Fixed | 2027-01-01 | 2027-01-01 |
 | 1020 | Tests and startup | Low | The build check says OK when one of CraftLibs' patched copies or forks is missing from Cargo.toml | Fixed | 2027-01-01 | 2027-01-01 |
 | 1024 | Tests and startup | Low | The build check says OK when Cargo.lock does not use CraftLibs' forks and patched copies | Fixed | 2027-01-01 | 2027-01-01 |
-| 1038 | Tests and startup | Low | The test for waiting edits that change another effect uses no effect | Open | 2027-01-01 |  |
+| 1038 | Tests and startup | Low | The test for waiting edits that change another effect uses no effect | Fixed | 2027-01-01 | 2027-01-01 |
 | 882 | CI | Low | The macOS open-files CI step checks only that a path arrived, not which one; the Finder-launch timing needs a real Mac | Fixed in part | 2026-12-24 |  |
 | 327 | Checks on real hardware and software | Low | A plug-in window reconnecting during playback, with real VST3s | Open | 2026-11-22 |  |
 | 328 | Checks on real hardware and software | Low | A hosted plug-in heard through the real sound device | Open | 2026-11-26 |  |
@@ -755,8 +755,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1022. With Allow all, a waiting edit can change another clip, track or effect than it was sent for (Medium)
 
-- **Status:** Fixed in part, see #1036
-- **Fixed:** 2027-01-01, 1.8.2: a number in a waiting request (clip, track, effect slot, keyframe) has to mean what it meant when the request came, also after a change the person allowed: else it is refused with the reason. Only what means "the one now" (the selection, the last command) is taken anew. It is asked right before each change runs: with Allow, with Allow all, for held edits, for several edits in one round and in a batch; and a request that would be refused is not asked about any more. Test: `tests_script::issue1022_a_waiting_number_never_means_another` (each of those ways, with the messages as they arrive).
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1031 and #1034 to #1038 did the rest: one rule for what a waiting edit means (`mcp::Meant`, `App::own_call`). Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: a number in a waiting request (clip, track, effect slot, keyframe) has to mean what it meant when the request came, also after a change the person allowed: else it is refused with the reason. Only what means "the one now" (the selection, the last command) is taken anew. It is asked right before each change runs: with Allow, with Allow all, for held edits, for several edits in one round and in a batch; and a request that would be refused is not asked about any more. Test: `tests_script::issue1022_a_waiting_number_never_means_another` (each of those ways, with the messages as they arrive).
 - **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: a number that counted nothing takes on what a later edit puts there, also when the edit it was meant for was denied.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1036
@@ -771,8 +772,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1023. The person's own change can turn a waiting set_curve into an edit of another keyframe (Medium)
 
-- **Status:** Fixed in part, see #1031
-- **Fixed:** 2027-01-01, 1.8.2: a waiting set_curve remembers the keyframe its time names, and set_automation and set_curve the effect whose setting the lane drives (`Place::Keyframe`, `Place::Slot`): if it is another one by then, the request is refused. Test: `tests_script::issue1023_a_waiting_curve_stays_with_its_keyframe`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1031 and #1034 did the rest: a keyframe of an envelope the assistant drew anew is taken from that, and a lane's slot is remembered whether anything is in it or not. Tests: `tests_script::issue1023_a_waiting_curve_stays_with_its_keyframe`, `issue1022_a_waiting_number_never_means_another`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: a waiting set_curve remembers the keyframe its time names, and set_automation and set_curve the effect whose setting the lane drives (`Place::Keyframe`, `Place::Slot`): if it is another one by then, the request is refused. Test: `tests_script::issue1023_a_waiting_curve_stays_with_its_keyframe`.
 - **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: set_curve is refused after the assistant's own set_automation, and an effect that is not there yet (#1034) or is named by its label (#1035) has no guard.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1031
@@ -785,11 +787,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** A place for the keyframe (its envelope and its time), see #1022. Look for anything else that only the text guarded. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1031. An assistant that rewrites an envelope and then curves one of its keyframes is refused (Medium)
+### - [x] 1031. An assistant that rewrites an envelope and then curves one of its keyframes is refused (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: what a waiting edit means is settled when it arrives, and after that only the assistant's own edits ahead of it change it: the keyframes of an envelope such an edit drew anew are taken anew for the edits behind it. The rule stands once, at `mcp::Meant`, and is kept in one place, `App::own_call`. Test: `tests_script::issue1022_a_waiting_number_never_means_another` (a table: each kind of number, each kind of change ahead, each way to wait).
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:752` (from #1023's fix): a `Place::Keyframe`'s id is the time of the old keyframe at that index, and the assistant's own set_automation ahead of it replaces that one.
 
@@ -797,11 +801,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** One rule for #1031 and #1034 to #1037, written down once beside `Place`: **a waiting edit means what its arguments counted when it arrived, as changed only by the assistant's own edits ahead of it that ran.** So each place has an id, or is "nothing yet". After an edit of the assistant that ran, a place is taken anew only if it is one that edit made or replaced (the track, clip or slot it added, the keyframes of the envelope it wrote, the file or session it opened); after anything else (the person's change, an edit denied, refused, failed or too late) never, and a place that is "nothing yet" then refuses the edit. Where the code can't tell, refuse: a refusal costs the assistant one more call, a wrong edit costs the person their work. The same rule for Allow, Allow all, held edits, batches and rounds, in one function. Three cycles in a row found gaps here, so prefer less state to one more exception, and write one table test first: every kind of place (track, to_track, output, send_to, clip, slot, keyframe, lane by key and by label, file, session, editor) against every kind of change ahead of it.  **Test:** the failure above, failing without the fix.
 
-### - [ ] 1032. A batch or a round with many set_curve calls can freeze the window (Medium)
+### - [x] 1032. A batch or a round with many set_curve calls can freeze the window (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: a call ahead looks only at what it can have changed (what is open, and numbers that counted nothing yet), no longer at everything all waiting edits act on, and a keyframe is looked up without copying the session. Test: `tests_script::issue1032_a_long_batch_looks_once_for_each_edit` (counts the looks: 200 edits take less than five times what 50 take).
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: what is left grows with the number of edits that still count nothing yet, each looked at after a call; that is a look-up each, not a copy of the session.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:2195`: `keyframe_named` copies the whole session to look up one keyframe, and `change_before` does that for every edit still waiting before each call runs, so the copies grow with the square of the calls.
 
@@ -809,11 +816,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Look a keyframe up without a copy, and look only at the places that can change. **Test:** count the looks or the copies of a batch of 200; they grow with the number of calls, not its square.
 
-### - [ ] 1034. A waiting edit for an effect that is not in the rack yet can write on the person's own effect (Medium)
+### - [x] 1034. A waiting edit for an effect that is not in the rack yet can write on the person's own effect (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: a lane's slot is remembered whether anything is in it or not (`Place::Lane`), by its key `fx.N.`; an effect of the person's that comes into it is not what the edit was sent for. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:2250` (rest of #1023): the slot is remembered only if `lane_key` finds the setting when the request arrives; otherwise nothing is, not even that nothing is there.
 
@@ -821,11 +830,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** See #1031: a param that reads `fx.N.` names slot N, there or not. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1035. A waiting set_automation that names a setting by its label can land on another effect of the same name (Medium)
+### - [x] 1035. A waiting set_automation that names a setting by its label can land on another effect of the same name (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: a setting named by its label becomes its key when the edit arrives, in the request itself, so it runs on the effect that had the name then; the Allow window says both. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:2880`, `lane_key` turns the label into a slot when the request arrives and again when it runs, and then prefers a lane that has keyframes by then. The guard sees only the first slot, unchanged.
 
@@ -833,11 +844,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Settle the label to its key when the request arrives, and run with that key. See #1031. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1036. After the person denies an assistant's add_track, a waiting edit meant for it can change another track (Medium)
+### - [x] 1036. After the person denies an assistant's add_track, a waiting edit meant for it can change another track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: an edit that is denied, not answered, refused, late or failed makes nothing: a number behind it that counts nothing yet never will, and that edit is refused (`never_comes`). Test: `tests_script::issue1036_a_denied_track_is_not_the_next_one`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1468`, `change_before` (rest of #1022): a number that counted nothing takes on whatever the next allowed change puts there, and nobody tells it that the edit it waited for was denied, refused, failed or too late.
 
@@ -845,11 +858,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** See #1031: when an edit ahead does not run, those behind it whose numbers count nothing yet are refused. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1037. An edit sent after one that opens a new file is refused, though the person allowed both (Low)
+### - [x] 1037. An edit sent after one that opens a new file is refused, though the person allowed both (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: the file, the session or the editor the assistant's own allowed edit opened is the one its next edit is for; one the person opens meanwhile is not. Test: `tests_script::issue1037_the_next_edit_is_for_the_file_the_last_one_opened`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:753`: `Session`, `File` and `Editor` are no longer taken anew after an allowed change, as 1.8.1 did; in a batch, or when nothing is asked, the same two calls run.
 
@@ -1629,8 +1644,9 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
 
-- **Status:** Fixed in part, see #1040
-- **Fixed:** 2027-01-01, 1.8.2: #1029 did the rest.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1040 did the rest. Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (random lanes, which now also compares the curves to the new keyframe with how they are drawn).
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: #1029 did the rest.
 - **Note:** first fixed in part: 2027-01-01, 1.8.1: the rule for a lane's range is written once, in the docs of `AutoParam`, and a keyframe more changes nothing of what plays beside it: a curve that stays inside the old range is left alone, one that leaves it is stored as it played (`curves::keep_played`). Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (1,500 random lanes, every way in, saved, opened and cleared), `issue1013_a_curve_that_was_never_cut_stays`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: the curves beside a new keyframe are cut although they never left the range.
@@ -1709,8 +1725,9 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1026. Opening a damaged session can make a plug-in's automation lanes drive the wrong settings (Medium)
 
-- **Status:** Fixed in part, see #1039
-- **Fixed:** 2027-01-01, 1.8.2: a plug-in's setting that is no number keeps its place, so each lane stays on its own setting. Where the plug-in is known and the session holds no state of it, it gets the plug-in's default; else the place is marked as not set (`plugins::NOT_SET`) and never sent to the plug-in, which plays what its state says. Test: `tests_fxcraft::issue1026_a_damaged_setting_keeps_its_place`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1039 and #1042 did the rest: the mark for a setting that is not set is gone as soon as the plug-in is there. Tests: `tests_fxcraft::issue1026_a_damaged_setting_keeps_its_place`, `issue1042_a_damaged_setting_is_what_its_plugin_plays`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: a plug-in's setting that is no number keeps its place, so each lane stays on its own setting. Where the plug-in is known and the session holds no state of it, it gets the plug-in's default; else the place is marked as not set (`plugins::NOT_SET`) and never sent to the plug-in, which plays what its state says. Test: `tests_fxcraft::issue1026_a_damaged_setting_keeps_its_place`.
 - **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: a running plug-in keeps the last value when its setting goes back to not set (and the stand-in is shown and stored as the value, #1042).
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1039
@@ -1726,8 +1743,9 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1027. A damaged keyframe that played as silence now plays at full level (Medium)
 
-- **Status:** Fixed in part, see #1041
-- **Fixed:** 2027-01-01, 1.8.2: a keyframe or curve handle that is no number is stored as it played (`session::sanitize_loaded` through `curves::keep_played`), so what played as silence stays silent and what played at the top stays there. A level of minus infinity is the lowest one, a level that is no number at all 0 dB; an effect's setting of minus infinity is its knob's lowest, and plus infinity the highest only where more is not louder (thresholds, frequencies), else the default. Test: `tests_fxcraft::issue1027_a_damaged_number_gets_no_louder`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1041 did the rest. Test: `tests_fxcraft::issue1041_every_band_is_repaired`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: a keyframe or curve handle that is no number is stored as it played (`session::sanitize_loaded` through `curves::keep_played`), so what played as silence stays silent and what played at the top stays there. A level of minus infinity is the lowest one, a level that is no number at all 0 dB; an effect's setting of minus infinity is its knob's lowest, and plus infinity the highest only where more is not louder (thresholds, frequencies), else the default. Test: `tests_fxcraft::issue1027_a_damaged_number_gets_no_louder`.
 - **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: an EQ band past the default effect's bands still goes from minus infinity to 0 dB.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1041
@@ -1757,8 +1775,9 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 ### - [x] 1029. A script's keyframe on a curve that leaves the old range becomes a narrow spike (Medium)
 
-- **Status:** Fixed in part, see #1040
-- **Fixed:** 2027-01-01, 1.8.2: the stretches beside a new keyframe are played as they come out with it, and never stored as the old curve played without it (`curves::keep_played` and `Track::settle_lane` know the new keyframe). Their handles reach no farther than the old range and the new value. The same for a script, the Add tool, a click and a drag. Tests: `tests_fxcraft::issue1029_a_keyframe_on_a_cut_curve_is_no_spike`, and the random `issue1013_a_keyframe_changes_nothing_beside_it` covers that stretch too.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1040 did the rest: the handles beside the new keyframe are shortened together, and only as far as the curve needs. Tests: `tests_fxcraft::issue1029_a_keyframe_on_a_cut_curve_is_no_spike`, `issue1040_a_keyframe_leaves_the_curves_beside_it`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: the stretches beside a new keyframe are played as they come out with it, and never stored as the old curve played without it (`curves::keep_played` and `Track::settle_lane` know the new keyframe). Their handles reach no farther than the old range and the new value. The same for a script, the Add tool, a click and a drag. Tests: `tests_fxcraft::issue1029_a_keyframe_on_a_cut_curve_is_no_spike`, and the random `issue1013_a_keyframe_changes_nothing_beside_it` covers that stretch too.
 - **Found:** 2027-01-01, commit `0c241d045` (medium `/code-review`, cycle 11: 1.8.1's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: the curves beside a new keyframe are cut although they never left the range.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1040
@@ -1771,11 +1790,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** The stretch that gets the keyframe is not stored as played: its two own keyframes stay its neighbours, for every way in (script, assistant, mouse, Add tool), and the curve to the new one never goes louder than the old range let it unless the new value itself does. **Test:** the random test covers that stretch too.
 
-### - [ ] 1039. A playing plug-in keeps the last value when its setting goes back to not set (Low)
+### - [x] 1039. A playing plug-in keeps the last value when its setting goes back to not set (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: a playing plug-in whose setting is not set again gets its saved state loaded again, or the setting's default without one (`PluginProc::set`), which is what a fresh one plays. Test: `tests_fxcraft::issue1039_a_setting_not_set_again_plays_as_in_a_fresh_one`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/plugins.rs:617` (from #1026's fix): `PluginProc::set` skips settings marked `NOT_SET`, so the running instance keeps what it was sent last, while an export builds a fresh one.
 
@@ -1783,11 +1804,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Together with #1042: get rid of the mark as early as possible. Once the plug-in is there, ask the instance with its saved state loaded what the setting is, and put that value into the list (without an undo step or the unsaved mark); the mark stays only while the plug-in is missing. If hosts here can't read a value back, load the saved state again when a setting goes back to not set. **Test:** on a live `PluginProc` against a fresh one, with the tests' stand-in plug-in.
 
-### - [ ] 1040. Adding a keyframe still flattens the curves beside it that never left the range (Medium)
+### - [x] 1040. Adding a keyframe still flattens the curves beside it that never left the range (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: the handles beside a new keyframe are left as they are where the curve itself stays in the lane's old range (and the new value), however far they point; else both are shortened by one factor, as far as the curve needs (`curves::pull_in`). Test: `tests_fxcraft::issue1040_a_keyframe_leaves_the_curves_beside_it`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/curves.rs:239`, `keep_played` (rest of #1013 and #1029) cuts every handle beside the new keyframe whose end lies past the old range. It looks neither at whether the curve leaves the range nor at the shortening of a handle longer than its stretch (`controls`).
 
@@ -1795,11 +1818,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Cut a handle only when the curve of that stretch, as it is played, leaves the range, and only as far as needed. **Test:** the random test also compares these stretches with 1.8.0's result (the same keyframes and handles in a wide range) wherever the curve stays inside.
 
-### - [ ] 1041. An EQ band past the default effect's bands still goes from minus infinity to 0 dB (Low)
+### - [x] 1041. An EQ band past the default effect's bands still goes from minus infinity to 0 dB (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: every band is repaired: one past those a new effect has is as the first one of its list. Test: `tests_fxcraft::issue1041_every_band_is_repaired`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/dsp.rs:544`, `sanitized` (rest of #1027) walks the default effect's settings (10 graphic bands, the standard parametric bands). Later bands fall through to `fill`, which gives them the default's first value.
 
@@ -1807,11 +1832,13 @@ The person, after 1.5.0 moved the Effects menu onto craft-audio-dsp: "can you ad
 
 **Fix:** Walk the effect's own list and take a band's range from the same field of the first one. **Test:** 20 and 30 bands and a long parametric list, the last one at both infinities, never louder than before.
 
-### - [ ] 1042. A plug-in's setting that is not set is shown at its default, and a keyframe stores that (Low)
+### - [x] 1042. A plug-in's setting that is not set is shown at its default, and a keyframe stores that (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: when a session opens, and after a scan for plug-ins, the plug-in says with its saved state loaded what such a setting is, and that value takes the mark's place, in the undo steps too, without an undo step or the unsaved mark (`plugins::settle`, `App::scan_plugins`). While the plug-in is missing the value is unknown: no line in the lane, Add is greyed out, and the assistant and scripts get none. Test: `tests_fxcraft::issue1042_a_damaged_setting_is_what_its_plugin_plays`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/dsp.rs:1211`, `plugin_value` (from #1026's fix) shows the default (or 0) although the plug-in plays the value in its saved state. The lane's Add tool and the first click on its line take that value.
 
@@ -2479,8 +2506,9 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 ### - [x] 1021. On Linux, a symbol or letter typed with AltGr runs the command of the key it is on (Low)
 
-- **Status:** Fixed in part, see #1033
-- **Fixed:** 2027-01-01, 1.8.2: off Windows a symbol typed with AltGr is that symbol alone: its own shortcut if it has one, else nothing. A letter or digit with AltGr runs nothing. A right Alt key that is an Alt key is as before. Test: the Linux half of `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: #1033 did the rest. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.2: off Windows a symbol typed with AltGr is that symbol alone: its own shortcut if it has one, else nothing. A letter or digit with AltGr runs nothing. A right Alt key that is an Alt key is as before. Test: the Linux half of `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter`.
 - **Found:** 2027-01-01, by the fixer with #1010's test (its Linux half); in 1.8.0 and before too
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `b7d5a193a`: a symbol that is on the same key as on a US keyboard no longer runs its shortcut with AltGr.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan in #1033
@@ -2522,11 +2550,14 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Every way a keyframe comes to a lane ends with the new keyframe selected or nothing selected, in one function they all use. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1033. On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key (Low)
+### - [x] 1033. On Linux, a symbol typed with AltGr does not run its shortcut when it is on its US key (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: a symbol is a symbol whichever key it is on. Test: `tests_review::issue1010_altgr_with_a_letter_is_not_the_letter` (`[` on the 8 and on its US key).
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: where AltGr types a character egui has no key for (as – on the minus key), egui reports the key's own symbol, which can't be told from it: its command runs, as in 1.8.1.
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/shortcuts.rs:428` (rest of #1021): `symbol` needs the physical key to differ from the typed one. Italian, Spanish and Belgian layouts type `[` with AltGr on the physical `[` key.
 
@@ -2750,11 +2781,13 @@ Validator B: the folders the 1.0.2 fix empties are never read under `cfg(test)` 
 
 **Fix:** For each patch that applies, the locked package has no `source` (a copy) or the fork's address and revision; leave `[[patch.unused]]` out. Renew craftui-compare's lock file (only if that works with what is vendored or a short look online; if the tool is used no more, say so in the issue and ask the person before removing it).
 
-### - [ ] 1038. The test for waiting edits that change another effect uses no effect (Low)
+### - [x] 1038. The test for waiting edits that change another effect uses no effect (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-01, 1.8.3: the table test of #1031 has rows for effect slots, lanes, `to_track`, `output`, `send_to` and keyframes. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-01: the fixer's own check, not a validation: with any of the fixes of #1022, #1031, #1034 to #1036 undone at its call site the table fails
 
 `src/tests_script.rs:1568`: the test for #1022 says it covers another clip, track or effect, but no case has an effect slot, and none `to_track`, `output` or `send_to`.
 

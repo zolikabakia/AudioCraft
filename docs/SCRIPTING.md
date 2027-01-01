@@ -177,7 +177,8 @@ for _, t in g:tracks() do print(g.name, t.name) end
 ## Effects
 
 Fields: `name` and `index` (read only), `enabled`, `mix` (0..1). Methods: `e:params()` (each
-`{name=, label=, value=, min=, max=}`), `e:get("name")`, `e:set("name", value)`.
+`{name=, label=, value=, min=, max=}`), `e:get("name")`, `e:set("name", value)`. A value nobody knows (a
+damaged session's setting of a plug-in that is missing) is nil.
 
 Many effects come in two versions: craft-libs' (the plain name, the default) and AudioCraft's
 original, older one, named "<Name> Classic" (`t:add_effect("Reverb Classic")`), with the settings it had up

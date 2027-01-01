@@ -1119,6 +1119,12 @@ pub struct HistState {
     pub metronome: Metronome,
 }
 
+/// Every effect of these tracks, their clips and the Master.
+pub fn slots_mut<'a>(tracks: &'a mut [Track], master: &'a mut MasterTrack) -> impl Iterator<Item = &'a mut EffectSlot> {
+    let on_tracks = tracks.iter_mut().flat_map(|t| t.rack.iter_mut().chain(t.clips.iter_mut().flat_map(|c| &mut c.rack)));
+    master.rack.iter_mut().chain(on_tracks)
+}
+
 impl Session {
     /// This session's content as an undo step.
     pub fn hist_state(&self) -> HistState {

@@ -839,7 +839,7 @@ impl App {
                 match &self.hosted {
                     None => {
                         if crate::cmenu::item(ui, true, "Scan for Plug-ins", "", "").clicked() {
-                            self.hosted = Some(plugins::scan_hosted(false));
+                            self.scan_plugins(false);
                         }
                     }
                     Some(list) => {
@@ -862,7 +862,7 @@ impl App {
                         }
                         crate::cmenu::sep(ui);
                         if crate::cmenu::item(ui, true, "Rescan", "", "").clicked() {
-                            self.hosted = Some(plugins::scan_hosted(true));
+                            self.scan_plugins(true);
                         }
                     }
                 }

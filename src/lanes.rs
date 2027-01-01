@@ -103,13 +103,13 @@ pub fn session_lane_problems(s: &crate::session::Session) -> Vec<String> {
     out
 }
 
-/// The parameter's value at time `t` (its automation as it plays, or its fixed value).
-pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> f32 {
+/// The parameter's value at time `t` (its automation as it plays, or its fixed value). None: nobody knows
+/// it, as its plug-in is missing.
+pub fn param_now(tr: &Track, p: &AutoParam, t: f64) -> Option<f32> {
     if !p.env.is_empty() {
-        return crate::audio::fit(curves::eval(&p.env, &p.hs, t, p.min, false), p.min, p.max);
+        return Some(crate::audio::fit(curves::eval(&p.env, &p.hs, t, p.min, false), p.min, p.max));
     }
-    let look = tr.lane_look(p);
-    look.value.unwrap_or(look.min)
+    tr.lane_look(p).value
 }
 
 /// The envelope the lane edits (Select): its keyframe target.
@@ -161,9 +161,9 @@ fn edited_env_mut(tr: &mut Track) -> (&mut Vec<(f64, f32)>, &mut Vec<Handles>) {
     }
 }
 
-/// The edited envelope's value at `t` when there are no keyframes yet (the current setting).
-pub fn edited_now(tr: &Track, t: f64) -> f32 {
-    match edited_target(tr) {
+/// The edited envelope's value at `t`, without keyframes that of its setting (`param_now`).
+pub fn edited_now(tr: &Track, t: f64) -> Option<f32> {
+    Some(match edited_target(tr) {
         EnvTarget::TrackPan(_) => {
             if tr.auto.pan_env.is_empty() {
                 tr.pan
@@ -171,9 +171,16 @@ pub fn edited_now(tr: &Track, t: f64) -> f32 {
                 curves::eval(&tr.auto.pan_env, &tr.auto.pan_h, t, 0.0, false)
             }
         }
-        EnvTarget::TrackParam(_, i) => param_now(tr, &tr.auto.params[i as usize], t),
+        EnvTarget::TrackParam(_, i) => return param_now(tr, &tr.auto.params[i as usize], t),
         _ => curves::eval(&tr.vol_env, &tr.auto.vol_h, t, 0.0, false),
-    }
+    })
+}
+
+/// Whether `edited_now` has a value, without a look at all of the effect's settings: asked every frame.
+fn edited_known(tr: &Track) -> bool {
+    let EnvTarget::TrackParam(_, i) = edited_target(tr) else { return true };
+    let p = &tr.auto.params[i as usize];
+    p.env.is_empty().then(|| crate::session::fx_place(&p.key)).flatten().is_none_or(|(slot, path)| tr.rack.get(slot).is_some_and(|s| s.effect.name() == p.fx_name && s.effect.knows(path)))
 }
 
 /// Add a keyframe to the edited envelope (on/off parameters hold their value), whose lane reaches as
@@ -510,12 +517,14 @@ pub struct LaneToolStates {
     pub next: Option<f64>,
     /// The lane is protected: the editing tools are greyed out.
     pub locked: bool,
+    /// The value a new keyframe takes is known.
+    pub known: bool,
 }
 
 impl LaneToolStates {
-    /// Add can act: nothing at the playhead and the lane is not protected.
+    /// Add can act: nothing at the playhead, its value is known and the lane is not protected.
     pub fn add_enabled(&self) -> bool {
-        !self.locked && !self.on_key
+        !self.locked && !self.on_key && self.known
     }
     /// Clear can act: there is something to clear and the lane is not protected.
     pub fn clear_enabled(&self) -> bool {
@@ -540,6 +549,7 @@ pub fn lane_tool_states(tr: &Track, cursor: &f64) -> LaneToolStates {
             .filter(|t| *t > *cursor + 1e-6)
             .fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.min(t)))),
         locked: tr.auto.lock,
+        known: edited_known(tr),
     }
 }
 
@@ -592,11 +602,14 @@ pub fn lane_tools(
         }
     let tip_add = if st.on_key {
         "There is a keyframe at the playhead"
+    } else if !st.known {
+        "The setting's value is not known: its effect is missing"
     } else {
         "Add a keyframe at the playhead"
     };
-    if lane_tool(ui, LaneGlyph::Add, st.on_key, st.add_enabled(), tip_add).clicked() {
-        let v = edited_now(tr, *cursor);
+    if lane_tool(ui, LaneGlyph::Add, st.on_key, st.add_enabled(), tip_add).clicked()
+        && let Some(v) = edited_now(tr, *cursor)
+    {
         added = Some((edited_target(tr), add_key(tr, *cursor, v)));
         touched = true;
         hist = Some("Add Automation Keyframe");
@@ -635,7 +648,7 @@ mod tests {
             tr.auto.params[0].hs[0].hold,
             "mute keyframes hold their value"
         );
-        assert_eq!(edited_now(tr, 1.5), 1.0);
+        assert_eq!(edited_now(tr, 1.5), Some(1.0));
         // a missing selection falls back to Volume
         tr.auto.sel = "nope".into();
         assert!(matches!(edited(tr).0, EnvTarget::TrackVol(_)));
@@ -682,10 +695,10 @@ mod tests {
         tr.auto.sel = "fx.0.gain_db".into();
         assert!(matches!(edited(tr).0, EnvTarget::TrackParam(id, k) if id == tr.id && k == 0));
         // The static setting when nothing is automated.
-        assert!((param_now(tr, &tr.auto.params[0], 0.0) - 6.0).abs() < 1e-4);
+        assert!((param_now(tr, &tr.auto.params[0], 0.0).unwrap() - 6.0).abs() < 1e-4);
         // With keyframes the automated value is used (the playback carries them; see tests_auto).
         tr.auto.params[0].env = vec![(0.0, 0.0), (1.0, -20.0)];
         tr.auto.params[0].hs = vec![Handles::default(), Handles::default()];
-        assert!((param_now(tr, &tr.auto.params[0], 1.0) + 20.0).abs() < 1e-3);
+        assert!((param_now(tr, &tr.auto.params[0], 1.0).unwrap() + 20.0).abs() < 1e-3);
     }
 }

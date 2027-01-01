@@ -5632,6 +5632,7 @@ The take is still open; save it with File > Save As."
     /// Recent and played from; `missing` media files are said and Relink Media opened.
     fn finish_open_session(&mut self, mut s: Session, path: &std::path::Path, missing: usize, unreadable: &[String]) {
         s.view = (0.0, (s.length() * 1.1).max(30.0));
+        crate::plugins::settle(crate::session::slots_mut(&mut s.tracks, &mut s.master));
         s.mark_saved();
         self.park_session();
         self.set_session(s, "Open Session");
@@ -5639,6 +5640,20 @@ The take is still open; save it with File > Save As."
         self.add_recent(path);
         self.refresh_mix(true);
         self.media_offline_notice(missing, unreadable);
+    }
+
+    /// Look for the plug-ins on this PC. The settings nobody knew in the open sessions and their undo steps
+    /// get their values from those found now, which is no change to a session (ISSUES #1042).
+    pub fn scan_plugins(&mut self, rescan: bool) {
+        self.hosted = Some(crate::plugins::scan_hosted(rescan));
+        let parked = self.extra.parked.iter_mut().map(|p| (&mut p.session, &mut p.hist));
+        for (s, hist) in self.session.as_mut().map(|s| (s, &mut self.session_hist)).into_iter().chain(parked) {
+            let saved = !s.unsaved();
+            let steps = hist.iter_mut().flat_map(|(_, h)| crate::session::slots_mut(&mut h.tracks, &mut h.master));
+            if crate::plugins::settle(crate::session::slots_mut(&mut s.tracks, &mut s.master).chain(steps)) && saved {
+                s.mark_saved();
+            }
+        }
     }
 
     /// After opening a session with missing media: say so and open Relink Media.

@@ -504,6 +504,16 @@ impl Effect {
                 _ => {}
             }
         }
+        /// Where `v` has settings that are no number, named as `num_mut` names them.
+        fn gaps(v: &serde_json::Value, path: &str, out: &mut Vec<String>) {
+            let under = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+            match v {
+                serde_json::Value::Null => out.push(path.to_string()),
+                serde_json::Value::Object(m) => m.iter().for_each(|(k, x)| gaps(x, &under(k), out)),
+                serde_json::Value::Array(a) => a.iter().enumerate().for_each(|(i, x)| gaps(x, &under(&i.to_string()), out)),
+                _ => {}
+            }
+        }
         fn walk(key: &str, v: &mut serde_json::Value) {
             match v {
                 serde_json::Value::Number(n) => {
@@ -541,7 +551,19 @@ impl Effect {
         let Ok(top) = serde_json::to_value(self) else { return e };
         let mut repaired = || {
             let default = Effect::all_defaults().into_iter().find(|e| e.name() == self.name())?;
-            for (path, _, value, lo, hi) in default.auto_params() {
+            let known = default.auto_params();
+            // (an entry its list doesn't have by default is as the first one: ISSUES #1041)
+            let first = |path: &str| {
+                let mut words = path.split('.');
+                let (list, _, rest) = (words.next()?, words.next()?.parse::<usize>().ok()?, words);
+                Some([list, "0"].into_iter().chain(rest).collect::<Vec<_>>().join("."))
+            };
+            let inner = if let Effect::Extra(e) = &e { e } else { &e };
+            let mut paths = vec![];
+            gaps(serde_json::to_value(inner).ok()?.as_object()?.values().next()?, "", &mut paths);
+            for path in paths {
+                let of = |path: &str| known.iter().find(|p| p.0 == path);
+                let Some(&(.., value, lo, hi)) = of(&path).or_else(|| of(&first(&path)?)) else { continue };
                 // (an infinite gain or feedback is no level to play)
                 let to_top = path.contains("thr") || path.contains("freq") || path == "gate_db";
                 if let Some(x) = e.num_mut(&path).filter(|x| !x.is_finite()) {
@@ -1098,7 +1120,7 @@ impl Effect {
         let mut out = vec![];
         if let Some((params, info)) = self.plugin_params() {
             for (i, p) in params.iter().enumerate() {
-                let value = Self::plugin_value(info, p);
+                let value = Self::plugin_value(p);
                 let (lo, hi) = plugin_range(info, p).unwrap_or_else(|| range_by_value(value));
                 out.push((format!("p.{i}"), p.0.clone(), value, lo, hi));
             }
@@ -1159,7 +1181,7 @@ impl Effect {
             AUTO_PARAMS_CALLS.with(|c| c.set(c.get() + 1));
             let p = params.get(path.strip_prefix("p.")?.parse::<usize>().ok()?)?;
             let range = plugin_range(info, p).map_or(Reach::Unknown, |(lo, hi)| Reach::Own(lo, hi));
-            return Some(Setting { label: p.0.clone(), value: Self::plugin_value(info, p), range });
+            return Some(Setting { label: p.0.clone(), value: Self::plugin_value(p), range });
         }
         let (_, label, value, ..) = self.auto_params().into_iter().find(|p| p.0 == path)?;
         let (lo, hi) = match self {
@@ -1205,10 +1227,16 @@ impl Effect {
         })
     }
 
-    /// The value of a plug-in's setting, as it is shown: one not set (`plugins::NOT_SET`) is at its
-    /// default, 0 while nobody knows that.
-    fn plugin_value(info: Option<&soundcraft_dsp::PluginInfo>, p: &(String, f32)) -> f32 {
-        if p.1 == crate::plugins::NOT_SET { crate::plugins::default_value(info, &p.0).unwrap_or(0.0) } else { p.1 }
+    /// The value of a plug-in's setting, as it is shown: no number while nobody knows it
+    /// (`plugins::NOT_SET`; ISSUES #1042).
+    fn plugin_value(p: &(String, f32)) -> f32 {
+        if p.1 == crate::plugins::NOT_SET { f32::NAN } else { p.1 }
+    }
+
+    /// Whether the value of the setting at `path` is known: a plug-in's can be `plugins::NOT_SET`.
+    pub fn knows(&self, path: &str) -> bool {
+        let Effect::Plugin { params, .. } = self else { return true };
+        path.strip_prefix("p.").and_then(|i| params.get(i.parse::<usize>().ok()?)).is_some_and(|p| p.1 != crate::plugins::NOT_SET)
     }
 
     /// A plug-in's settings (name, value), and what is known about it.

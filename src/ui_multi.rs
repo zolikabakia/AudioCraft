@@ -664,11 +664,11 @@ fn env_line(
     y_of: &dyn Fn(f32) -> f32,
     left: f32,
     right: f32,
-    empty: f32,
+    empty: Option<f32>,
 ) -> Vec<egui::Pos2> {
     let pts = curves::polyline(env, hs, false, 24);
-    let first = pts.first().map(|p| p.1).unwrap_or(empty);
-    let last = pts.last().map(|p| p.1).unwrap_or(empty);
+    let end = |p: Option<&(f64, f32)>| p.map(|p| p.1).or(empty);
+    let (Some(first), Some(last)) = (end(pts.first()), end(pts.last())) else { return vec![] };
     let mut out = vec![pos2(left, y_of(first))];
     for (t, v) in &pts {
         let x = x_of(*t);
@@ -748,7 +748,7 @@ fn paint_auto_env(
         base.gamma_multiply(0.45)
     };
     let y_of = |v: f32| if pan { pan_y(r, v) } else { env_y(r, v) };
-    let pts = env_line(env, hs, x_of, &y_of, r.left(), r.right(), 0.0);
+    let pts = env_line(env, hs, x_of, &y_of, r.left(), r.right(), Some(0.0));
     p.add(egui::Shape::line(
         pts.clone(),
         Stroke::new(if editing { 1.5 } else { 1.0 }, col),
@@ -3857,7 +3857,7 @@ impl App {
                             &|v| env_y(body, v + g),
                             cr.left(),
                             cr.right(),
-                            0.0,
+                            Some(0.0),
                         );
                         cp.add(egui::Shape::line(pts, Stroke::new(1.2, VOL_COL)));
                         key_views.push(KeyView {
@@ -3888,7 +3888,7 @@ impl App {
                             &|v| pan_y(body, v),
                             cr.left(),
                             cr.right(),
-                            0.0,
+                            Some(0.0),
                         );
                         cp.add(egui::Shape::line(pts, Stroke::new(1.2, pcol)));
                         key_views.push(KeyView {
@@ -3968,10 +3968,9 @@ impl App {
                     } else {
                         base.gamma_multiply(0.45)
                     };
-                    let empty = look.value.unwrap_or(look.min);
                     let y_of = |v: f32| crate::keys::y_of(kind, r, v);
                     let line =
-                        env_line(&prm.env, &prm.hs, &x_of, &y_of, r.left(), r.right(), empty);
+                        env_line(&prm.env, &prm.hs, &x_of, &y_of, r.left(), r.right(), look.value);
                     lp.add(egui::Shape::line(
                         line.clone(),
                         Stroke::new(if editing { 1.5 } else { 1.0 }, col),

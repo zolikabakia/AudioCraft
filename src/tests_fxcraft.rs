@@ -1958,7 +1958,7 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
     use crate::curves::{Handles, eval};
     let mut dice = Dice(0x5eed_1013);
     // (how many lanes of each kind the test saw: none of them may be missing)
-    let (mut grew, mut curved, mut stored) = (0, 0, 0);
+    let (mut grew, mut curved, mut stored, mut free) = (0, 0, 0, 0);
     for round in 0..1500 {
         let kind = round % 4;
         let way = (round / 4) % 4;
@@ -2018,7 +2018,7 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
             }
             // the Add tool
             2 => {
-                let now = crate::lanes::edited_now(tr, t);
+                let now = crate::lanes::edited_now(tr, t).unwrap();
                 crate::lanes::add_key(tr, t, now);
             }
             _ => _ = crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": p.key, "keyframe": [t, asked]})).expect("added"),
@@ -2049,6 +2049,26 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
         let at = q.env.iter().position(|k| (k.0 - t).abs() < 1e-9).unwrap_or_else(|| panic!("{}", why()));
         assert_eq!((at.checked_sub(1).map(|i| q.env[i].0), q.env.get(at + 1).map(|k| k.0)), (left, right), "{}", why());
         let reach = crate::dsp::reaching((p.min, p.max), [q.env[at].1]);
+        // (a curve to it that stays there by itself is as it is drawn: ISSUES #1040)
+        let (mut drawn, mut hs) = (p.env.clone(), p.hs.clone());
+        let new = crate::curves::insert_key(&mut drawn, &mut hs, t, q.env[at].1);
+        let as_drawn = |from: Option<usize>| {
+            let from = from.filter(|i| i + 1 < drawn.len())?;
+            let (a, b) = (drawn[from].0, drawn[from + 1].0);
+            // (a neighbour outside the old range is stored at its edge)
+            if [from, from + 1].iter().any(|i| *i != new && !(p.min..=p.max).contains(&drawn[*i].1)) {
+                return None;
+            }
+            let plays: Vec<(f64, f32)> = (1..40).map(|k| a + (b - a) * f64::from(k) / 40.0).map(|x| (x, eval(&drawn, &hs, x, 0.0, false))).collect();
+            plays.iter().all(|k| (reach.0..=reach.1).contains(&k.1)).then_some((plays, hs[from].on || hs[from + 1].on))
+        };
+        for (plays, bent) in [as_drawn(new.checked_sub(1)), as_drawn(Some(new))].into_iter().flatten() {
+            free += usize::from(bent && (q.min, q.max) != (p.min, p.max));
+            for (x, v) in plays {
+                let is = eval(&after, &[], x, 0.0, false);
+                assert!((is - v).abs() <= fine, "{is} at {x}, drawn as {v} (within {fine})\n{}", why());
+            }
+        }
         for k in 0..=(n * 40) {
             let x = k as f64 * 0.05 + 0.0123;
             let is = eval(&after, &[], x, 0.0, false);
@@ -2079,7 +2099,7 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
             _ => assert!(look.min.is_finite() && look.max.is_finite() && look.max <= p.reach.map_or(p.max, |r| r.1).max(0.5), "cleared, {look:?} {}", why()),
         }
     }
-    assert!(grew > 300 && curved > 300 && stored > 50, "{grew} grew, {curved} kept a curve, {stored} got one stored as it was cut");
+    assert!(grew > 300 && curved > 300 && stored > 50 && free > 100, "{grew} grew, {curved} kept a curve, {stored} got one stored as it was cut, {free} had one to the new keyframe");
 }
 
 /// ISSUES #1013: a curve whose handles point past the old range, but which itself stays inside, is left
@@ -2324,6 +2344,35 @@ fn issue1027_a_damaged_number_gets_no_louder() {
     assert_eq!(gain(&crate::dsp::Effect::Amplify { gain_db: INF }.sanitized()), gain(&crate::dsp::Effect::all_defaults().into_iter().find(|e| e.name() == "Amplify").unwrap()));
 }
 
+/// ISSUES #1041: an EQ's band past those a new one has is repaired as the others: cut as far as it goes
+/// where it was at minus infinity, and never at an infinite gain.
+#[test]
+fn issue1041_every_band_is_repaired() {
+    use crate::dsp::Effect;
+    let new = |name: &str| Effect::all_defaults().into_iter().find(|e| e.name() == name).unwrap();
+    for (name, list, field) in [("Graphic Equalizer", "gains", ""), ("Parametric Equalizer", "bands", ".gain_db")] {
+        for n in [20, 30] {
+            let mut e = new(name);
+            match &mut e {
+                Effect::GraphicEq { gains, .. } => gains.resize(n, 0.0),
+                Effect::ParametricEq { bands, .. } => bands.resize(n, bands[0]),
+                _ => unreachable!(),
+            }
+            let path = |i: usize| format!("{list}.{i}{field}");
+            let (lo, usual) = new(name).auto_params().into_iter().find(|p| p.0 == path(0)).map(|p| (p.3, p.2)).unwrap();
+            for (odd, want) in [(f32::NEG_INFINITY, lo), (f32::INFINITY, usual), (f32::NAN, usual)] {
+                for i in [0, n - 1] {
+                    let mut e = e.clone();
+                    *e.num_mut(&path(i)).unwrap() = odd;
+                    let mut safe = e.sanitized();
+                    assert_eq!(*safe.num_mut(&path(i)).unwrap(), want, "{name}, {n} bands, {} at {odd}", path(i));
+                }
+            }
+            assert!(lo < usual && usual <= 0.0, "{name}: {lo} and {usual}");
+        }
+    }
+}
+
 /// ISSUES #1026: a plug-in's setting that is no number keeps its place, which is what lanes name it by. It
 /// is the plug-in's default, or never sent while nobody knows that.
 #[test]
@@ -2341,9 +2390,9 @@ fn issue1026_a_damaged_setting_keeps_its_place() {
     let e = &t.rack[0].effect;
     assert_eq!(params(e).iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["cutoff", "resonance", "level"]);
     assert_eq!(t.setting("fx.0.p.1").unwrap().1.label, "Synth: resonance");
-    // not the person's own, so it is not sent, and is shown as 0
+    // not the person's own, so it is not sent, and nobody knows it
     assert_eq!(crate::plugins::given(&params(e)).collect::<Vec<_>>(), [("resonance", 0.3), ("level", 0.5)]);
-    assert_eq!(e.auto_params()[0].2, 0.0);
+    assert!(e.auto_params()[0].2.is_nan());
     // saved and opened, it still is none
     let back: Effect = serde_json::from_str(&serde_json::to_string(e).unwrap()).unwrap();
     assert_eq!(params(&back), params(e));
@@ -2355,13 +2404,155 @@ fn issue1026_a_damaged_setting_keeps_its_place() {
     assert_eq!(params(&odd)[0].1, first.default);
     let odd = of(&known.id, &[(first.id, f32::NEG_INFINITY)], Some(vec![1])).sanitized();
     assert_eq!(params(&odd)[0].1, crate::plugins::NOT_SET);
-    assert_eq!(odd.auto_params()[0].2, first.default, "shown as the default");
+    assert!(odd.auto_params()[0].2.is_nan(), "not shown as the default (ISSUES #1042)");
     assert_eq!(crate::craftfx::saved_value(&known.id, &params(&odd), first.id, 48_000.0), None);
     let played = crate::plugins::PluginProc::new(&known.id, &params(&odd), None, 48_000.0);
     assert_eq!(played.param(first.id), Some(first.default), "{}", known.id);
     // one kept from an imported session too (ISSUES #1028)
     let kept = Effect::Imported { name: "Other".into(), params: vec![("x".into(), f32::INFINITY), ("y".into(), 0.5)] }.sanitized();
     assert_eq!(params(&kept), [("x".to_string(), 0.0), ("y".to_string(), 0.5)]);
+}
+
+/// A stand-in plug-in with one setting, cutoff (0 to 1, usually 1), which its saved state holds in tenths.
+struct Synth(f32);
+
+impl Synth {
+    /// A damaged session's effect of it: cutoff is no number, and `state` is its saved state.
+    fn damaged(state: Option<Vec<u8>>) -> Effect {
+        Effect::Plugin { id: "clap:synth".into(), name: "Synth".into(), params: vec![("cutoff".to_string(), 1e39f64 as f32)], state }
+    }
+
+    /// From now on it is there, or is missing.
+    fn there(yes: bool) {
+        let about = Synth::about();
+        crate::plugins::KNOWN.with(|k| k.set(Some(yes.then_some(about))));
+        crate::plugins::MAKE.with(|m| m.set(yes.then_some(|| Box::new(Synth(1.0)) as Box<dyn soundcraft_dsp::Plugin>)));
+    }
+
+    fn about() -> &'static soundcraft_dsp::PluginInfo {
+        static INFO: std::sync::OnceLock<soundcraft_dsp::PluginInfo> = std::sync::OnceLock::new();
+        INFO.get_or_init(|| {
+            let of = crate::plugins::info("lofi").expect("a plug-in");
+            let cutoff = soundcraft_dsp::ParamInfo { id: "cutoff", name: "Cutoff", min: 0.0, max: 1.0, default: 1.0, ..of.params[0].clone() };
+            soundcraft_dsp::PluginInfo { id: "clap:synth", name: "Synth", params: Box::leak(Box::new([cutoff])), ..of.clone() }
+        })
+    }
+}
+
+impl soundcraft_dsp::Plugin for Synth {
+    fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+        Synth::about()
+    }
+    fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+    fn reset(&mut self) {}
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        self.0 = v;
+        id == "cutoff"
+    }
+    fn param(&self, id: &str) -> Option<f32> {
+        (id == "cutoff").then_some(self.0)
+    }
+    fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+    fn load_state(&mut self, data: &[u8]) -> bool {
+        self.0 = f32::from(data[0]) / 10.0;
+        true
+    }
+}
+
+/// ISSUES #1039: a playing plug-in whose setting goes back to not set (an undo) plays what a fresh one plays,
+/// as the export does: its saved state's value, or its default.
+#[test]
+fn issue1039_a_setting_not_set_again_plays_as_in_a_fresh_one() {
+    use crate::dsp::Processor;
+    let _real = crate::tests::OnDrop(|| {
+        crate::plugins::KNOWN.with(|k| k.set(None));
+        crate::plugins::MAKE.with(|m| m.set(None));
+    });
+    Synth::there(false);
+    for (state, plays) in [(Some(vec![2]), 0.2), (None, 1.0)] {
+        let e = Synth::damaged(state.clone()).sanitized();
+        let Effect::Plugin { id, params, .. } = &e else { unreachable!() };
+        assert_eq!(params[0].1, crate::plugins::NOT_SET);
+        Synth::there(true);
+        let fresh = || crate::plugins::PluginProc::new(id, params, state.as_deref(), 48_000.0);
+        let mut live = fresh();
+        assert_eq!(live.param("cutoff"), Some(plays));
+        let mut moved = e.clone();
+        assert!(moved.set_auto_param("p.0", 0.9) && live.update(&moved));
+        assert_eq!(live.param("cutoff"), Some(0.9));
+        assert!(live.update(&e));
+        assert_eq!(live.param("cutoff"), fresh().param("cutoff"), "with the state {state:?}");
+        Synth::there(false);
+    }
+}
+
+/// ISSUES #1042: a plug-in's damaged setting is shown, and kept by a new keyframe, at what it plays. While the
+/// plug-in is missing nobody knows that, so no keyframe is made of it; a scan that finds it says it, which
+/// is no change to the session.
+#[test]
+fn issue1042_a_damaged_setting_is_what_its_plugin_plays() {
+    let _real = crate::tests::OnDrop(|| {
+        crate::plugins::KNOWN.with(|k| k.set(None));
+        crate::plugins::MAKE.with(|m| m.set(None));
+    });
+    let value = |h: &crate::tests_app::Harness| {
+        let t = &h.app.session.as_ref().unwrap().tracks[0];
+        let (now, can) = (crate::lanes::edited_now(t, 1.0), crate::lanes::lane_tool_states(t, &1.0).add_enabled());
+        assert_eq!(now.is_some(), can);
+        now
+    };
+    for (state, plays) in [(Some(vec![2]), 0.2), (None, 1.0)] {
+        for there in [true, false] {
+            let mut e = Synth::damaged(state.clone());
+            assert!(e.set_auto_param("p.0", 0.625));
+            let mut s = lane_session(&e, "p.0", &[]).0;
+            let a = &mut s.tracks[0].auto;
+            (a.param, a.sel, a.params[0].shown) = (2, "fx.0.p.0".into(), true);
+            (a.params[0].min, a.params[0].max) = (0.0, 1.0);
+            s.tracks[0].clips.clear();
+            let d = crate::tests_app::test_dir("unset1042");
+            let path = d.join("s.acsession");
+            let mut h = crate::tests_app::Harness::new(false, true);
+            s.path = Some(path.clone());
+            h.app.session = Some(s);
+            h.app.save_session(false);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(text.matches("0.625").count(), 1);
+            std::fs::write(&path, text.replace("0.625", "1e39")).unwrap();
+            Synth::there(there);
+            let mut h = crate::tests_app::Harness::new(false, false);
+            h.app.try_load_session(&path).expect("opens");
+            let _ = std::fs::remove_dir_all(&d);
+            if !there {
+                let steps = h.app.session_hist.len();
+                assert_eq!(value(&h), None);
+                // (nor of a lane whose slot holds another effect now)
+                let mut t = h.app.session.as_ref().unwrap().tracks[0].clone();
+                t.rack[0] = EffectSlot::new(Effect::Amplify { gain_db: 3.0 });
+                assert!(crate::lanes::edited_now(&t, 1.0).is_none() && !crate::lanes::lane_tool_states(&t, &1.0).add_enabled());
+                h.app.mode = crate::app::Mode::Multitrack;
+                h.frames(3);
+                h.app.session.as_mut().unwrap().tracks[0].mute = true;
+                h.app.session_push("Mute");
+                h.app.undo();
+                h.app.session.as_mut().unwrap().mark_saved();
+                // found now: shown, in the undo steps too, and the session is as saved
+                Synth::there(true);
+                h.app.scan_plugins(true);
+                assert!(!h.app.session.as_ref().unwrap().unsaved());
+                assert_eq!(h.app.session_hist.len(), steps + 1);
+                h.app.redo();
+                assert!(h.app.session.as_ref().unwrap().tracks[0].mute);
+                assert_eq!(value(&h), Some(plays));
+                h.app.undo();
+            }
+            h.frames(2);
+            assert!(!h.app.session.as_ref().unwrap().unsaved());
+            assert_eq!(value(&h), Some(plays), "there {there}, state {state:?}");
+            crate::plugins::KNOWN.with(|k| k.set(None));
+            crate::plugins::MAKE.with(|m| m.set(None));
+        }
+    }
 }
 
 /// ISSUES #1029: a script's keyframe on a curve that leaves the lane's old range is a move to its value and
@@ -2383,6 +2574,29 @@ fn issue1029_a_keyframe_on_a_cut_curve_is_no_spike() {
         // one already there takes the new value, and its curves stay in reach too
         crate::mcp::op_add_keyframe(&mut s, &serde_json::json!({"track": 0, "param": "fx.0.gain_db", "keyframe": [0.0, 10.0]})).expect("changed");
         assert_eq!(s.tracks[0].auto.params[0].env, [(0.0, 10.0), (2.0, asked), (4.0, 0.0)]);
+    }
+}
+
+/// ISSUES #1040: a keyframe put on the line leaves the curves beside it as they are where they stay in the
+/// old range, however far their handles reach; also a handle longer than its stretch.
+#[test]
+fn issue1040_a_keyframe_leaves_the_curves_beside_it() {
+    let bent = |dt: f64, dv: f32| crate::curves::Handles { on: true, broken: true, in_dt: -dt, in_dv: dv, out_dt: dt, out_dv: dv, hold: false };
+    for (env, hs, t, top) in [
+        (vec![(0.0, 0.0), (10.0, 0.0)], vec![bent(3.0, 25.0), bent(3.0, 25.0)], 5.0, 25.0),
+        (vec![(0.0, 0.0), (1.5, 0.0), (9.0, 0.0)], vec![bent(3.0, 50.0), Default::default(), Default::default()], 1.0, 50.0),
+    ] {
+        let mut s = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &env).0;
+        let p = &mut s.tracks[0].auto.params[0];
+        (p.min, p.max, p.hs) = (-40.0, 20.0, hs.clone());
+        let a = &mut s.tracks[0].auto;
+        (a.param, a.sel) = (2, a.params[0].key.clone());
+        let v = crate::lanes::edited_now(&s.tracks[0], t).unwrap();
+        crate::lanes::add_key(&mut s.tracks[0], t, v);
+        let p = &s.tracks[0].auto.params[0];
+        assert_eq!(p.env.len(), env.len() + 1);
+        assert!(p.min < -40.0, "the range grew");
+        assert_eq!(p.hs[0].out_dv, top, "the handle is the person's");
     }
 }
 

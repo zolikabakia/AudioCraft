@@ -425,7 +425,8 @@ impl AltGr {
         if !self.0 || !*pressed || modifiers.alt || modifiers.ctrl || modifiers.command {
             return Some(meant);
         }
-        let symbol = physical_key.is_some_and(|p| p != *key) && craft_keymap::Key::from_egui(*key).is_some_and(|k| k.is_symbol());
+        // (whichever key it is on: an Italian `[` is on that of a US one, ISSUES #1033)
+        let symbol = craft_keymap::Key::from_egui(*key).is_some_and(|k| k.is_symbol());
         if platform == craft_keymap::Platform::Windows {
             let mut chord = ev.clone();
             if let egui::Event::Key { modifiers, .. } = &mut chord {

@@ -10,6 +10,36 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.8.3 (2027-01-01)
+
+Fixes: one rule for what an assistant's waiting change means, a keyframe put on a lane's line leaves the
+curves beside it alone, and damaged plug-in settings and EQ bands are what they play. The sound is bit for
+bit that of 1.8.2, but for those curves and damaged sessions.
+
+### Fixed
+- Assistant: changes that wait for your Allow follow what the assistant's own changes before them did, and
+  nothing else. It can draw an envelope and then curve one of its keyframes (#1031), or change the file its
+  last change opened (#1037). A change meant for a track you denied (#1036), for an effect that is not there
+  yet (#1034), or for a setting another effect of the same name took over (#1035) is refused instead of landing
+  on something of yours (#1022, #1023).
+- Assistant: a batch with many changes no longer stops the window for seconds (#1032).
+- Automation: a keyframe added on a lane leaves the curves beside it as they are, unless they would go
+  farther than the lane's range; then only as much is taken off as needed (#1013, #1029, #1040).
+- A damaged session: a plug-in's setting that is no number is shown, and kept by a new keyframe, at the value
+  the plug-in plays. While the plug-in is missing it is not known, and no keyframe is made from a guess
+  (#1026, #1042). Undoing a move of it plays what the export plays (#1039). EQ bands past the usual ones
+  are repaired as the others (#1027, #1041).
+- Linux: a symbol typed with AltGr runs its shortcut also on the key a US keyboard has it on (#1021, #1033).
+
+### For developers
+- Scripts: a setting's value is nil while nobody knows it.
+- The test for waiting changes is a table: every kind of number against every kind of change before it, for
+  every way a change can wait (#1038).
+- Removed: the three kinds of places a waiting change could name, with the separate pass over late requests and
+  the separate list of numbers; copies of the rack for the Allow text and of the whole session to find one
+  keyframe; the second test for the open file's rack; two of three ways to drop a waiting change; the cut of
+  a new keyframe's handles in `keep_played`; six copies of the plug-in scan call.
+
 ## 1.8.2 (2027-01-01)
 
 Fixes: a damaged session never opens louder than it was, an assistant's waiting change never lands on

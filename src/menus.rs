@@ -384,7 +384,7 @@ impl App {
                     return;
                 }
                 if self.hosted.is_none() && crate::cmenu::item(ui, true, "Scan for Plug-ins", "", "").clicked() {
-                    self.hosted = Some(crate::plugins::scan_hosted(false));
+                    self.scan_plugins(false);
                 }
                 let list: Vec<_> = self
                     .hosted

@@ -432,9 +432,14 @@ pub fn saved_list() -> Option<Vec<PluginEntry>> {
 }
 
 #[cfg(test)]
+type MakePlugin = fn() -> Box<dyn Plugin>;
+
+#[cfg(test)]
 thread_local! {
     /// Tests: what is known about every plug-in instead: nothing (as before the scan), or this.
     pub static KNOWN: std::cell::Cell<Option<Option<&'static PluginInfo>>> = const { std::cell::Cell::new(None) };
+    /// Tests: what every plug-in is made with instead.
+    pub static MAKE: std::cell::Cell<Option<MakePlugin>> = const { std::cell::Cell::new(None) };
 }
 
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
@@ -459,6 +464,10 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
 
 /// Create a plug-in instance by id. Errors are returned, never panics.
 pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
+    #[cfg(test)]
+    if let Some(make) = MAKE.with(|m| m.get()) {
+        return Ok(make());
+    }
     if is_hosted(id) {
         allow_hosting()?;
     }
@@ -493,11 +502,40 @@ pub fn effect_for(entry: &PluginEntry) -> Effect {
     }
 }
 
-/// The value of a setting a damaged file held no number for, while its plug-in's default is not known. It
-/// keeps its place in the list, as lanes name a setting by that (ISSUES #1026), and is never sent: the
-/// plug-in plays its own value, from its saved state or its default. (A number no setting has, so a
-/// session file holds it as any other.)
+/// The value of a setting a damaged file held no number for, until its plug-in is there to say what it is
+/// (`settle`). It keeps its place in the list, as lanes name a setting by that (ISSUES #1026), and is never
+/// sent: the plug-in plays its own value, from its saved state or its default. (A number no setting has, so
+/// a session file holds it as any other.)
 pub const NOT_SET: f32 = f32::MIN;
+
+/// Every setting that is `NOT_SET` and whose plug-in is there gets the value it plays with, which the
+/// plug-in says with the saved state loaded (ISSUES #1039, #1042). True when one did. Interface thread only,
+/// as it makes the plug-in.
+pub fn settle<'a>(slots: impl Iterator<Item = &'a mut crate::dsp::EffectSlot>) -> bool {
+    /// A plug-in's id and saved state, and the plug-in, if it is there.
+    type Made = (String, Option<Vec<u8>>, Option<Box<dyn Plugin>>);
+    // (made once for all undo steps that hold it)
+    let mut made: Vec<Made> = vec![];
+    let mut settled = false;
+    for s in slots {
+        let Effect::Plugin { id, params, state, .. } = &mut s.effect else { continue };
+        for (key, value) in params.iter_mut().filter(|p| p.1 == NOT_SET) {
+            let i = made.iter().position(|m| m.0 == *id && m.1 == *state).unwrap_or_else(|| {
+                let mut plugin = create(id).ok();
+                if let (Some(p), Some(s)) = (&mut plugin, &state) {
+                    p.load_state(s);
+                }
+                made.push((id.clone(), state.clone(), plugin));
+                made.len() - 1
+            });
+            if let Some(v) = made[i].2.as_ref().and_then(|p| p.param(key)).filter(|v| v.is_finite()) {
+                *value = v;
+                settled = true;
+            }
+        }
+    }
+    settled
+}
 
 /// The settings in `params` that have a value: those a plug-in gets.
 pub fn given(params: &[(String, f32)]) -> impl Iterator<Item = (&str, f32)> {
@@ -608,11 +646,16 @@ impl PluginProc {
             return if here { c.update_here(e) } else { c.update(e) };
         }
         if let Some(p) = self.plugin.as_mut() {
-            if state.is_some() && *state != self.state {
-                if let Some(s) = state {
+            // (one that is not set, or no more, is as in the saved state or at its default, not as it was
+            // sent last: ISSUES #1039)
+            let mut unset = params.iter().filter(|p| p.1 == NOT_SET).peekable();
+            match state {
+                Some(s) if unset.peek().is_some() || *state != self.state => {
                     p.load_state(s);
+                    self.state = state.clone();
                 }
-                self.state = state.clone();
+                Some(_) => {}
+                None => unset.for_each(|(k, _)| _ = default_value(Some(p.info()), k).map(|v| p.set_param(k, v))),
             }
             for (k, v) in given(params) {
                 p.set_param(k, v);

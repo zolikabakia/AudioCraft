@@ -179,8 +179,9 @@ pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bo
 /// played (`bake_within`).
 ///
 /// `new` is a keyframe that just came, which plays as it is asked to. Its neighbours stay the two it came
-/// between, so the stretches beside it are never stored: their handles reach no farther than the range and
-/// the new keyframe, and so does the curve (ISSUES #1029). Keyframes may come before it: `new` follows.
+/// between, so the stretches beside it are never stored: where their curve would go farther than the range
+/// and the new keyframe, their handles are shortened (ISSUES #1029, `pull_in`). Keyframes may come before it:
+/// `new` follows.
 pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: f32, new: Option<&mut usize>) {
     let n = env.len();
     let within = |v| crate::audio::fit(v, lo, hi);
@@ -234,20 +235,38 @@ pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (
             (h.out_dt, h.out_dv, h.broken) = (dt, dv, true);
         }
     }
-    if let (Some(at), Some(new)) = (came, new) {
-        *new = at;
-        let (lo, hi) = (lo.min(out[at].0.1), hi.max(out[at].0.1));
-        for (i, (k, h, _)) in out.iter_mut().enumerate().skip(at.saturating_sub(1)).take(if at == 0 { 2 } else { 3 }) {
-            for dv in [(&mut h.in_dv, i >= at), (&mut h.out_dv, i <= at)].into_iter().filter(|s| s.1).map(|s| s.0) {
-                if !(lo..=hi).contains(&(k.1 + *dv)) {
-                    *dv = crate::audio::fit(k.1 + *dv, lo, hi) - k.1;
-                    h.broken = true;
-                }
-            }
-        }
-    }
     *env = out.iter().map(|o| o.0).collect();
     *hs = out.into_iter().map(|o| o.1).collect();
+    if let (Some(at), Some(new)) = (came, new) {
+        *new = at;
+        let range = (lo.min(env[at].1), hi.max(env[at].1));
+        for i in [at.checked_sub(1), (at + 1 < env.len()).then_some(at)].into_iter().flatten() {
+            pull_in(env, hs, i, range);
+        }
+    }
+}
+
+/// The handles of the stretch from keyframe `i` to the next, both in `lo..=hi`, shortened as far as its
+/// curve needs to stay there: not at all where it does (ISSUES #1040).
+fn pull_in(env: &[(f64, f32)], hs: &mut [Handles], i: usize, (lo, hi): (f32, f32)) {
+    if hs[i].hold || !hs[i].on && !hs[i + 1].on {
+        return;
+    }
+    // what the curve is without its handles, and what they add
+    let mut flat = [hs[i], hs[i + 1]];
+    (flat[0].out_dv, flat[1].in_dv) = (0.0, 0.0);
+    let (with, without) = (controls(env, hs, i, None), controls(&env[i..i + 2], &flat, 0, None));
+    let keep = (1..BAKE_STEPS).fold(1.0f64, |keep, k| {
+        let u = k as f64 / BAKE_STEPS as f64;
+        let (base, v) = (bez(&without, u).1, bez(&with, u).1);
+        let edge = f64::from(if v > base { hi } else { lo });
+        // (a hair less: between two of these points the curve is a little farther out)
+        if (v - base).abs() > (edge - base).abs() { keep.min((edge - base) / (v - base) * 0.999) } else { keep }
+    }) as f32;
+    if keep < 1.0 {
+        (hs[i].out_dv, hs[i + 1].in_dv) = (hs[i].out_dv * keep, hs[i + 1].in_dv * keep);
+        (hs[i].broken, hs[i + 1].broken) = (true, true);
+    }
 }
 
 /// Insert a keyframe at its place in time; returns its index. The handles list follows.

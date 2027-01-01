@@ -2043,7 +2043,7 @@ impl App {
                     });
                     close |= done;
                     if scan {
-                        self.hosted = Some(crate::plugins::scan_hosted(true));
+                        self.scan_plugins(true);
                     }
                     if add
                         && let Some(d) = rfd::FileDialog::new().ask_folder() {
@@ -2051,14 +2051,14 @@ impl App {
                             if !self.prefs.vst_scan_folders.iter().any(|p| p.to_string_lossy() == s) {
                                 self.prefs.vst_scan_folders.push(std::path::PathBuf::from(&s));
                                 crate::plugins::set_scan_folds(&self.prefs.vst_scan_folders);
-                                self.hosted = Some(crate::plugins::scan_hosted(true));
+                                self.scan_plugins(true);
                                 self.save_prefs();
                             }
                         }
                     if let Some(i) = remove.filter(|i| *i < self.prefs.vst_scan_folders.len()) {
                         self.prefs.vst_scan_folders.remove(i);
                         crate::plugins::set_scan_folds(&self.prefs.vst_scan_folders);
-                        self.hosted = Some(crate::plugins::scan_hosted(true));
+                        self.scan_plugins(true);
                         self.save_prefs();
                     }
                 }

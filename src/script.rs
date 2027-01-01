@@ -1123,7 +1123,7 @@ impl UserData for EffectRef {
             let e = &r.s.tracks[ti].rack[k].effect;
             let params = e.auto_params();
             match params.iter().find(|x| x.0.eq_ignore_ascii_case(&p)) {
-                Some(x) => Ok(x.2 as f64),
+                Some(x) => Ok(known(x.2)),
                 None => Err(no_such(lua, &format!("{} has no setting", e.name()), &p, params.iter().map(|x| x.0.as_str()), "")),
             }
         });
@@ -1136,7 +1136,7 @@ impl UserData for EffectRef {
                 let p = lua.create_table()?;
                 p.set("name", path)?;
                 p.set("label", name)?;
-                p.set("value", value as f64)?;
+                p.set("value", known(value))?;
                 p.set("min", lo as f64)?;
                 p.set("max", hi as f64)?;
                 t.set(i + 1, p)?;
@@ -1144,6 +1144,11 @@ impl UserData for EffectRef {
             Ok(t)
         });
     }
+}
+
+/// A setting's value for a script: nil while nobody knows it (its plug-in is missing).
+fn known(v: f32) -> Option<f64> {
+    v.is_finite().then_some(f64::from(v))
 }
 
 fn seed_state(seed: u64) -> u64 {
@@ -1871,6 +1876,9 @@ impl crate::app::App {
                 let rep = self.script_finish(&job, rep, after);
                 self.script_doc_after_run(&rep, &job.code);
                 if let Some(ScriptReply { msg, tx, .. }) = job.reply {
+                    if rep.error.is_some() || rep.stale {
+                        self.waits_in_vain();
+                    }
                     if rep.applied {
                         self.note_changes("assistant");
                         self.status = format!("Assistant: script \"{}\"", rep.name);
@@ -1925,7 +1933,15 @@ impl crate::app::App {
             }
         };
         // (an assistant's script is a change the person allowed)
-        if job.reply.is_some() { self.allowed_change(change) } else { change(self) }
+        if job.reply.is_some() {
+            let done = |app: &mut Self| {
+                change(app);
+                Ok::<(), ()>(())
+            };
+            self.allowed_change(|app| _ = app.own_call("run_script", &serde_json::Value::Null, done));
+        } else {
+            change(self);
+        }
         rep.applied = true;
         rep.undo_step = edited;
         rep

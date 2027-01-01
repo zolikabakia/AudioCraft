@@ -12841,7 +12841,6 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
         .into_iter()
         .find(|(l, _)| of(l).is_some() && of(&format!("Cmd+Alt+{l}")).is_none())
         .expect("such a letter");
-    let bracket = action_for(&craft_keymap::Chord::parse("[").unwrap());
     let ran = |ctx: &egui::Context, events: Vec<egui::Event>| {
         let mut got = vec![];
         ctx.run_ui(egui::RawInput { events, ..Default::default() }, |_| got = take_pressed(ctx).into_iter().map(|a| a.0).collect()).textures_delta.clear();
@@ -12849,6 +12848,8 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
     };
     let mut h = crate::tests_app::Harness::new(true, false);
     h.app.reset_all_shortcuts();
+    h.app.set_shortcut("edit.copy_to_new", Some("[".into()));
+    let bracket = of("[").expect("a command");
     for (os, windows) in [(OperatingSystem::Windows, true), (OperatingSystem::Nix, false)] {
         let ctx = egui::Context::default();
         ctx.set_os(os);
@@ -12862,9 +12863,11 @@ fn issue1010_altgr_with_a_letter_is_not_the_letter() {
             assert_eq!(ran(&ctx, vec![v.clone(), alt_gr(false), v.clone()]), list(&[&as_altgr, &bare]), "{name}");
             assert_eq!(ran(&ctx, vec![alt_gr(true), v.clone(), alt_gr(false)]), list(&[&as_altgr]), "{name}");
         }
-        // a symbol of the layout: `[` is AltGr+8 on a German one, and not the 8
-        let typed = press(Key::OpenBracket, Key::Num8, true);
-        assert_eq!(ran(&ctx, vec![alt_gr(true), typed]), bracket.clone().into_iter().collect::<Vec<_>>());
+        // a symbol of the layout: `[` is AltGr+8 on a German one, and not the 8; on an Italian one it is on
+        // the key a US one has it on (ISSUES #1033)
+        for on in [Key::Num8, Key::OpenBracket] {
+            assert_eq!(ran(&ctx, vec![alt_gr(true), press(Key::OpenBracket, on, true)]), std::slice::from_ref(&bracket), "{os:?}: on {on:?}");
+        }
         // (a layout whose right Alt key is an Alt says so)
         let alt = egui::Event::Key { key: Key::V, physical_key: Some(Key::V), pressed: true, repeat: false, modifiers: Modifiers::ALT };
         assert_eq!(ran(&ctx, vec![alt]), of("Alt+V").into_iter().collect::<Vec<_>>());
