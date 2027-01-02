@@ -2527,3 +2527,190 @@ fn issue960_an_offline_file_makes_no_track() {
     assert!(h.app.status.starts_with("gone.wav is offline: not inserted"), "{}", h.app.status);
     assert_eq!((ids(&h), hist_labels(&h)), (all, steps), "no track and no step");
 }
+
+/// Every place still waited for, in the session and its undo steps.
+fn places(h: &Harness) -> usize {
+    let steps = h.app.session_hist.iter().flat_map(|(_, s)| &s.tracks);
+    sess(h).tracks.iter().chain(steps).map(|t| t.coming.len()).sum()
+}
+
+/// ISSUES #1053, #1054: a late file through Save, another session and back, and Undo and Redo before and after it
+/// came in: it is in the insert's step alone, no step comes or goes, and the session asks to be saved again.
+#[test]
+fn issue1054_a_late_file_through_save_sessions_undo_and_redo() {
+    let d = temp("all1054");
+    for event in ["saved", "another session", "undone", "undone, redone", "track deleted", "duplicated"] {
+        let (mut h, _) = grouped(1, &[0], |_| ());
+        h.app.screenshot = None;
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 2, &|_| rate);
+        let (slow, go) = slow_file(&mut h, &paths[0]);
+        h.app.place_file(slow, crate::app::NEW_TRACK, 1.0);
+        h.app.session.as_mut().unwrap().tracks[0].volume_db = -3.0;
+        h.app.session_push("Track Volume");
+        h.app.undo();
+        let (steps, uid, path) = (hist_labels(&h), sess(&h).uid, d.join(format!("{}.acsession", event.replace([' ', ','], "-"))));
+        match event {
+            "saved" => {
+                h.app.session.as_mut().unwrap().path = Some(path.clone());
+                h.app.save_session(false);
+                h.frames(2);
+                assert!(!sess(&h).unsaved(), "(saved: {})", h.app.status);
+            }
+            "another session" => h.app.insert_into_session_now(slow, true),
+            "undone" => h.app.undo(),
+            "undone, redone" => {
+                h.app.undo();
+                h.app.redo();
+            }
+            "track deleted" => {
+                h.app.session.as_mut().unwrap().delete_track(1);
+                h.app.session_push("Delete Track");
+            }
+            _ => {
+                h.app.session.as_mut().unwrap().selected_track = 1;
+                exec(&mut h, "track.duplicate").unwrap();
+            }
+        }
+        go.send(()).unwrap();
+        assert!(crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty()));
+        h.frames(3);
+        match event {
+            "saved" => {
+                assert_eq!(clip_counts(&h), [0, 1]);
+                assert!(sess(&h).unsaved(), "{event}: it came in after the save");
+                h.app.save_session(false);
+                assert_eq!(clip_names(&loaded(&path)), [vec![], vec!["0".to_string()]], "{event}");
+            }
+            "another session" => {
+                assert_eq!(clip_counts(&h).iter().sum::<usize>(), 1, "{event}: its own");
+                assert!(h.app.switch_session(uid));
+                h.frames(3);
+            }
+            "undone" => {
+                assert_eq!(clip_counts(&h), [0], "{event}: nothing comes in");
+                h.app.redo();
+                h.frames(2);
+            }
+            "track deleted" => {
+                assert_eq!(clip_counts(&h), [0], "{event}");
+                h.app.undo();
+                h.frames(2);
+            }
+            "duplicated" => {
+                assert_eq!(clip_counts(&h), [0, 1, 0], "{event}: on the track it was put on");
+                h.app.undo();
+            }
+            _ => {}
+        }
+        assert_eq!(clip_counts(&h), [0, 1], "{event}: {}", h.app.status);
+        assert_eq!((places(&h), h.app.pending_placements.len()), (0, 0), "{event}: nothing waits");
+        if !["track deleted", "duplicated"].contains(&event) {
+            assert_eq!(hist_labels(&h), steps, "{event}: no step more or less");
+            h.app.redo();
+            assert_eq!((sess(&h).tracks[0].volume_db, clip_counts(&h)), (-3.0, vec![0, 1]), "{event}: Redo is still there");
+            h.app.undo();
+        }
+        h.app.undo();
+        assert_eq!(clip_counts(&h), [0], "{event}: one Undo takes track and clip");
+        h.app.redo();
+        assert_eq!(clip_counts(&h), [0, 1], "{event}: and Redo brings both");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #1053, #1054: the answer to the Sample Rate Mismatch question is in the insert's step too: no step comes,
+/// Redo stays, and with a missing, a broken and a refused file beside it nothing is left waiting.
+#[test]
+fn issue1054_an_answer_and_failed_files_keep_redo() {
+    let d = temp("answer1054");
+    for choice in 0..=3 {
+        let (mut h, _) = grouped(1, &[0], |_| ());
+        h.app.screenshot = None;
+        let rate = sess(&h).rate;
+        let paths = wav_files(&h, &d, 4, &|i| if i == 1 { rate / 2 } else { rate });
+        let (slow, go) = slow_file(&mut h, &paths[0]);
+        h.app.open_path(&paths[1]);
+        let other = h.app.file_at(&paths[1]).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(other));
+        let (broken, go_broken) = {
+            h.app.open_path(&paths[2]);
+            let id = h.app.file_at(&paths[2]).unwrap();
+            crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(id));
+            std::fs::write(&paths[2], b"not a wave file at all").unwrap();
+            let (go, gate) = std::sync::mpsc::channel();
+            h.app.imports.start_after(id, paths[2].clone(), gate);
+            (id, go)
+        };
+        let gone = h.app.add_offline(paths[3].clone(), rate);
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.app.place_files(&[slow, other, broken, gone], crate::app::NEW_TRACK, 0.0, false);
+        assert_eq!(ids(&h).len(), 4, "no track for the one that is offline");
+        h.app.session.as_mut().unwrap().tracks[0].volume_db = -3.0;
+        h.app.session_push("Track Volume");
+        h.app.undo();
+        let steps = hist_labels(&h);
+        asked(&mut h);
+        answer(&mut h, choice);
+        h.frames(2);
+        go_broken.send(()).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| !h.app.imports.is_pending(broken));
+        h.frames(2);
+        if matches!(h.app.dialog, Some(Dialog::Message(..))) {
+            h.app.cancel_dialog();
+        }
+        assert_eq!(clip_counts(&h), [0, 0, usize::from(choice > 0), 0], "answer {choice}, one still read: {}", h.app.status);
+        go.send(()).unwrap();
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        h.frames(2);
+        // (a session in the other file's format now: the slow one is asked about in its turn)
+        if choice == 2 {
+            asked(&mut h);
+            answer(&mut h, 3);
+            h.frames(2);
+        }
+        let want = vec![0, 1, usize::from(choice > 0), 0];
+        assert_eq!((clip_counts(&h), places(&h), h.app.pending_placements.len()), (want.clone(), 0, 0), "answer {choice}: {}", h.app.status);
+        assert_eq!(hist_labels(&h), steps, "answer {choice}: no step more or less");
+        h.app.redo();
+        assert_eq!((sess(&h).tracks[0].volume_db, clip_counts(&h)), (-3.0, want.clone()), "answer {choice}: Redo is still there");
+        h.app.undo();
+        h.app.undo();
+        assert_eq!(clip_counts(&h), [0], "answer {choice}: one Undo takes it all");
+        h.app.redo();
+        assert_eq!(clip_counts(&h), want, "answer {choice}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// ISSUES #1052: a file that goes in at once, or that was asked about, is selected on a track on screen only.
+#[test]
+fn issue1052_only_a_clip_on_screen_is_selected() {
+    let d = temp("sel1052");
+    for (off, asks) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (mut h, _) = grouped(2, &[0], |_| ());
+        h.app.screenshot = None;
+        let rate = sess(&h).rate;
+        let p = wav_files(&h, &d, 1, &|_| if asks { rate / 2 } else { rate }).remove(0);
+        h.app.open_path(&p);
+        crate::tests_app::frames_until(&mut h, 0, |h| h.app.imports.is_empty());
+        let file = h.app.file_at(&p).unwrap();
+        h.app.mode = crate::app::Mode::Multitrack;
+        if off && !asks {
+            h.app.session.as_mut().unwrap().tracks[1].hidden = true;
+        }
+        h.app.place_file(file, 1, 0.0);
+        if asks {
+            asked(&mut h);
+            h.app.session.as_mut().unwrap().tracks[1].hidden = off;
+            answer(&mut h, 3);
+        }
+        h.frames(2);
+        assert_eq!(clip_counts(&h), [0, 1]);
+        assert_eq!(sess(&h).selected_clip.is_some(), !off, "off screen {off}, asked {asks}");
+        press_keys(&mut h, egui::Key::Delete, Default::default());
+        h.frames(2);
+        assert_eq!(clip_counts(&h), [0, usize::from(off)], "off screen {off}, asked {asks}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

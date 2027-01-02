@@ -3313,3 +3313,200 @@ fn issue1016_a_plugin_that_goes_leaves_its_range() {
     s.tracks[0].auto.params[0].env.clear();
     assert_eq!((first_lane(&s).1, first_lane(&s).2), (1.0, 50.0));
 }
+
+/// A session in the app with a tone of 4 s on its one track, and `e` there with a lane on its `path`.
+fn lane_app(e: &Effect, path: &str, lane: &[(f64, f32)]) -> crate::tests_app::Harness {
+    let (lane, data) = lane_session(e, path, lane);
+    let mut h = crate::tests_app::Harness::new(true, true);
+    let (file, clip) = {
+        let c = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| &t.clips).next().expect("(a clip)");
+        (c.file_id, c.id)
+    };
+    h.app.file_mut(file).unwrap().data = data;
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks = lane.tracks;
+    s.tracks[0].clips = vec![crate::session::Clip::new(clip, file, "tone".into(), 0.0, 4.0)];
+    s.master = Default::default();
+    (s.master_db, s.rate) = (0.0, 48_000);
+    s.touch();
+    h
+}
+
+/// How far `x` is from `lane` at most between `from` and `to` seconds, in stretches of 5 ms, measured against
+/// its own level `at` a place where the lane is at 0 dB.
+fn off_lane(x: &[f32], lane: &[(f64, f32)], at: f64, (from, to): (f64, f64)) -> f32 {
+    let level = |t: f64| rms_db(&x[(t * 48_000.0) as usize..][..240]);
+    let whole = level(at);
+    let stretches = (from * 200.0) as usize..(to * 200.0) as usize;
+    stretches.map(|k| k as f64 * 0.005).map(|t| (level(t) - whole - crate::session::env_db(lane, t + 0.0025)).abs()).fold(0.0, f32::max)
+}
+
+/// ISSUES #1050: a bounce, a pre-rendered track and an export follow the same moving lane as playback does, a
+/// lane of the rack's output level too.
+#[test]
+fn issue1050_every_way_out_follows_a_lane() {
+    let lane = [(0.5, 0.0), (1.0, -30.0)];
+    for rack in [false, true] {
+        let mut h = lane_app(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &lane);
+        if rack {
+            let p = &mut h.app.session.as_mut().unwrap().tracks[0].auto.params[0];
+            (p.key, p.fx_name) = ("rack.out".into(), String::new());
+        }
+        let mut off = vec![];
+        let s = h.app.session.as_ref().unwrap();
+        let mix = s.snapshot(&|id| h.app.files.iter().find(|f| f.id == id).map(|f| f.data.clone()));
+        off.push(("export", off_lane(&crate::session::mixdown(&mix, 48_000, 0.0, 2.0).ch[0], &lane, 0.2, (0.5, 1.2))));
+        // playback
+        h.app.session.as_mut().unwrap().cursor = 0.0;
+        h.app.play();
+        let mut live = vec![];
+        while live.len() < 96_000 {
+            let mut e = h.app.engine.lock();
+            e.render(512);
+            live.extend_from_slice(&e.scratch[0][..512]);
+        }
+        h.app.stop();
+        off.push(("playback", off_lane(&live, &lane, 0.2, (0.5, 1.2))));
+        // pre-rendered
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].prerender = true;
+        let id = s.tracks[0].id;
+        s.touch();
+        h.app.finish_prerenders();
+        let pre: Vec<f32> = h.app.prerender[&id].range().chunks.iter().flat_map(|c| c[0].clone()).collect();
+        off.push(("pre-rendered", off_lane(&pre, &lane, 0.2, (0.5, 1.2))));
+        // bounced
+        h.app.session.as_mut().unwrap().selected_track = 0;
+        h.run("multitrack.bounce_track").expect("it starts");
+        crate::tests_app::wait_for(&mut h, &|h| h.app.extra.export_job.is_none());
+        let clip = h.app.session.as_ref().unwrap().tracks.last().unwrap().clips[0].file_id;
+        off.push(("bounced", off_lane(&h.app.file(clip).unwrap().data.ch[0], &lane, 0.2, (0.5, 1.2))));
+        println!("rack {rack}: {off:?}");
+        assert!(off.iter().all(|o| o.1 < 2.0), "dB off the lane (of the rack: {rack}): {off:?}");
+    }
+}
+
+/// ISSUES #1050: with an effect behind it that is heard late, the sound read ahead for that follows the lane too:
+/// an export's first moments are as playback's.
+#[test]
+#[ignore = "ISSUES #1050: an export's read-ahead takes a lane's value once for all of it"]
+fn issue1050_an_export_with_a_late_effect_follows_its_lane_from_the_start() {
+    let lane = [(0.0, 0.0), (0.15, -30.0)];
+    let mut bad = vec![];
+    for late in Effect::all_defaults() {
+        let latency = late.make(RATE).latency();
+        if latency < 1000 {
+            continue;
+        }
+        // (with the lane standing still they are the same)
+        let [flat, worst] = [&[(0.0, -6.0)][..], &lane[..]].map(|lane| {
+            let (mut s, data) = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", lane);
+            s.tracks[0].rack.push(EffectSlot::new(late.clone()));
+            let out = crate::session::mixdown(&s.snapshot(&|_| Some(data.clone())), 48_000, 0.0, 0.5).ch.remove(0);
+            // as playback starts: the lanes' values, then the read-ahead in blocks
+            let mut l = LiveLane::new(&s, &data);
+            l.cache.start_lanes(&l.mix, 0.0);
+            while !l.cache.preroll_step(&l.mix, RATE, 0.0, &mut l.tmp, &mut l.peaks, LiveLane::BLOCK) {}
+            let mut live = vec![];
+            while live.len() < out.len() {
+                l.block();
+                live.extend_from_slice(&l.out[0][..LiveLane::BLOCK]);
+            }
+            (0..40).map(|k| (rms_db(&out[k * 240..(k + 1) * 240]) - rms_db(&live[k * 240..(k + 1) * 240])).abs()).fold(0.0f32, f32::max)
+        });
+        println!("{}: {latency} samples late, {worst} dB from playback, {flat} with a still lane", late.name());
+        if worst > 2.0 {
+            bad.push((late.name().to_string(), latency, worst));
+        }
+    }
+    assert!(bad.is_empty(), "an export's first 0.2 s, dB from what is played: {bad:?}");
+}
+
+/// ISSUES #1051: Play with pre-roll and scrubbing start at the lane's value too, and an export does with a lane
+/// of a bus.
+#[test]
+fn issue1051_every_start_is_at_its_lanes_value() {
+    let lane = [(0.0, -30.0), (1.0, -30.0), (1.2, 0.0), (2.0, 0.0)];
+    let first = |h: &crate::tests_app::Harness| {
+        let mut e = h.app.engine.lock();
+        e.render(480);
+        rms_db(&e.scratch[0][..480])
+    };
+    let mut h = lane_app(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &lane);
+    h.app.session.as_mut().unwrap().cursor = 1.5;
+    h.app.play();
+    let whole = first(&h);
+    h.app.stop();
+    // a scrub: the first spot is where the effects start
+    let now = |h: &crate::tests_app::Harness| h.app.engine.with_cache(|c| *c.chains[0].1.playing_effects().next().expect("the slot").clone().num_mut("gain_db").unwrap());
+    assert_eq!(now(&h), 0.0);
+    h.app.scrub_to(Some(0.5));
+    let at = now(&h);
+    h.app.scrub_to(None);
+    assert_eq!(at, -30.0, "a scrub starts at the lane's value");
+    h.app.session.as_mut().unwrap().cursor = 1.5;
+    h.app.play();
+    first(&h);
+    h.app.stop();
+    // (played from 1.5 s, heard from 0.5 s)
+    h.app.prefs.preroll_s = 1.0;
+    h.app.session.as_mut().unwrap().cursor = 1.5;
+    h.app.play_with_roll();
+    let roll = first(&h) - whole;
+    h.app.stop();
+    assert!((roll + 30.0).abs() < 1.5, "with pre-roll the first 10 ms are at {roll} dB, the lane at -30");
+    // a bus with the lane, an export from the middle
+    let (mut s, data) = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &lane);
+    let b = s.add_bus();
+    s.tracks[0].io.output = crate::session::Session::bus_name_for(s.tracks[b].id);
+    s.tracks[b].rack = std::mem::take(&mut s.tracks[0].rack);
+    s.tracks[b].auto = std::mem::take(&mut s.tracks[0].auto);
+    let out = |a: f64| rms_db(&crate::session::mixdown(&s.snapshot(&|_| Some(data.clone())), 48_000, a, a + 0.5).ch[0][..240]);
+    let bus = out(0.5) - out(1.5);
+    assert!((bus + 30.0).abs() < 1.0, "the bus's first 5 ms are at {bus} dB, its lane at -30");
+}
+
+/// ISSUES #1049: a saved state that goes away (an undo) leaves a setting without a value at its default, as in a
+/// plug-in made afresh, not at what that state said.
+#[test]
+#[ignore = "ISSUES #1049: a state that goes away leaves the setting where the state had it"]
+fn issue1049_a_state_that_goes_leaves_the_default() {
+    use crate::dsp::Processor;
+    let _real = crate::tests::OnDrop(|| {
+        crate::plugins::KNOWN.with(|k| k.set(None));
+        crate::plugins::MAKE.with(|m| m.set(None));
+    });
+    Synth::there(false);
+    let (none, some) = (Synth::damaged(None).sanitized(), Synth::damaged(Some(vec![2])).sanitized());
+    Synth::there(true);
+    let Effect::Plugin { id, params, .. } = &none else { unreachable!() };
+    let mut live = crate::plugins::PluginProc::new(id, params, None, 48_000.0);
+    assert_eq!(live.param("cutoff"), Some(1.0));
+    assert!(live.update(&some));
+    assert_eq!(live.param("cutoff"), Some(0.2), "(its state's)");
+    assert!(live.update(&none));
+    assert_eq!(live.param("cutoff"), Some(1.0), "no state any more: the default");
+}
+
+/// ISSUES #1013: many keyframes far outside a small curve's range, one after another, leave it as it was drawn.
+#[test]
+fn issue1013_many_keyframes_far_out_keep_small_curves() {
+    use crate::curves::{Handles, eval};
+    let e = Effect::Plugin { id: "clap:synth".into(), name: "Synth".into(), params: vec![("cutoff".to_string(), 200.0)], state: None };
+    let keys: Vec<(f64, f32)> = (0..9).map(|k| (k as f64, 200.0 + (k % 3) as f32 * 20.0)).collect();
+    let mut s = lane_session(&e, "p.0", &keys).0;
+    let a = &mut s.tracks[0].auto;
+    (a.param, a.sel) = (2, a.params[0].key.clone());
+    let bent = Handles { on: true, broken: true, in_dt: -0.3, in_dv: 15.0, out_dt: 0.3, out_dv: 15.0, hold: false };
+    (a.params[0].min, a.params[0].max, a.params[0].hs) = (0.0, 500.0, vec![bent; 9]);
+    let drawn = (a.params[0].env.clone(), a.params[0].hs.clone());
+    let _known = cutoff_known();
+    for k in 0..30 {
+        crate::lanes::add_key(&mut s.tracks[0], 7.1 + k as f64 * 0.025, if k % 2 == 0 { 20_000.0 } else { 30.0 });
+    }
+    for s in [&s, &saved_and_opened(&s)] {
+        let now = s.tracks[0].auto.params[0].played();
+        let worst = (0..690).map(|k| k as f64 * 0.01).map(|t| (crate::session::env_db(&now, t) - eval(&drawn.0, &drawn.1, t, 0.0, false)).abs()).fold(0.0f32, f32::max);
+        assert!(worst < 1.0, "{worst} Hz from the curves as drawn");
+    }
+}

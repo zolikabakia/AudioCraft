@@ -1,24 +1,24 @@
 # AudioCraft: fixed issues
 
-Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUES(38).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
+Every issue that was fixed and checked. Open issues are in [ISSUES(32).md](ISSUES(32).md); the method is in [REVIEW.md](REVIEW.md). Each entry keeps the fix's date, commit and test; the full write-up (where, what happened, the fix) is in git history: `git log -p -S "### - [x] N." -- review/ REVIEW.md`.
 
-**On 2027-01-01: 1033 fixed**: 1005 numbered issues (41 High, 423 Medium, 541 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
+**On 2027-01-02: 1042 fixed**: 1014 numbered issues (41 High, 429 Medium, 544 Low), 25 fixes from the reviews before the numbered list, and 3 checks made on real hardware. Besides them, 11 issues were closed because the code they were in left the app ([below](#closed-because-the-code-is-gone-11)).
 
 | Category | High | Medium | Low | All |
 |---|---:|---:|---:|---:|
 | Audio engine | 14 | 54 | 56 | 124 |
 | Security and network | 2 | 24 | 43 | 69 |
-| MCP | 3 | 64 | 37 | 104 |
+| MCP | 3 | 65 | 38 | 106 |
 | Files: open, import, export | 9 | 81 | 83 | 173 |
-| Effects and plug-ins | 10 | 79 | 67 | 156 |
-| Interface | 1 | 93 | 105 | 199 |
+| Effects and plug-ins | 10 | 81 | 68 | 159 |
+| Interface | 1 | 96 | 106 | 203 |
 | Tests and startup | 1 | 12 | 96 | 109 |
 | Build and release | 0 | 12 | 20 | 32 |
 | CI | 1 | 3 | 7 | 11 |
 | Code quality | 0 | 0 | 21 | 21 |
 | Dependencies | 0 | 0 | 1 | 1 |
 | Missing features | 0 | 1 | 5 | 6 |
-| **All numbered** | **41** | **423** | **541** | **1005** |
+| **All numbered** | **41** | **429** | **544** | **1014** |
 | Before the numbered list | | | | 25 |
 | Checked on real hardware | | | | 3 |
 
@@ -1207,7 +1207,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 0.38.2: the rest is #815 (with #789) (fixed in the same version).
 - **Verified:** 2026-12-22, separate check (the review session, not the fixer) in a copy of main at `83633c40`: `own.iter().chain(handed)` → `own.iter()` (main.rs:666) fails `the_person_is_told_which_files_were_not_opened`; its rests #789 and #815 proven; the failure path in `main` by a read
 
-## MCP (104: 3 High, 64 Medium, 37 Low)
+## MCP (106: 3 High, 65 Medium, 38 Low)
 
 ### 202. `remove_track` retargets open plug-in editors to the next track (High)
 
@@ -1840,6 +1840,18 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Fixed:** 2027-01-01, 1.8.3: a setting named by its label becomes its key when the edit arrives, in the request itself, so it runs on the effect that had the name then; the Allow window says both. Test: `tests_script::issue1022_a_waiting_number_never_means_another`.
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: `issue1022_a_waiting_number_never_means_another`. names of busses and files: N3.
+
+### 985. An assistant's held clip edit is refused although its clip did not move (Low)
+
+- **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
+- **Fixed:** 2027-01-02, 1.8.4: a waiting script counts every slot of every track's rack too, and the pan and volume keyframes, groups and markers (`waiting::places_of_script`); the rule stands once, at the top of `src/waiting.rs`: all that an edit can depend on is settled when it comes in (`arrive`) and compared before it runs (`still_there`). Test: `tests_script::issue985_a_waiting_script_counts_effects`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes: `issue985_a_waiting_script_counts_effects` for the slots; for the keyframes, groups and markers the new test `issue985_a_script_counts_points_groups_and_markers`. Names in a script: see #1048.
+
+### 1031. An assistant that rewrites an envelope and then curves one of its keyframes is refused (Medium)
+
+- **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
+- **Fixed:** 2027-01-02, 1.8.4: a number that counted nothing is for what an edit ahead made, never for what was there before and only moved to that number (`was_there`); the rule stands once, at the top of `src/waiting.rs`: all that an edit can depend on is settled when it comes in (`arrive`) and compared before it runs (`still_there`). Test: `tests_script::issue1031_a_number_that_something_moved_to_is_not_new`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes: `issue1031_a_number_that_something_moved_to_is_not_new`, and the new tests `issue1031_a_clip_or_an_effect_that_moved_is_not_new` and `issue1031_a_keyframe_that_moved_is_not_new`.
 
 ## Files: open, import, export (173: 9 High, 81 Medium, 83 Low)
 
@@ -2920,7 +2932,7 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 1.0.4: the rest is #877 (`start_files`, tested directly).
 - **Verified:** 2026-12-24, separate check (the review session, not the fixer) in a copy of main at `479dcba2`: in `start_files` (app.rs:6160-6168) taking `none` before the system queue is added fails issue875's test at tests_review.rs:12521; app.rs:1519/1530 use that value (read)
 
-## Effects and plug-ins (156: 10 High, 79 Medium, 67 Low)
+## Effects and plug-ins (159: 10 High, 81 Medium, 68 Low)
 
 ### 118. A plug-in editor saves its state into another slot (High)
 
@@ -3874,7 +3886,25 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Fixed:** 2027-01-01, 1.8.3: when a session opens, and after a scan for plug-ins, the plug-in says with its saved state loaded what such a setting is, and that value takes the mark's place, in the undo steps too, without an undo step or the unsaved mark (`plugins::settle`, `App::scan_plugins`). While the plug-in is missing the value is unknown: no line in the lane, Add is greyed out, and the assistant and scripts get none. Test: `tests_fxcraft::issue1042_a_damaged_setting_is_what_its_plugin_plays`.
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue1042_a_damaged_setting_is_what_its_plugin_plays. 6 parts; new issue1042_a_scan_settles_every_rack_and_session covers the Master's and clips' racks, a parked session and undo steps.
 
-## Interface (199: 1 High, 93 Medium, 105 Low)
+### 921. Several effect knobs go past what craft plays (Medium)
+
+- **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
+- **Fixed:** 2027-01-02, 1.8.4: the Parametric Equalizer plays its gain up to +40 dB; Chorus/Flanger Speed and the Analog Delay's time end where craft's effects do (`fxcraft::least`), and a lower stored value is said in the dialog. Tests: `tests_fxcraft::issue921_no_knobs_end_is_left_out_without_a_word`, `issue921_the_dialogs_knobs_stop_where_craft_does`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes, for each of its four parts (EQ gain, the notes, the Speed and the Delay knob): `issue921_no_knobs_end_is_left_out_without_a_word`, `issue921_the_dialogs_knobs_stop_where_craft_does`.
+
+### 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
+
+- **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
+- **Fixed:** 2027-01-02, 1.8.4: each stretch of a lane is stored as finely as its own curve asks for (`curves::lane_tolerance`: 0.002 of what the curve spans, no more than that of the range), so the range no longer matters. Tests: `tests_fxcraft::issue1013_a_wider_range_keeps_a_small_curve`, `issue1013_a_keyframe_changes_nothing_beside_it` (measured against the range from before the keyframe now).
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes (237.5 Hz became 200): `issue1013_a_wider_range_keeps_a_small_curve` and the new test `issue1013_many_keyframes_far_out_keep_small_curves`. The finer tolerance in `settle_lane` is read only: no test notices it.
+
+### 1051. An effect starts at its knob's value and glides to its lane's, so a quiet start is loud for a moment (Low)
+
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Fixed:** 2027-01-02, 1.8.4: an export's effects are made with their lanes' values at its start (`ChainCache::sync_from`), and playback sets them before its first block (`ChainCache::start_lanes`, from Play, Play with pre-roll, scrubbing and a flush that was owed). Tests: `tests_fxcraft::issue1051_an_export_starts_at_its_lanes_value`, `issue1051_playback_starts_at_its_lanes_value`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: each of the five callers (export, Play, pre-roll, scrub, owed flush) undone by itself fails a test, with the fix they pass; new tests `issue1051_every_start_is_at_its_lanes_value`, `tests_review::issue1051_an_owed_flush_starts_at_the_lanes_value`.
+
+## Interface (203: 1 High, 96 Medium, 106 Low)
 
 ### 537. OK in New Audio File closes the other open files without asking, losing unsaved edits (High)
 
@@ -5087,6 +5117,30 @@ Every issue that was fixed and checked. Open issues are in [ISSUES(38).md](ISSUE
 - **Found:** 2026-12-31, commit `e4f77a5c` (medium `/code-review`, cycle 7: 1.7.6's fixes)
 - **Fixed:** 2026-12-31, 1.7.7: the question holds the waiting file it is about, and the separate `asked` mark is gone: a file whose question closes without an answer is left out right there (`App::closed_unanswered`). Test: `tests_groups::issue993_a_cancelled_question_is_over` (Escape, and closed by AudioCraft).
 - **Verified:** 2027-01-01, separate check (the review session, not the fixer) in a copy of main at `d75881b24`: undone at its call site its test fails, with it it passes: issue993_... (2 parts: cancel_dialog, the dialog's own close).
+
+### 1045. Four more invisible characters are not shown as escapes (Low)
+
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Fixed:** 2027-01-02, 1.8.4: U+1BCA0 to U+1BCA3 are hidden characters too; the list was compared with all of Unicode's `Default_Ignorable_Code_Point`, and no other one is missing. Test: `tests_script_window::issue910_every_invisible_character_shows`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes: `issue910_every_invisible_character_shows`. The list was compared with Unicode's from memory, not with the Unicode file.
+
+### 1052. Delete can remove a late file's clip on a folded or hidden track, unseen (Medium)
+
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Fixed:** 2027-01-02, 1.8.4: a file that comes in selects nothing; one that goes in at once, or that the person just answered for, is selected only if its track is on screen (`App::select_placed`). Test: `tests_groups::issue943_a_late_file_off_screen_is_not_selected`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes, at once and after the question: new test `issue1052_only_a_clip_on_screen_is_selected`.
+
+### 1053. A file that comes in while a clip is dragged splits the drag's Undo (Medium)
+
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Fixed:** 2027-01-02, 1.8.4: a file still being read has its place in the insert's own step (`Track::coming`) and takes it in the session and in every undo step that has it (`App::take_place`); coming in makes no step. Tests: `tests_groups::issue961_a_late_file_leaves_a_drag_one_step`, `issue1053_a_late_file_leaves_a_held_fader_one_step`.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes, for a dragged clip and a held fader: `issue961_a_late_file_leaves_a_drag_one_step`.
+
+### 1054. A file that comes in cuts off Redo (Medium)
+
+- **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
+- **Fixed:** 2027-01-02, 1.8.4: with #1053. Test: `tests_groups::issue979_a_late_file_keeps_redo`. The tests of #982 and #962 asked for a separate step for a late file; they ask for the insert's one step now.
+- **Verified:** 2027-01-02, separate check (the review session, not the fixer) in a copy of main at `031fbc04f`: undone at its call site its test fails, with it it passes: new tests `issue1054_a_late_file_through_save_sessions_undo_and_redo` and `issue1054_an_answer_and_failed_files_keep_redo`.
 
 ## Tests and startup (109: 1 High, 12 Medium, 96 Low)
 

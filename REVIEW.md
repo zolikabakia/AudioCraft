@@ -7,7 +7,7 @@ at commit `76a2b79`. Items 14-181 come from a second, part-by-part reading of `s
 
 Issues are kept in two lists, each with its own counts:
 
-- **[ISSUES(38).md](ISSUES(38).md):** every open issue (code review findings, unfinished fixes, missing
+- **[ISSUES(32).md](ISSUES(32).md):** every open issue (code review findings, unfinished fixes, missing
   features, checks still to make on real hardware), grouped by category and priority, each in full. The number in its name is
   how many issues are open: the file is renamed (`git mv`) whenever that number changes.
 - **[FIXED.md](FIXED.md):** every issue that was fixed and checked, with its fix's date, commit and
@@ -220,6 +220,8 @@ Cycle 11, 2027-01-01: two medium reviews of 1.8.1's fixes (`81ee96588..0c241d045
 Cycle 12, 2027-01-01: two medium reviews of 1.8.2's fixes (`782b6b5f3..b7d5a193a`), assistant, keys and checks (#1031-#1038) and damaged sessions and keyframes (#1039-#1042): 12 new, none High; five of them are what an assistant's waiting edit means. #1013, #1021, #1022, #1023, #1026, #1027 and #1029 go back to fixed in part. 179 on the list. Fix run 1.8.3 (`1ce0fcdd7`): all twelve and the seven that came back set to Fixed, not validated yet (#1021 and #1033 not tried on a real Linux keyboard). Windows 1352 passed as the builder reported (the loopback tests the firewall blocks were skipped), Linux 1373 passed, clippy clean, comparison renders identical to 1.8.2; the stress test was run three times for each version and its differences are noise (64 tracks with 10 effects: 0.99x, 1.34x and 1.31x headroom against 1.02x, 1.41x and 0.97x). 179 on the list: 8 open, 12 fixed in part, 159 fixed and waiting for validation. No more code reviews after this one (the person's decision): next the fixes are validated, then the builder fixes what is left.
 
 Validation, 2027-01-01, of 1.8.3 (`d75881b24`), by checkers that made none of the fixes, each fix undone at its call site in a separate copy: parts A (scripts and the Allow window, 32) and B (audio engine and effects, 32): 63 proven and moved to FIXED.md, 13 of them with a new test; #921 in part. New, found on the way: #1043-#1045. Parts C (waiting edits and keys, 26), D (automation lanes and curves, 33) and E (tracks, files and tests, 36): 90 proven, 9 of them with a new test; #985, #1013, #1031, #1036 and #1037 in part; new: #1046-#1054. In all 153 of 159 proven, and 17 tests in the code, ignored until their issue is fixed, show what is missing. 38 on the list: 20 open, 18 fixed in part.
+
+Validation, 2027-01-02, of 1.8.4 (`031fbc04f`, its 18 fixes), the same way, by two checkers: all 18 hold for the failure they were made for. 9 proven and moved to FIXED.md (#921, #985, #1013, #1031, #1045, #1051-#1054), 9 in part (#1036, #1037, #1043, #1044, #1046-#1050: gaps beside what was fixed; #1049's is new in 1.8.4). New, found on the way: #1055-#1057, the same in 1.8.3. 12 new tests, and 11 more, ignored until their issue is fixed, show what is missing. 37 exports without moving effect lanes are bit for bit the same with all fixes on and undone. 32 on the list: 11 open, 21 fixed in part.
 
 When a part's `/code-review` has run and its findings are in ISSUES(N).md, write its date and
 item numbers in the Status column.

@@ -12255,6 +12255,28 @@ fn issue852_the_waker_makes_the_owed_flush_without_a_frame() {
     assert!(!s.flush_owed() && loud > 0.0 && s.pos > 1.0, "playback goes on from the new place: owed {}, peak {loud}, at {}", s.flush_owed(), s.pos);
 }
 
+/// ISSUES #1051: a flush that was owed (a seek during a stall) leaves the effects at their lanes' values at the
+/// new place, before its first block is heard.
+#[test]
+fn issue1051_an_owed_flush_starts_at_the_lanes_value() {
+    let (mut mix, rate) = pool_session(16);
+    let t = &mut mix.tracks[0];
+    t.rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: 0.0 })];
+    t.extra.fx = vec![(0, "Amplify".into(), "gain_db".into(), vec![(2.0, -30.0), (3.0, 0.0)])];
+    let e = crate::engine::Engine::new();
+    play_mix(&mut e.lock(), mix, rate, 10.0);
+    e.lock().pos = 5.0;
+    std::thread::sleep(Duration::from_millis(30));
+    late_engine_block(&mut e.lock(), HOLD_MS);
+    e.start_effects(1.0, true, |s| s.pos = 1.0);
+    assert!(e.lock().flush_owed(), "(the workers are late)");
+    hold(e.lock().cache_mut(), 0);
+    workers_finish(e.lock().cache_mut());
+    e.catch_up_owed();
+    let at = e.with_cache(|c| *c.chains[0].1.playing_effects().next().expect("the slot").clone().num_mut("gain_db").expect("a number"));
+    assert_eq!(at, -30.0);
+}
+
 /// The engine playing a pooled session with its workers late (held `HOLD_MS` on each track).
 fn stalled_engine() -> crate::engine::Engine {
     let (mix, rate) = pool_session(16);

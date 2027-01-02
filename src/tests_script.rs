@@ -2,7 +2,7 @@
 //! assistant's tools, and every example of docs/SCRIPTING.md.
 
 use crate::script::RunOpts;
-use crate::session::{Clip, Session};
+use crate::session::{Clip, Marker, Session};
 use crate::tests_app::Harness;
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -2619,4 +2619,472 @@ fn issue1035_a_name_means_what_it_meant() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+// (the tests from here on show what is still wrong in 1.8.4, and what is right beside it)
+
+/// Send command `id` while five_tracks' session (or the open file) is set up by `set`; `ask`: the window comes up,
+/// else it is held. Then the person does `change`, and it gets its turn. Its answer ("": it changed nothing), and
+/// the app.
+fn waits_while(ask: bool, id: &str, set: impl Fn(&mut crate::app::App), change: impl Fn(&mut crate::app::App)) -> (Harness, String, String) {
+    let mut h = five_tracks();
+    h.app.mode = crate::app::Mode::Multitrack;
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks.iter_mut().enumerate().for_each(|(i, t)| if !t.bus { t.name = format!("Track {}", i + 1) });
+    (s.selected_track, s.cursor) = (2, 5.5);
+    set(&mut h.app);
+    h.app.session_push("Set up");
+    let w = Wire::new(&mut h, 2, ask);
+    let ctx = h.ctx.clone();
+    let msg = request("run_command", &json!({"id": id}));
+    let (reply, a) = std::sync::mpsc::channel();
+    let req = crate::mcp::McpRequest { msg, reply, arrived: Instant::now() };
+    let mut what = String::new();
+    if ask {
+        w.0.send(req).unwrap();
+        w.service(&mut h);
+        what = h.app.mcp.pending.front().map(|p| p.what.clone()).unwrap_or_default();
+    } else {
+        h.app.hold_edit(req, Instant::now());
+    }
+    change(&mut h.app);
+    let content = |h: &Harness| (sess(h).content_fp(), h.app.cur().map(|f| (std::sync::Arc::as_ptr(&f.data) as usize, f.markers.len(), f.rack.len())));
+    let before = content(&h);
+    w.service(&mut h);
+    if ask {
+        h.app.mcp_decide(1, &ctx);
+    }
+    finish(&mut h);
+    let said = text_of(&a);
+    assert!(!said.contains("ask again") || content(&h) == before, "{id}: refused, so nothing changes");
+    let said = if said.contains("ask again") || content(&h) != before { said } else { String::new() };
+    (h, said, what)
+}
+
+/// The first open file in the Waveform editor, 1 s of a tone.
+fn open_tone(a: &mut crate::app::App) {
+    let d = crate::dsp::gen_tone(48_000, 2, 1.0, 200.0, crate::dsp::Wave::Sine, -6.0);
+    let id = a.add_file("tone.wav".into(), None, d, 32, true, "New File");
+    (a.mode, a.current) = (crate::app::Mode::Waveform, Some(id));
+}
+
+/// ISSUES #1046: a command is refused when the person changed anything it works on, also what `commands::uses`
+/// does not name.
+#[test]
+#[ignore = "ISSUES #1046: fails in 1.8.4"]
+fn issue1046_nothing_a_command_works_on_is_left_out() {
+    use crate::app::App;
+    use crate::spectral::SpecShape;
+    type Do = fn(&mut App);
+    fn s(a: &mut App) -> &mut Session {
+        a.session.as_mut().unwrap()
+    }
+    fn f(a: &mut App) -> &mut crate::app::AudioFile {
+        a.cur_mut().unwrap()
+    }
+    let one_clip: Do = |a| { let s = s(a); s.selected_clips = vec![s.tracks[0].clips[1].id]; s.selected_clip = Some(s.tracks[0].clips[1].id) };
+    let two_clips: Do = |a| { let s = s(a); s.selected_clips = vec![s.tracks[0].clips[0].id, s.tracks[0].clips[1].id]; s.selected_clip = Some(s.tracks[0].clips[1].id) };
+    let other_active: Do = |a| { let s = s(a); s.selected_clip = Some(s.tracks[0].clips[0].id) };
+    let sound: Do = |a| {
+        let d = crate::dsp::gen_tone(48_000, 2, 3.0, 200.0, crate::dsp::Wave::Sine, -6.0);
+        let quiet = crate::dsp::gen_tone(48_000, 2, 3.0, 200.0, crate::dsp::Wave::Sine, -20.0);
+        let ids = [a.add_file("loud.wav".into(), None, d, 32, true, "New File"), a.add_file("quiet.wav".into(), None, quiet, 32, true, "New File")];
+        a.mode = crate::app::Mode::Multitrack;
+        let s = s(a);
+        for (i, c) in s.tracks[0].clips.iter_mut().enumerate() {
+            c.file_id = ids[i % 2];
+        }
+        s.tracks[2].clips = s.tracks[0].clips.clone();
+        for k in 0..3 {
+            s.tracks[2].clips[k].id = s.id();
+        }
+    };
+    let pick_track: Do = |a| { let s = s(a); s.picked_tracks = vec![s.tracks[3].id] };
+    let gap: Do = |a| { let s = s(a); s.selected_gaps = vec![crate::session::GapSel { trk: s.tracks[0].id, a: 2.0, b: 5.0 }] };
+    let gap2: Do = |a| { let s = s(a); s.selected_gaps = vec![crate::session::GapSel { trk: s.tracks[0].id, a: 7.0, b: 10.0 }] };
+    let track: Do = |a| s(a).selected_track = 0;
+    let markers: Do = |a| s(a).markers = vec![Marker { name: "Mine".into(), time: 7.0, duration: 0.0 }];
+    let marker: Do = |a| s(a).markers.push(Marker { name: "The Person's".into(), time: 5.6, duration: 0.0 });
+    let marker_moved: Do = |a| s(a).markers[0].time = 6.0;
+    let tone: Do = |a| { open_tone(a); f(a).selection = Some((0.2, 0.4)); f(a).cursor = 0.1; f(a).rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -6.0 })] };
+    let spec: Do = |a| { open_tone(a); f(a).spec_sel = Some(SpecShape::Rect { t0: 0.2, t1: 0.6, f0: 100.0, f1: 1000.0 }) };
+    let file_time: Do = |a| f(a).selection = Some((0.5, 0.9));
+    let other_spec: Do = |a| f(a).spec_sel = Some(SpecShape::Rect { t0: 0.7, t1: 0.9, f0: 100.0, f1: 1000.0 });
+    let channel: Do = |a| f(a).enabled_ch = vec![false, true];
+    let grouped: Do = |a| { let s = s(a); let ids = [s.tracks[0].id, s.tracks[2].id]; s.group_tracks(&[ids[0]]); s.group_tracks(&[ids[1]]); };
+    let regrouped: Do = |a| { let s = s(a); let g = s.tracks[0].group; let i = s.selected_track; s.tracks[i].group = g; };
+    let fx: Do = |a| { let e = || crate::dsp::EffectSlot::new(crate::dsp::Effect::all_defaults().into_iter().find(crate::fxextra::has_extra).unwrap()); s(a).tracks[2].rack = vec![e(), e()]; a.rack_selected = Some(0) };
+    let fx_window: Do = |a| a.rack_window = Some((crate::rack::RackTarget::Track(2), 1));
+    let cases: [(&str, &str, Do, Do); 17] = [
+        ("selected track", "clip.match_loudness", sound, track),
+        ("picked tracks", "edit.delete", one_clip, pick_track),
+        ("empty space", "edit.delete", gap, gap2),
+        ("empty space", "edit.ripple_delete", gap, gap2),
+        ("empty space", "edit.ripple_delete_clips", gap, gap2),
+        ("active clip", "clip.duplicate", two_clips, other_active),
+        ("active clip", "edit.cut", two_clips, other_active),
+        ("markers", "marker.delete", markers, marker),
+        ("markers", "clip.split_markers", markers, marker_moved),
+        ("time in a file", "marker.add", tone, file_time),
+        ("time in a file", "rack.apply", tone, file_time),
+        ("time in a file", "process.invert", tone, file_time),
+        ("channels", "process.invert", tone, channel),
+        ("frequencies", "spectral.silence", spec, other_spec),
+        ("frequencies", "edit.delete", spec, other_spec),
+        ("the track's group", "track.ungroup", grouped, regrouped),
+        ("the effect's window", "rack.use_extra_version", fx, fx_window),
+    ];
+    let mut wrong = vec![];
+    for (what, id, set, change) in cases {
+        for ask in [false, true] {
+            let (_, said, asked) = waits_while(ask, id, set, change);
+            assert!(!said.is_empty(), "{id}, {what}: it would change something");
+            if !said.contains("ask again") {
+                wrong.push(format!("{id}, {what}, ask {ask}: {said} | {asked}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "run on something else than they were sent for:\n{}", wrong.join("\n"));
+}
+
+/// ISSUES #1046: what a command does not use refuses nothing.
+#[test]
+#[ignore = "ISSUES #1046: fails in 1.8.4"]
+fn issue1046_what_a_command_leaves_alone_refuses_nothing() {
+    use crate::app::App;
+    type Do = fn(&mut App);
+    let time: Do = |a| a.session.as_mut().unwrap().selection = Some((5.2, 6.5));
+    let playhead: Do = |a| a.session.as_mut().unwrap().cursor = 6.5;
+    let track: Do = |a| a.session.as_mut().unwrap().selected_track = 1;
+    let clip: Do = |a| { let s = a.session.as_mut().unwrap(); s.selected_clip = Some(s.tracks[0].clips[0].id); s.selected_clips = vec![s.tracks[0].clips[0].id] };
+    let mut wrong = vec![];
+    for (id, name, change) in [
+        ("edit.ripple_delete_time", "playhead", playhead),
+        ("multitrack.bounce_selection", "playhead", playhead),
+        ("multitrack.bounce_selection", "track", track),
+        ("multitrack.bounce_track", "clip", clip),
+        ("clip.duplicate", "playhead", playhead),
+        ("clip.duplicate", "time", time),
+        ("clip.trim_start", "time", time),
+        ("clip.trim_selection", "playhead", playhead),
+        ("clip.split", "time", time),
+        ("clip.split_markers", "playhead", playhead),
+        ("clip.split_markers", "clip", clip),
+        ("edit.delete", "time", time),
+        ("edit.delete", "playhead", playhead),
+        ("edit.paste", "time", time),
+        ("marker.add", "time", time),
+        ("track.mute_all", "playhead", playhead),
+        ("clip.mute", "time", time),
+    ] {
+        for ask in [false, true] {
+            let set = |a: &mut App| {
+                let s = a.session.as_mut().unwrap();
+                let c = s.tracks[0].clips[1].id;
+                (s.selected_clip, s.selected_clips, s.selection) = (Some(c), vec![c], Some((5.2, 6.0)));
+                s.markers = vec![Marker { name: "M".into(), time: 6.0, duration: 0.0 }];
+                a.clip_clipboard = Some(a.session.as_ref().unwrap().tracks[0].clips[0].clone());
+            };
+            let (_, said, _) = waits_while(ask, id, set, change);
+            if said.contains("ask again") || said.contains("changed while") {
+                wrong.push(format!("{id}, {name}, ask {ask}: {said}"));
+            }
+        }
+    }
+    // (while a file plays its playhead moves all the time)
+    for id in ["process.invert", "edit.crop"] {
+        let set = |a: &mut App| {
+            open_tone(a);
+            a.cur_mut().unwrap().selection = Some((0.2, 0.4));
+        };
+        for ask in [false, true] {
+            let (_, said, _) = waits_while(ask, id, set, |a| a.cur_mut().unwrap().cursor = 0.7);
+            if said.contains("ask again") {
+                wrong.push(format!("{id} in a file, playhead, ask {ask}: {said}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "refused without need:\n{}", wrong.join("\n"));
+}
+
+/// ISSUES #1036: a bounce makes its track once it is rendered: an edit sent for that track is not for the next one.
+#[test]
+#[ignore = "ISSUES #1036: fails in 1.8.4"]
+fn issue1036_a_bounce_that_still_renders_has_made_nothing_yet() {
+    let mut wrong = vec![];
+    for id in ["multitrack.bounce_track", "multitrack.bounce_selection"] {
+        let mut h = Harness::new(true, true);
+        h.app.mode = crate::app::Mode::Multitrack;
+        let s = h.app.session.as_mut().unwrap();
+        (s.selected_track, s.selection) = (0, Some((0.0, 1.0)));
+        let n = s.tracks.len();
+        let w = Wire::new(&mut h, 2, false);
+        let a = round(&w, &mut h, &[request("run_command", &json!({"id": id})), request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": n, "volume_db": -20}))]);
+        assert!(text_of(&a[0]).starts_with("ran"));
+        crate::tests_app::wait_for(&mut h, &|h| h.app.extra.export_job.is_none());
+        h.frames(2);
+        if sess(&h).tracks.iter().any(|t| t.name == "FX" && t.volume_db != 0.0) {
+            wrong.push((id, text_of(&a[2])));
+        }
+    }
+    assert!(wrong.is_empty(), "FX got what was meant for the bounce: {wrong:?}");
+}
+
+/// ISSUES #1036: the same when the person stops the script, and when the Script window's own script is run.
+#[test]
+fn issue1036_a_stopped_script_makes_nothing() {
+    let code = "local n = 0 for i = 1, 3000000 do n = n + i % 7 end session.add_track('Vox')";
+    for (how, stopped) in [("run_script", true), ("script.run", true), ("script.run", false)] {
+        let mut h = five_tracks();
+        h.app.mode = crate::app::Mode::Multitrack;
+        h.app.extra.script_doc.text = code.into();
+        let w = Wire::new(&mut h, 2, false);
+        let first = if how == "run_script" { request(how, &json!({"code": code})) } else { request("run_command", &json!({"id": how})) };
+        let a = round(&w, &mut h, &[first, request("add_track", &json!({"name": "FX"})), request("set_track", &json!({"track": 5, "volume_db": -20}))]);
+        assert!(h.app.extra.script.is_some() && sess(&h).tracks.len() == 5);
+        if stopped {
+            h.app.script_stop();
+        }
+        finish(&mut h);
+        h.frames(1);
+        let left: Vec<_> = sess(&h).tracks[5..].iter().map(|t| (t.name.as_str(), t.volume_db)).collect();
+        assert_eq!(left, if stopped { vec![("FX", 0.0)] } else { vec![("Vox", -20.0), ("FX", 0.0)] }, "{how}: {}", text_of(&a[2]));
+        assert!(h.app.mcp.line.is_empty() && h.app.mcp.held.is_empty());
+    }
+}
+
+/// ISSUES #1031: the same for a clip and an effect that only moved to the number.
+#[test]
+fn issue1031_a_clip_or_an_effect_that_moved_is_not_new() {
+    let amp = |g: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: g });
+    let mut h = five_tracks();
+    h.app.mode = crate::app::Mode::Multitrack;
+    let s = h.app.session.as_mut().unwrap();
+    (s.selected_track, s.selected_clip) = (0, Some(s.tracks[0].clips[0].id));
+    s.tracks[0].rack = vec![amp(1.0), amp(2.0)];
+    h.app.extra.fx_clipboard = vec![amp(3.0)];
+    h.app.rack_selected = Some(0);
+    h.app.session_push("Set up");
+    let w = Wire::new(&mut h, 2, false);
+    let a = round(&w, &mut h, &[request("run_command", &json!({"id": "clip.duplicate"})), request("set_clip", &json!({"track": 0, "clip": 3, "gain_db": -9}))]);
+    assert!(text_of(&a[0]).starts_with("ran"));
+    let vocals = sess(&h).tracks[0].clips.iter().find(|c| c.name == "Vocals").unwrap();
+    assert_eq!(vocals.gain_db, 0.0, "{}", text_of(&a[1]));
+    let a = round(&w, &mut h, &[request("run_command", &json!({"id": "rack.paste_effects"})), request("set_effect", &json!({"track": 0, "slot": 2, "mix": 0.25}))]);
+    assert!(text_of(&a[0]).starts_with("ran"));
+    assert_eq!(sess(&h).tracks[0].rack.len(), 3);
+    assert!(sess(&h).tracks[0].rack.iter().all(|e| e.mix == 1.0), "{}", text_of(&a[1]));
+}
+
+/// ISSUES #1047: in the Waveform editor too.
+#[test]
+fn issue1047_a_waiting_undo_in_a_file_takes_back_no_step_of_the_persons() {
+    let mut wrong = vec![];
+    for (what, id) in [("process", "edit.undo"), ("undo", "edit.redo"), ("nothing", "edit.undo")] {
+        for ask in [false, true] {
+            let set = |a: &mut crate::app::App| {
+                open_tone(a);
+                a.process("Invert", crate::dsp::invert);
+                a.process("Reverse", crate::dsp::reverse);
+                if id == "edit.redo" {
+                    a.undo();
+                }
+            };
+            let change = |a: &mut crate::app::App| match what {
+                "process" => a.process("Silence", crate::dsp::silence),
+                "undo" => a.undo(),
+                _ => {}
+            };
+            let (_, said, asked) = waits_while(ask, id, set, change);
+            if said.contains("ask again") == (what == "nothing") {
+                wrong.push(format!("{id}, {what}, ask {ask}: {said} | {asked}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the person's own step is taken back (or nothing is):\n{}", wrong.join("\n"));
+}
+
+/// ISSUES #1048: every name an edit gives: a script's track, and the group set_track puts a track in.
+#[test]
+#[ignore = "ISSUES #1048: fails in 1.8.4"]
+fn issue1048_a_scripts_names_mean_what_they_meant() {
+    let mut wrong = vec![];
+    for (what, tool, args) in [
+        ("track", "run_script", json!({"code": "session.track('Vocals').mute = true"})),
+        ("bus", "run_script", json!({"code": "session.track(1).output = 'Reverb'"})),
+        ("group", "run_script", json!({"code": "session.group('Low').mute = true"})),
+        ("group", "set_track", json!({"track": 2, "group": "Low"})),
+    ] {
+        let mut h = five_tracks();
+        let s = h.app.session.as_mut().unwrap();
+        s.add_bus();
+        let (one, two) = (s.tracks[0].id, s.tracks[1].id);
+        let (g1, g2) = (s.group_tracks(&[one]).unwrap(), s.group_tracks(&[two]).unwrap());
+        for g in s.track_groups.iter_mut() {
+            g.name = if g.id == g1 { "Low".into() } else { "High".into() };
+        }
+        h.app.session_push("Set up");
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let a = w.call(&mut h, tool, args.clone());
+        let s = h.app.session.as_mut().unwrap();
+        match what {
+            "track" => {
+                let i = s.tracks.iter().position(|t| t.name == "Vocals").unwrap();
+                (s.tracks[i].name, s.tracks[0].name) = ("Old".into(), "Vocals".into());
+            }
+            "bus" => {
+                let b: Vec<usize> = (0..s.tracks.len()).filter(|i| s.tracks[*i].bus).collect();
+                (s.tracks[b[0]].name, s.tracks[b[1]].name) = ("Old".into(), "Reverb".into());
+            }
+            _ => s.track_groups.iter_mut().for_each(|g| g.name = if g.id == g2 { "Low".into() } else { "Old".into() }),
+        }
+        h.app.session_push("The Person");
+        let before = sess(&h).content_fp();
+        h.app.mcp_decide(1, &ctx);
+        finish(&mut h);
+        if sess(&h).content_fp() != before {
+            wrong.push(format!("{tool}, {what}: {}", text_of(&a)));
+        }
+    }
+    assert!(wrong.is_empty(), "another one has the name by now:\n{}", wrong.join("\n"));
+}
+
+/// ISSUES #1048: the assistant's own edits ahead may give a name to another bus: it then means that one.
+#[test]
+#[ignore = "ISSUES #1048: fails in 1.8.4"]
+fn issue1048_a_name_the_edits_ahead_gave_means_the_new_one() {
+    let mut h = five_tracks();
+    let w = Wire::new(&mut h, 2, false);
+    let bus = sess(&h).tracks.iter().position(|t| t.name == "Reverb").unwrap();
+    let a = round(&w, &mut h, &[request("set_track", &json!({"track": bus, "name": "Old"})), request("add_bus", &json!({"name": "Reverb"})), request("set_routing", &json!({"track": 0, "output": "Reverb"}))]);
+    let s = sess(&h);
+    assert_eq!(s.route_label(&s.tracks[0].io.output), "Reverb", "{}", text_of(&a[2]));
+}
+
+/// ISSUES #1043: a script that puts the playhead back while it plays moves what plays too, as set_playhead does.
+#[test]
+#[ignore = "ISSUES #1043: fails in 1.8.4"]
+fn issue1043_the_playhead_set_while_playing_moves_what_plays() {
+    let mut h = harness();
+    h.app.mode = crate::app::Mode::Multitrack;
+    h.app.script_start("session.set_playhead(0)", opts("Back"), "Back".into()).map_err(|r| r.error).expect("starts");
+    h.app.session.as_mut().unwrap().cursor = 12.5;
+    {
+        let mut e = h.app.engine.lock();
+        (e.playing, e.pos) = (true, 12.5);
+    }
+    finish(&mut h);
+    h.frames(1);
+    h.app.engine.lock().playing = false;
+    assert!(sess(&h).cursor < 1.0, "it is back at {} s", sess(&h).cursor);
+    assert!(h.app.extra.script_last.as_ref().is_some_and(|r| r.applied), "the script says it did");
+}
+
+/// ISSUES #1044: the window says "as" a name only where the script gets it: lines put into it leave its name.
+#[test]
+#[ignore = "ISSUES #1044: fails in 1.8.4"]
+fn issue1044_the_name_shown_is_the_name_given() {
+    for (args, renamed) in [
+        (json!({"text": "print(2)", "version": 0, "name": "Verse"}), true),
+        (json!({"text": "print(2)", "version": 0, "name": "Verse", "start_line": 1, "end_line": 1}), false),
+    ] {
+        let mut h = harness();
+        (h.app.extra.script_doc.text, h.app.extra.script_doc.name) = ("print(1)".into(), "Chorus".into());
+        h.app.extra.script_doc.version = 0;
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let a = w.call(&mut h, "write_script", args.clone());
+        let what = h.app.mcp.pending[0].what.clone();
+        h.app.mcp_decide(1, &ctx);
+        let said = text_of(&a);
+        assert_eq!((h.app.extra.script_doc.name == "Verse", what.contains("Verse")), (renamed, renamed), "{args}: {what} | {said}");
+    }
+}
+
+/// ISSUES #1037: Repeat Last Command sent before there was one to repeat works on the file the command ahead did.
+#[test]
+#[ignore = "ISSUES #1037: fails in 1.8.4"]
+fn issue1037_a_repeat_stays_in_the_file_of_the_command_ahead() {
+    let mut h = file_harness();
+    h.app.last_cmd = None;
+    let w = Wire::new(&mut h, 2, true);
+    let ctx = h.ctx.clone();
+    let a = round(&w, &mut h, &[request("run_command", &json!({"id": "process.invert"})), request("run_command", &json!({"id": "edit.repeat_last"}))]);
+    h.app.mcp_decide(1, &ctx);
+    assert_eq!(sound(&h), -0.5);
+    h.app.current = Some(h.app.files[1].id);
+    h.frames(1);
+    h.app.mcp_decide(1, &ctx);
+    assert_eq!(h.app.files[1].data.ch[0][10], 0.5, "the other file: {}", text_of(&a[1]));
+}
+
+/// ISSUES #985: a script counts the keyframes, the track groups and the markers too.
+#[test]
+fn issue985_a_script_counts_points_groups_and_markers() {
+    type Change = fn(&mut Session);
+    let mut wrong = vec![];
+    for (code, change) in [
+        ("local t = session.track(2) local p = t:volume_points() p[2].value = -30 t:set_volume_points(p)", (|s| s.tracks[1].vol_env.insert(0, (0.5, -3.0))) as Change),
+        ("local t = session.track(2) local p = t:pan_points() p[1].value = -30 t:set_pan_points(p)", |s| s.tracks[1].auto.pan_env.insert(0, (0.5, 0.1))),
+        ("session.groups()[1].mute = true", |s| { let g = s.track_groups[0].id; s.ungroup(g); }),
+        ("session.set_playhead(session.markers()[1].time)", |s| s.markers.insert(0, Marker { name: "Mine".into(), time: 0.5, duration: 0.0 })),
+    ] {
+        let mut h = five_tracks();
+        let s = h.app.session.as_mut().unwrap();
+        (s.tracks[1].vol_env, s.tracks[1].auto.pan_env) = (vec![(1.0, 0.0), (2.0, -6.0)], vec![(1.0, 0.0), (2.0, 0.5)]);
+        for i in 0..2 {
+            let id = s.tracks[i].id;
+            s.group_tracks(&[id]);
+        }
+        s.markers = vec![Marker { name: "M".into(), time: 3.0, duration: 0.0 }];
+        h.app.session_push("Set up");
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let a = w.call(&mut h, "run_script", json!({"code": code}));
+        change(h.app.session.as_mut().unwrap());
+        h.app.session_push("The Person");
+        let before = (sess(&h).content_fp(), sess(&h).cursor);
+        h.app.mcp_decide(1, &ctx);
+        finish(&mut h);
+        if (sess(&h).content_fp(), sess(&h).cursor) != before {
+            wrong.push(format!("{code}: {}", text_of(&a)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// ISSUES #1047: a knob of the file's rack that the person lets go has no step yet when the held Undo runs.
+#[test]
+#[ignore = "ISSUES #1047: fails in 1.8.4"]
+fn issue1047_a_held_undo_leaves_the_knob_just_let_go() {
+    let mut h = five_tracks();
+    open_tone(&mut h.app);
+    h.app.process("Invert", crate::dsp::invert);
+    h.app.cur_mut().unwrap().rack = vec![crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: -6.0 })];
+    h.frames(2);
+    let w = Wire::new(&mut h, 2, false);
+    let at = egui::pos2(3.0, 3.0);
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+    let a = w.call(&mut h, "run_command", json!({"id": "edit.undo"}));
+    h.app.cur_mut().unwrap().rack[0].mix = 0.25;
+    h.frames(1);
+    h.frames_with(3, vec![crate::tests_app::primary(at, false)]);
+    let mix = h.app.cur().unwrap().rack.first().map(|e| e.mix);
+    assert_eq!(mix, Some(0.25), "the person's knob: {}", text_of(&a));
+}
+
+/// ISSUES #1031: and for a keyframe that only moved to the number.
+#[test]
+fn issue1031_a_keyframe_that_moved_is_not_new() {
+    let mut h = five_tracks();
+    h.app.mode = crate::app::Mode::Multitrack;
+    let s = h.app.session.as_mut().unwrap();
+    (s.selected_track, s.cursor) = (1, 0.5);
+    s.tracks[1].vol_env = vec![(1.0, 0.0), (2.0, -6.0)];
+    h.app.session_push("Set up");
+    let w = Wire::new(&mut h, 2, false);
+    let a = round(&w, &mut h, &[request("run_command", &json!({"id": "track.automation_point"})), request("set_curve", &json!({"track": 1, "param": "volume", "keyframe": 2, "curve": "hold"}))]);
+    assert_eq!(sess(&h).tracks[1].vol_env.len(), 3, "{}", text_of(&a[0]));
+    assert!(!sess(&h).tracks[1].auto.vol_h.iter().any(|k| k.hold), "{}", text_of(&a[1]));
 }
