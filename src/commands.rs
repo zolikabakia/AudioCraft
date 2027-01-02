@@ -82,6 +82,88 @@ pub fn works_on(id: &str) -> Option<WorksOn> {
     })
 }
 
+/// What a command takes from beside its arguments: what is selected or marked in the editor it works on, and
+/// what an edit or a copy made before it left there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Uses {
+    /// The selected track, or those picked in the track list.
+    Tracks,
+    Clips,
+    Keyframes,
+    /// The effects picked in the Effects Rack shown.
+    Effects,
+    /// The time selection (in a file with its frequencies and channels).
+    Time,
+    Playhead,
+    /// What a paste brings.
+    Clipboard,
+    /// The step Undo takes back, or Redo brings again.
+    Step,
+    /// The text in the Script window.
+    Script,
+}
+
+/// What command `id` uses. None: not said here, it may use all of it (`tests_script` finds a command left out).
+pub fn uses(id: &str) -> Option<&'static [Uses]> {
+    use Uses::*;
+    Some(match id.split_once('.')?.0 {
+        "tool" | "panel" | "window" | "midi" | "help" | "plugins" | "metronome" | "session" | "video" | "file" | "files" | "diagnostics" => &[],
+        "process" | "effect" | "favorite" => &[Time, Tracks, Clips],
+        "generate" => &[Time, Playhead, Tracks, Clips],
+        "spectral" => &[Time],
+        "marker" => &[Playhead],
+        "keyframes" => &[Keyframes],
+        "transport" => &[Time, Playhead],
+        "rack" => match id {
+            "rack.paste_effects" => &[Effects, Clipboard],
+            _ => &[Effects],
+        },
+        "script" => match id {
+            "script.run" | "script.trial" => &[Script],
+            _ => &[],
+        },
+        "clip" => match id {
+            "clip.split" | "clip.split_markers" | "clip.trim_selection" | "clip.trim_start" | "clip.trim_end" | "clip.duplicate" => &[Clips, Time, Playhead],
+            "clip.mixdown_new" => &[],
+            _ => &[Clips],
+        },
+        "track" => match id {
+            "track.add_stereo" | "track.add_mono" | "track.add_bus" | "track.mute_all" | "track.solo_clear" | "track.group_fold_all" => &[],
+            "track.automation_point" => &[Tracks, Playhead],
+            _ => &[Tracks],
+        },
+        "tracks" => match id {
+            "tracks.only_selected" => &[Tracks],
+            _ => &[],
+        },
+        "multitrack" => match id {
+            "multitrack.bounce_selection" => &[Time, Tracks, Clips],
+            _ => &[Tracks, Clips],
+        },
+        "view" => match id {
+            "view.volume_automation" => &[Tracks],
+            "view.zoom_selection" => &[Time],
+            _ => &[],
+        },
+        "edit" => match id {
+            "edit.undo" | "edit.redo" => &[Step],
+            "edit.cut" | "edit.copy" | "edit.copy_to_new" | "edit.delete" | "edit.ripple_delete" => &[Time, Clips, Keyframes],
+            "edit.paste" | "edit.mix_paste" => &[Clipboard, Time, Playhead, Tracks],
+            "edit.paste_new" => &[Clipboard],
+            "edit.insert_silence" | "edit.select_to_start" | "edit.select_to_end" => &[Time, Playhead],
+            "edit.ripple_delete_clips" => &[Clips],
+            "edit.ripple_delete_time" | "edit.crop" | "edit.zero_cross_in" | "edit.zero_cross_out" => &[Time],
+            "edit.select_track_clips" => &[Tracks],
+            "edit.convert" | "edit.enable_left" | "edit.enable_right" | "edit.extract_mono" | "edit.interpret_sample_rate" | "edit.frequency_band_splitter"
+            | "edit.select_all" | "edit.deselect" | "edit.select_view" | "edit.repeat_last" | "edit.preferences" | "edit.keyboard_shortcuts"
+            | "edit.export_shortcut_set" | "edit.import_shortcut_set" => &[],
+            _ if id.starts_with("edit.clipboard_") => &[],
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 macro_rules! cmds {
     ($(($id:expr, $title:expr, $sc:expr, $doc:expr)),* $(,)?) => {
         &[$(Cmd { id: $id, title: $title, shortcut: $sc, doc: $doc }),*]

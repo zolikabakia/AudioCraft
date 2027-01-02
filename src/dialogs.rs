@@ -2511,17 +2511,15 @@ impl App {
                         (s.rate, s.bits) = (frate, fbits);
                         self.status = format!("The session is now {frate} Hz, {fbits}-bit");
                     }
-                    let clip = self.land(k);
-                    self.session_push("Insert Clip");
-                    // the file's samples played at the session's rate: faster or slower
-                    if *choice == 3 && frate != srate
-                        && let Some(c) = clip.and_then(|id| self.session.as_mut()?.clip_mut(id))
-                    {
-                        let speed = (srate as f64 / frate.max(1) as f64).clamp(0.1, 10.0);
-                        c.len /= speed;
-                        c.speed = speed;
-                        self.session_push("Keep Sample Rate");
-                    }
+                    let clip = self.land(k, |c| {
+                        // the file's samples played at the session's rate: faster or slower
+                        if *choice == 3 && frate != srate {
+                            let speed = (srate as f64 / frate.max(1) as f64).clamp(0.1, 10.0);
+                            c.len /= speed;
+                            c.speed = speed;
+                        }
+                    });
+                    clip.into_iter().for_each(|id| self.select_placed(id));
                 }
             }
             Dialog::NewFile {

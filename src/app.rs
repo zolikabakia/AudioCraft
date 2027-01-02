@@ -2644,9 +2644,7 @@ impl App {
                 }
             }
         }
-        while self.place_next() {
-            self.session_push("Insert Clip");
-        }
+        while self.place_next().is_some() {}
         // an edit tried on a file still loading was not made: say so (once per try; after the
         // imports, so an "Opened" in the same frame does not hide it)
         let mut refused = None;
@@ -3855,8 +3853,7 @@ impl App {
         if let (true, Some(t)) = (fresh, t) {
             // a new spot: nothing from before (effect tails) may sound here (flushed outside
             // the engine's lock, REVIEW item 2)
-            self.engine.flush_effects();
-            self.engine.lock().pos = t;
+            self.engine.start_effects(t, true, |s| s.pos = t);
         }
         self.engine.lock().scrub = t;
     }
@@ -3980,11 +3977,8 @@ impl App {
                     s.stop_after = stop_after;
                     s.playing = true;
                 };
-                if (self.engine.lock().pos - start).abs() > 0.01 {
-                    self.engine.flush_effects_then(set);
-                } else {
-                    set(&mut self.engine.lock());
-                }
+                let far = (self.engine.lock().pos - start).abs() > 0.01;
+                self.engine.start_effects(start, far, set);
                 self.play_origin = start;
                 self.say_lane_problems();
             }
@@ -4077,7 +4071,7 @@ impl App {
             }
         };
         if self.engine.lock().playing {
-            self.engine.flush_effects_then(set);
+            self.engine.start_effects(start, true, set);
         } else {
             set(&mut self.engine.lock());
         }
@@ -5971,7 +5965,7 @@ The take is still open; save it with File > Save As."
         let free = (0..n).map(|i| (s.selected_track + i) % n).find(|&i| {
             s.on_screen(i) && !s.tracks[i].clips.iter().any(|c| c.start < at + len && c.end() > at)
         });
-        self.put_clip(file_id, free.unwrap_or(NEW_TRACK), at);
+        self.add_clip_at(file_id, free.unwrap_or(NEW_TRACK), at);
         if let Some(s) = self.session.as_mut()
             && s.view.1 < at + len
         {
@@ -5979,7 +5973,6 @@ The take is still open; save it with File > Save As."
         }
         self.stop();
         self.mode = Mode::Multitrack;
-        self.session_push("Insert Clip");
     }
 
     /// Put the current file into the multitrack session (a new one when asked, or when there is
@@ -6101,11 +6094,13 @@ The take is still open; save it with File > Save As."
     //    ones after the last, in the files' order. AudioCraft never removes a track by itself.
     // 2. It goes in once it is read, its track is in the session and its sample rate and bit depth
     //    are the session's; for others the person is asked first, one question at a time.
-    // 3. While its track is gone (removed, or the insert undone) it waits, with nothing asked, for
-    //    as long as an undo step can bring that track back.
+    // 3. While its place is gone (its track removed, or the insert undone) it waits, with nothing asked,
+    //    for as long as an undo step can bring that back.
     // 4. One that cannot be read, is offline or closed, or whose question is closed without an
     //    answer, is not inserted: its track stays and the status says so.
-    // 5. New tracks and what goes in at once are one undo step; a file that goes in later is its own.
+    // 5. The insert is one undo step, the files that come in later too: they have their place in it from the
+    //    start (`Track::coming`), and take it in every step that has it. Coming in is no edit of the person's:
+    //    it makes no step, cuts off no Redo, splits no drag and selects nothing (ISSUES #1052 to #1054).
 
     /// Put a file into the session at (track, time), now or as soon as it can be.
     pub fn place_file(&mut self, file: u64, track: usize, at: f64) {
@@ -6114,7 +6109,7 @@ The take is still open; save it with File > Save As."
 
     /// `place_file` for several, from `track` on.
     pub fn place_files(&mut self, files: &[u64], mut track: usize, at: f64, own_session: bool) {
-        let mut made_any = false;
+        let waiting = self.pending_placements.len();
         for &file in files {
             let Some(name) = self.file(file).map(|f| f.name.clone()) else { continue };
             if self.offline.contains_key(&file) && !self.being_read(file) {
@@ -6125,26 +6120,29 @@ The take is still open; save it with File > Save As."
             let new_track = track >= s.tracks.len();
             if new_track {
                 track = s.add_track(true);
-                made_any = true;
             }
-            self.pending_placements.push(Waiting { file, name, track: s.tracks[track].id, new_track, at, own_session });
+            let clip = s.id();
+            s.tracks[track].coming.push(clip);
+            self.pending_placements.push(Waiting { file, name, clip, new_track, at, own_session });
             track = s.on_screen_from(track + 1);
         }
+        let placed = self.pending_placements.len() > waiting;
         let mut landed = 0;
-        while self.place_next() {
+        while let Some(clip) = self.place_next() {
+            self.select_placed(clip);
             landed += 1;
         }
-        if made_any || landed > 0 {
+        if placed {
             self.session_push(if files.len() == 1 && landed == 1 { "Insert Clip" } else { "Insert Files" });
         }
     }
 
-    /// Put the first waiting file that can be into the session (the undo step is the caller's),
-    /// leave out those before it that never can be, and ask about one that must be asked about.
-    fn place_next(&mut self) -> bool {
+    /// Put the first waiting file that can be into the session, leave out those before it that never can
+    /// be, and ask about one that must be asked about. The id of the clip it became.
+    fn place_next(&mut self) -> Option<u64> {
         // never into the session the Save Changes question is about (ISSUES #962)
         if self.question_up() {
-            return false;
+            return None;
         }
         // what the question on screen is about has gone, and the question with it
         if self.asked_about().is_some_and(|w| self.place_of(w).is_none()) {
@@ -6152,7 +6150,7 @@ The take is still open; save it with File > Save As."
         }
         let mut k = 0;
         while let Some(w) = self.pending_placements.get(k) {
-            let has = |tracks: &[crate::session::Track]| tracks.iter().any(|t| t.id == w.track);
+            let has = |tracks: &[crate::session::Track]| tracks.iter().any(|t| t.coming.contains(&w.clip));
             if !self.session.as_ref().is_some_and(|s| has(&s.tracks)) {
                 if self.session_hist.iter().any(|(_, h)| has(&h.tracks)) {
                     k += 1;
@@ -6170,25 +6168,25 @@ The take is still open; save it with File > Save As."
                     (s.rate, s.bits) = format;
                 }
                 if format == (s.rate, s.bits) {
-                    return self.land(k).is_some();
+                    return self.land(k, |_| ());
                 }
                 if !self.screen_busy() && self.extra.dialog_queue.is_empty() {
                     self.dialog = Some(Dialog::RateMismatch { waiting: w.clone(), choice: 0 });
                 }
                 k += 1;
             } else {
-                return false;
+                return None;
             }
         }
-        false
+        None
     }
 
-    /// Is waiting file `w` read, and its track in the session?
+    /// Is waiting file `w` read, and its place in the session?
     fn can_go_in(&self, w: &Waiting) -> bool {
         self.file(w.file).is_some()
             && !self.offline.contains_key(&w.file)
             && !self.being_read(w.file)
-            && self.session.as_ref().is_some_and(|s| s.tracks.iter().any(|t| t.id == w.track))
+            && self.session.as_ref().is_some_and(|s| s.tracks.iter().any(|t| t.coming.contains(&w.clip)))
     }
 
     /// The waiting file the question on screen is about.
@@ -6207,6 +6205,7 @@ The take is still open; save it with File > Save As."
     /// Waiting file `k` is not inserted.
     fn leave_out(&mut self, k: usize) {
         let w = self.pending_placements.remove(k);
+        self.take_place(w.clip, |_| ());
         let offline = if self.offline.contains_key(&w.file) { " is offline:" } else { " was" };
         self.status = format!("{}{offline} not inserted, its track stays", w.name);
     }
@@ -6221,38 +6220,66 @@ The take is still open; save it with File > Save As."
         }
     }
 
-    /// Waiting file `k` goes into the session, on its track; the id of its clip.
-    pub fn land(&mut self, k: usize) -> Option<u64> {
+    /// Waiting file `k` goes into the session, in its place, as a clip with what `change` does to it; its id.
+    pub fn land(&mut self, k: usize, change: impl FnOnce(&mut crate::session::Clip)) -> Option<u64> {
         let w = self.pending_placements.remove(k);
         let mono = self.file(w.file)?.data.channels() < 2;
-        let (track, t) = self.session.as_mut()?.tracks.iter_mut().enumerate().find(|(_, t)| t.id == w.track)?;
-        // how many channels the file has was not known when its track was made
-        if w.new_track && mono && t.clips.is_empty() {
-            t.stereo = false;
+        let mut clip = self.clip_of(w.file, w.clip, w.at)?;
+        change(&mut clip);
+        self.take_place(w.clip, |t| {
+            // how many channels the file has was not known when its track was made
+            if w.new_track && mono && t.clips.is_empty() {
+                t.stereo = false;
+            }
+            t.clips.push(clip.clone());
+        });
+        self.session.as_mut()?.touch();
+        Some(w.clip)
+    }
+
+    /// Where clip `id` was to come, in the session and in every undo step that has its place: nothing waits
+    /// there any more, and `put` does the rest.
+    fn take_place(&mut self, id: u64, put: impl Fn(&mut crate::session::Track)) {
+        let live = self.session.iter_mut().flat_map(|s| &mut s.tracks);
+        for t in live.chain(self.session_hist.iter_mut().flat_map(|(_, h)| &mut h.tracks)) {
+            if let Some(i) = t.coming.iter().position(|c| *c == id) {
+                t.coming.remove(i);
+                put(t);
+            }
         }
-        self.put_clip(w.file, track, w.at)
+    }
+
+    /// Select clip `id`, which the person just put into the session, unless its track is off screen: Delete
+    /// would take away a clip nobody sees (ISSUES #1052).
+    pub fn select_placed(&mut self, id: u64) {
+        if let Some(s) = self.session.as_mut()
+            && let Some((track, _)) = s.find_clip(id)
+            && s.on_screen(track)
+        {
+            (s.selected_clip, s.selected_track) = (Some(id), track);
+        }
     }
 
     /// Put a clip of file `file_id` on `track` (`NEW_TRACK`: a new one) at `at`, as an undo step.
     pub fn add_clip_at(&mut self, file_id: u64, track: usize, at: f64) {
-        if self.put_clip(file_id, track, at).is_some() {
+        let Some(stereo) = self.file(file_id).map(|f| f.data.channels() >= 2) else { return };
+        let Some(s) = self.session.as_mut() else { return };
+        let track = if track < s.tracks.len() { track } else { s.add_track(stereo) };
+        let id = s.id();
+        if let Some(clip) = self.clip_of(file_id, id, at)
+            && let Some(s) = self.session.as_mut()
+        {
+            s.tracks[track].clips.push(clip);
+            (s.selected_clip, s.selected_track) = (Some(id), track);
             self.session_push("Insert Clip");
         }
     }
 
-    /// `add_clip_at` without its undo step; the clip's id.
-    fn put_clip(&mut self, file_id: u64, track: usize, at: f64) -> Option<u64> {
+    /// A clip of all of file `file_id`, with the id `id`, at `at`.
+    fn clip_of(&self, file_id: u64, id: u64, at: f64) -> Option<crate::session::Clip> {
         let f = self.file(file_id)?;
-        let len = f.data.duration();
-        let stereo = f.data.channels() >= 2;
         let name = crate::library::stem_or(std::path::Path::new(&f.name), "");
-        let s = self.session.as_mut()?;
-        let track = if track < s.tracks.len() { track } else { s.add_track(stereo) };
-        let id = s.id();
-        s.tracks[track].clips.push(crate::session::Clip::new(id, file_id, name, at.max(0.0), len));
-        s.selected_clip = Some(id);
-        s.selected_track = track;
-        Some(id)
+        Some(crate::session::Clip::new(id, file_id, name, at.max(0.0), f.data.duration()))
     }
 
     // ------------------------------------------------------------ time display
@@ -6808,8 +6835,8 @@ pub struct Waiting {
     pub file: u64,
     /// Its name, to say what became of it (it may be closed by then).
     pub name: String,
-    /// The id of the track it goes on (its place may change meanwhile).
-    pub track: u64,
+    /// The id its clip will have: its place is the track that has it in `Track::coming`.
+    pub clip: u64,
     /// That track was made for it.
     pub new_track: bool,
     /// Its time in the session.

@@ -759,6 +759,7 @@ pub fn import_bytes(path: &Path, bytes: &[u8]) -> Result<(Session, Vec<PathBuf>)
             arm,
             stereo,
             clips: vec![],
+            coming: vec![],
             rack,
             fx,
             prerender: false,

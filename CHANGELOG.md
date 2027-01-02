@@ -10,6 +10,47 @@ AudioCraft's version is `MAJOR.MINOR.PATCH`. The only place it is set is `versio
 
 Each version gets an entry here, newest first.
 
+## 1.8.4 (2027-01-02)
+
+Fixes: a waiting change of an assistant's is for what was there when it came in, in everything it uses; files
+still being read come into their insert's own step; and effect lanes play and export as they are drawn.
+
+What sounds different: sessions in which an effect lane moves (exports follow it as closely as playback, the
+start is at the lane's value, small curves are kept), the Parametric Equalizer's gain above +30 dB, and nothing
+else: every other session exports bit for bit as with 1.8.3.
+
+### Fixed
+- Assistant: a change that waits (for your Allow, the end of a drag, or a script of its own) is refused when
+  what it uses changed meanwhile: the selected track or clips, the time selection, the playhead, what was
+  copied (#1046), the step Undo would take back (#1047), a bus or file it named (#1048), the effects a script
+  counts (#985), and the session or file in the editor (#1037). What it doesn't use refuses nothing. The Allow
+  window names the selected tracks or clips and the step Undo is for.
+- Assistant: when a change is denied, refused or fails, or the script it is made in does, what was sent to
+  build on it is refused instead of landing on something of yours (#1036, #1031).
+- Files still being read when you insert them belong to that insert: one Undo takes back the tracks and all
+  the files. One coming in makes no step of its own, so it no longer splits a drag or a held fader in two
+  (#1053) or takes Redo away (#1054), and it selects nothing (#1052).
+- Exports, bounces and pre-rendered tracks follow a fast effect lane as closely as playback does; they were up
+  to 5 dB off (#1050).
+- Playback and exports start at an effect lane's value instead of gliding to it, which made a quiet start loud
+  for a moment (#1051).
+- A lane's small curve is no longer flattened when a far keyframe widens the lane's range (#1013).
+- Parametric Equalizer: the gain bar plays up to its end, +40 dB. The Speed of Chorus/Flanger ends at 0.05 Hz and
+  the Analog Delay's time at 5 ms, the least these effects do; a lower stored value is said in the effect's
+  window. The Classic versions are as they were (#921).
+- A plug-in with a setting it no longer has loads its saved state once, not at every knob move (#1049).
+- Scripts: `set_playhead` and `set_selection` also move back to where they were at the start (#1043). The Allow
+  window shows the name an assistant gives your script (#1044), and four more invisible characters (#1045).
+
+### For developers
+- `src/waiting.rs` is new and holds the whole rule for waiting changes: what one can depend on (`Place`), settled
+  in `arrive`, compared in `still_there`, and `in_turn`, which tells those behind it when one did not run.
+  `commands::uses` says what each command uses; a test finds a command left out.
+- `Track::coming` holds the place of a file still being read, in the undo steps too.
+- Removed: the old rule in `mcp.rs` (`acts_on`, `ahead_of`, `never_comes`, `waits_in_vain`, `arrived` and their
+  calls at each early return), the extra undo steps "Insert Clip" and "Keep Sample Rate" of a late file,
+  `put_clip`, and `AutoParam::tolerance`.
+
 ## 1.8.3 (2027-01-01)
 
 Fixes: one rule for what an assistant's waiting change means, a keyframe put on a lane's line leaves the

@@ -2333,7 +2333,7 @@ impl Effect {
                 ch |= crate::fx_ui::bank(ui, "Modulation", |ui| {
                     ui.horizontal(|ui| {
                         let mut b =
-                            crate::fx_ui::knob(ui, "Speed", &mut *r, 0.02, 8.0, " Hz", true, 0.6);
+                            crate::fx_ui::knob(ui, "Speed", &mut *r, if old { 0.02 } else { crate::fxcraft::least::CHORUS_HZ }, 8.0, " Hz", true, 0.6);
                         b |= crate::fx_ui::knob(
                             ui,
                             "Width",
@@ -2378,7 +2378,7 @@ impl Effect {
                             ui,
                             "Delay",
                             &mut *time_ms,
-                            1.0,
+                            if old { 1.0 } else { crate::fxcraft::least::ANALOG_DELAY_MS },
                             4000.0,
                             " ms",
                             true,
@@ -5138,31 +5138,41 @@ impl Chain {
             q.iter_mut().for_each(|v| *v = 0.0);
         }
         self.rack_dry_stale = false;
-        let rate = self.rate;
-        let mut quiet: Vec<usize> = vec![];
         for i in 0..self.slots.len().min(self.procs.len()) {
-            if matches!(self.slots[i].effect, Effect::Plugin { .. }) {
-                quiet.push(i);
-            } else {
-                self.procs[i].0 = self.make(&self.slots[i].effect);
-            }
-        }
-        for i in quiet {
-            let Some((p, _)) = self.procs.get_mut(i) else {
-                continue;
-            };
-            let total = p.tail().clamp(rate as usize / 2, rate as usize * 4);
-            let mut buf = vec![vec![0.0f32; 1024]; 2];
-            let mut done = 0;
-            while done < total {
-                for c in buf.iter_mut() {
-                    c.iter_mut().for_each(|v| *v = 0.0);
-                }
-                p.process(&mut buf);
-                done += 1024;
-            }
+            self.start_over(i);
         }
     }
+
+    /// Processor `i` holds no sound any more (see `flush`).
+    fn start_over(&mut self, i: usize) {
+        if !matches!(self.slots[i].effect, Effect::Plugin { .. }) {
+            self.procs[i].0 = self.make(&self.slots[i].effect);
+            return;
+        }
+        let (p, rate) = (&mut self.procs[i].0, self.rate as usize);
+        let total = p.tail().clamp(rate / 2, rate * 4);
+        let mut buf = vec![vec![0.0f32; 1024]; 2];
+        let mut done = 0;
+        while done < total {
+            for c in buf.iter_mut() {
+                c.iter_mut().for_each(|v| *v = 0.0);
+            }
+            p.process(&mut buf);
+            done += 1024;
+        }
+    }
+
+    /// Instance `uid` starts over with the settings `e`, at once: it glides from none it had. UI thread.
+    pub fn restart(&mut self, uid: u64, e: &Effect) {
+        let Some(i) = self.slots.iter().position(|s| s.uid == uid) else { return };
+        self.slots[i].effect.clone_from(e);
+        self.rebuilds[i].drop_asked();
+        if matches!(e, Effect::Plugin { .. }) {
+            self.procs[i].0.update_here(e);
+        }
+        self.start_over(i);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.procs.is_empty()
     }

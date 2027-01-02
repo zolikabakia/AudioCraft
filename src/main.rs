@@ -37,6 +37,7 @@ mod library;
 mod layout;
 mod lucide;
 mod mcp;
+mod waiting;
 mod movie;
 mod converter;
 mod programs;

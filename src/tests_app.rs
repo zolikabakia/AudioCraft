@@ -4562,7 +4562,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "set_track", "arguments": {"track": 1, "mute": true}}});
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), compared: String::new(), no: 0, allowed: false, arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..3 {
@@ -4618,7 +4618,7 @@ fn the_assistant_request_window_draws_no_egui_warning() {
     // "MCP settings changed" (REVIEW item 208), so these must come after it
     h.frames(1);
     for _ in 0..2 {
-        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
+        h.app.mcp.pending.push_back(crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), compared: String::new(), no: 0, allowed: false, arrived: Instant::now(), shown: Some(Instant::now() - Duration::from_secs(5)) });
     }
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -6739,8 +6739,10 @@ fn project_folders_mismatches_and_answered_closes() {
 
 /// The Sample Rate Mismatch question about file `file`, on its way onto the first track.
 fn mismatch_question(h: &mut Harness, file: u64) -> Dialog {
-    let track = h.app.session.as_ref().unwrap().tracks[0].id;
-    let waiting = crate::app::Waiting { file, name: "a.wav".into(), track, new_track: false, at: 0.0, own_session: false };
+    let s = h.app.session.as_mut().unwrap();
+    let clip = s.id();
+    s.tracks[0].coming.push(clip);
+    let waiting = crate::app::Waiting { file, name: "a.wav".into(), clip, new_track: false, at: 0.0, own_session: false };
     h.app.pending_placements.push(waiting.clone());
     Dialog::RateMismatch { waiting, choice: 0 }
 }
@@ -9769,13 +9771,15 @@ fn bounce_takes_the_track_alone_not_the_master() {
 /// A waiting assistant change, as the service queues it (`what` described as it would run now).
 fn queue_change(h: &mut Harness, msg: &serde_json::Value) -> std::sync::mpsc::Receiver<Option<serde_json::Value>> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let what = h.app.mcp_waits_for_person(msg).expect("the person is asked");
+    let (what, compared) = h.app.asked_now(msg).expect("the person is asked");
     h.app.mcp.pending.push_back(crate::mcp::McpPending {
         msg: msg.clone(),
         reply: tx,
         at: Instant::now(),
         what,
-        acts_on: vec![],
+        compared,
+        no: 0,
+        allowed: false,
         arrived: Instant::now(),
         shown: Some(Instant::now() - Duration::from_secs(5)),
     });
@@ -9853,7 +9857,7 @@ fn the_allow_buttons_wait_a_moment() {
     h.frames(1);
     let (tx, _rx) = std::sync::mpsc::channel();
     let msg = tool_msg("set_track", json!({"track": 1, "mute": true}));
-    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), acts_on: vec![], arrived: Instant::now(), shown };
+    let pending = |shown| crate::mcp::McpPending { msg: msg.clone(), reply: tx.clone(), at: Instant::now(), what: "change track 1".into(), compared: String::new(), no: 0, allowed: false, arrived: Instant::now(), shown };
     // where Allow is (the window always sits in the middle): from one already awake
     h.app.mcp.pending.push_back(pending(Some(Instant::now() - Duration::from_secs(5))));
     h.frames(3);

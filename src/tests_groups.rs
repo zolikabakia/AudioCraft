@@ -1583,8 +1583,7 @@ fn issue976_an_answer_for_a_track_that_is_gone_changes_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// ISSUES #982: files that are open already go on new tracks as one undo step, tracks and clips; one
-/// that is read later has its own.
+/// ISSUES #982, #1054: files go on new tracks as one undo step, tracks and clips, one that is read later too.
 #[test]
 fn issue982_files_inserted_at_once_are_one_step() {
     let d = temp("step982");
@@ -1606,9 +1605,12 @@ fn issue982_files_inserted_at_once_are_one_step() {
     insert_files(&mut h, paths.clone());
     go.send(()).unwrap();
     all_in(&mut h);
-    assert_eq!(hist_labels(&h)[before.1.len()..], ["Insert Files", "Insert Clip"], "the one read later is its own");
+    assert_eq!(hist_labels(&h)[before.1.len()..], ["Insert Files"], "the one read later is in it");
+    assert_eq!(clip_counts(&h), [0, 1, 1, 1, 1]);
     h.app.undo();
-    assert_eq!(clip_counts(&h), [0, 0, 1, 1, 1]);
+    assert_eq!(ids(&h), before.0, "one Undo takes it all back");
+    h.app.redo();
+    assert_eq!(clip_counts(&h), [0, 1, 1, 1, 1]);
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -2156,7 +2158,8 @@ fn issue962_no_file_lands_behind_the_save_question() {
             press_keys(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             h.frames(3);
             assert!(!h.app.question_up());
-            assert_eq!((clip_counts(&h), hist_labels(&h).len()), (vec![2], before.len() + 1), "Cancel: it lands now");
+            // (in the insert's own step: ISSUES #1054)
+            assert_eq!((clip_counts(&h), hist_labels(&h)), (vec![2], before), "Cancel: it lands now");
         } else {
             let no = crate::tests_app::find_all_named(&mut h, "Don't Save").into_iter().next().expect("the button");
             h.click(no.center());
@@ -2303,9 +2306,8 @@ fn issue961_late_files_through_groups_sessions_and_questions() {
 }
 
 /// A clip being dragged while a slow file goes in: one Undo after the drop takes the whole move back.
-/// Fails in 1.8.3 (beside ISSUES #961 and #969): the file's own undo step records the clip half-way.
+/// (ISSUES #1053: the file had an undo step of its own, with the clip half-way.)
 #[test]
-#[ignore = "ISSUES #1053: a late file's undo step cuts the drag going on in two"]
 fn issue961_a_late_file_leaves_a_drag_one_step() {
     let d = temp("drag961");
     let mut id = 0;
@@ -2340,10 +2342,40 @@ fn issue961_a_late_file_leaves_a_drag_one_step() {
     assert!((start(&h) - 1.0).abs() < 1e-6, "one Undo takes the whole move back: at {}", start(&h));
 }
 
-/// A late file whose track was folded or hidden meanwhile is not selected, so Delete leaves it.
-/// Fails in 1.8.3 (beside ISSUES #943).
+/// ISSUES #1053: the same with a fader that is held while the file comes in.
 #[test]
-#[ignore = "ISSUES #1052: a late file's clip off screen is selected, and Delete removes it"]
+fn issue1053_a_late_file_leaves_a_held_fader_one_step() {
+    let d = temp("fader1053");
+    let (mut h, _) = grouped(1, &[0], |_| ());
+    let rate = sess(&h).rate;
+    let paths = wav_files(&h, &d, 1, &|_| rate);
+    let (slow, go) = slow_file(&mut h, &paths[0]);
+    h.app.place_file(slow, crate::app::NEW_TRACK, 0.0);
+    h.frames(2);
+    let steps = h.app.session_hist.len();
+    let at = pos2(2.0, 2.0);
+    let hold = |h: &mut Harness, db: f32| {
+        let s = h.app.session.as_mut().unwrap();
+        s.tracks[0].volume_db = db;
+        s.touch();
+        h.frames(2);
+    };
+    h.frames_with(1, vec![egui::Event::PointerMoved(at), primary(at, true)]);
+    hold(&mut h, -3.0);
+    go.send(()).unwrap();
+    crate::tests_app::frames_until(&mut h, 0, |h| h.app.pending_placements.is_empty());
+    hold(&mut h, -9.0);
+    h.frames_with(1, vec![primary(at, false)]);
+    h.frames(3);
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!((h.app.session_hist.len(), clip_counts(&h)), (steps + 1, vec![0, 1]), "{:?}", hist_labels(&h));
+    h.app.undo();
+    assert_eq!((sess(&h).tracks[0].volume_db, clip_counts(&h)), (0.0, vec![0, 1]), "one Undo takes the fader back, and the file stays");
+}
+
+/// A late file whose track was folded or hidden meanwhile is not selected, so Delete leaves it.
+/// (ISSUES #1052)
+#[test]
 fn issue943_a_late_file_off_screen_is_not_selected() {
     let d = temp("fold943");
     let mut bad = vec![];
@@ -2376,9 +2408,8 @@ fn issue943_a_late_file_off_screen_is_not_selected() {
 }
 
 /// An edit undone to compare can still be redone after a slow file went in meanwhile.
-/// Fails in 1.8.3 (the other half of ISSUES #979, where the file failed).
+/// (ISSUES #1054)
 #[test]
-#[ignore = "ISSUES #1054: a late file going in cuts off Redo"]
 fn issue979_a_late_file_keeps_redo() {
     let d = temp("redo979");
     let (mut h, _) = grouped(1, &[0], |_| ());

@@ -421,7 +421,7 @@ impl App {
     }
 
     /// The effects picked in the shown rack (in rack order), or the selected one.
-    fn picked_effects(&self, t: RackTarget) -> Vec<usize> {
+    pub(crate) fn picked_effects(&self, t: RackTarget) -> Vec<usize> {
         let mut v = match &self.extra.rack_picked {
             (Some(rt), p) if *rt == t && !p.is_empty() => p.clone(),
             _ => self.rack_selected.into_iter().collect(),

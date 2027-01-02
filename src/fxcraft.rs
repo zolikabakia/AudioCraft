@@ -32,7 +32,12 @@ fn level(db: f32, top: f32) -> f32 {
 /// and the rest as a gain after the effect. Clamped alone, a lane fading a track to -60 dB stopped
 /// at craft's -24 (ISSUES #912).
 fn output(set: &mut dyn FnMut(&'static str, f32), id: &'static str, db: f32, most: f32) {
-    let db = level(db, LEVEL_TOP.max(most));
+    output_to(set, id, db, most, LEVEL_TOP.max(most));
+}
+
+/// `output` for a level that goes up to `top` dB.
+fn output_to(set: &mut dyn FnMut(&'static str, f32), id: &'static str, db: f32, most: f32, top: f32) {
+    let db = level(db, top);
     let own = db.clamp(-most, most);
     set(id, own);
     set(AFTER, db - own);
@@ -53,6 +58,14 @@ pub mod top {
     pub const DELAY_MS: f32 = 2000.0;
     pub const CABINET_HZ: f32 = 10_000.0;
     pub const ATTACK_MS: f32 = 300.0;
+    /// The Parametric Equalizer's gain bar.
+    pub const EQ_GAIN_DB: f32 = 40.0;
+}
+
+/// Knob ends where craft's effect starts higher than 1.4.0's did.
+pub mod least {
+    pub const CHORUS_HZ: f32 = 0.05;
+    pub const ANALOG_DELAY_MS: f32 = 5.0;
 }
 
 /// The craft effect that plays these settings, each of its parameters handed to `set` (craft
@@ -127,7 +140,7 @@ pub fn settings(e: &Effect, set: &mut dyn FnMut(&'static str, f32)) -> Option<&'
             }
             set("hp_slope", 0.0);
             set("lp_slope", 0.0);
-            output(set, "master_gain", *master_db, 30.0);
+            output_to(set, "master_gain", *master_db, 30.0, top::EQ_GAIN_DB);
             "parametric_eq_full"
         }
         Effect::Filter { kind, freq, q, gain_db } => {
@@ -478,12 +491,21 @@ fn on_mains(hz: f32) -> bool {
 }
 
 /// What the dialog says about these settings: which engine plays them when it is not craft's, and
-/// each stored value past what craft's effect plays (a session from before 1.5.0, or a script).
+/// each stored value past what craft's effect plays, or below it (an older session, or a script).
 pub fn notes(e: &Effect) -> Vec<String> {
     let mut out: Vec<String> = kept_original(e).map(str::to_string).into_iter().collect();
+    let mut say = |what: &str, stored: f32, plays: f32, unit: &str, end: &str| {
+        let n = |v: f32| if v.abs() < 10.0 && v.fract() != 0.0 { format!("{v:.2}") } else { format!("{v:.0}") };
+        out.push(format!("{what} is stored as {}{unit} and plays as {}{unit}, the {end} this effect does.", n(stored), n(plays)));
+    };
+    match e {
+        Effect::ChorusFlanger { rate, .. } if *rate < least::CHORUS_HZ * 0.999 => say("Speed", *rate, least::CHORUS_HZ, " Hz", "least"),
+        Effect::AnalogDelay { time_ms, .. } if *time_ms < least::ANALOG_DELAY_MS * 0.999 => say("Delay", *time_ms, least::ANALOG_DELAY_MS, " ms", "least"),
+        _ => {}
+    }
     let mut cut = |what: &str, stored: f32, most: f32, unit: &str| {
         if stored > most * 1.001 {
-            out.push(format!("{what} is stored as {stored:.0}{unit} and plays as {most:.0}{unit}, the most this effect does."));
+            say(what, stored, most, unit, "most");
         }
     };
     match e {

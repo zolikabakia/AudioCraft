@@ -195,11 +195,6 @@ impl AutoParam {
         self.reach.unwrap_or((self.min, self.max))
     }
 
-    /// How far the played lane may be from the drawn curve.
-    pub fn tolerance(&self) -> f32 {
-        ((self.max - self.min).abs() * 0.002).max(1e-4)
-    }
-
     /// The lane as it plays, in straight lines: every value in its range, as a curve may bend out of it
     /// and a file may hold anything (REVIEW item 185). An on/off lane holds its keyframes: curve handles
     /// mean nothing there, so a stray one does not move the switch point.
@@ -207,7 +202,7 @@ impl AutoParam {
         if self.binary() {
             return hold_steps(&self.env, &self.hs).into_iter().map(|(t, v)| (t, crate::audio::fit(v, 0.0, 1.0))).collect();
         }
-        curves::bake_within(&self.env, &self.hs, self.tolerance(), self.min, self.max)
+        curves::bake_lane(&self.env, &self.hs, self.min, self.max)
     }
 
     /// On/off parameters (their keyframes hold, and 0.5 is the switch point).
@@ -297,6 +292,16 @@ pub fn lanes_key(fx: &[FxAuto]) -> u64 {
 }
 
 impl MixAuto {
+    /// Whether a lane that is followed block by block (an effect's setting, the rack's levels and mix) changes
+    /// between `a` and `b`.
+    fn steps_within(&self, a: f64, b: f64) -> bool {
+        let moves = |env: &[(f64, f32)]| {
+            let from = env.partition_point(|k| k.0 < a).saturating_sub(1);
+            env[from..].windows(2).take_while(|w| w[0].0 <= b).any(|w| w[0].1 != w[1].1)
+        };
+        [&self.rack_in, &self.rack_out, &self.rack_mix, &self.rack_power].into_iter().chain(self.fx.iter().map(|l| &l.3)).any(|env| moves(env))
+    }
+
     fn rack_opts(&self, base: &RackOpts, t: f64) -> Option<RackOpts> {
         if self.rack_in.is_empty()
             && self.rack_out.is_empty()
@@ -479,6 +484,10 @@ pub struct Track {
     pub arm: bool,
     pub stereo: bool,
     pub clips: Vec<Clip>,
+    /// The ids of the clips on their way here, whose files are still being read (`App::place_files`). Undo takes
+    /// one back as it would the clip.
+    #[serde(skip)]
+    pub coming: Vec<u64>,
     pub rack: Vec<EffectSlot>,
     /// Track Effects rack controls (power, input/output, mix, pre/post fader).
     #[serde(default)]
@@ -851,8 +860,7 @@ impl Track {
         }
         let outside = p.env.iter().any(|k| !(was.0..=was.1).contains(&k.1));
         if (now != was || outside) && !p.binary() {
-            let tol = p.tolerance();
-            curves::keep_played(&mut p.env, &mut p.hs, was, tol, new);
+            curves::keep_played(&mut p.env, &mut p.hs, was, |line| curves::lane_tolerance(line, was.0, was.1), new);
         }
         (p.label, p.min, p.max, p.reach) = (look.label, now.0, now.1, (reach != now).then_some(reach));
         now
@@ -1317,7 +1325,7 @@ impl Session {
         self.each_envelope(&mut |env, hs, range| {
             // one with a number too large plays on as it did: cut to its range (ISSUES #1027)
             if env.iter().any(|k| !k.1.is_finite()) || hs.iter().any(|h| !h.in_dv.is_finite() || !h.out_dv.is_finite()) {
-                crate::curves::keep_played(env, hs, range, (range.1 - range.0) * 1e-4, None);
+                crate::curves::keep_played(env, hs, range, |_| (range.1 - range.0) * 1e-4, None);
                 hs.iter_mut().flat_map(|h| [&mut h.in_dv, &mut h.out_dv]).for_each(|x| number(x, 0.0));
             }
             if crate::curves::thin(env, hs, MAX_KEYFRAMES) {
@@ -1712,6 +1720,7 @@ impl Session {
             arm: false,
             stereo,
             clips: vec![],
+            coming: vec![],
             rack: vec![],
             fx: RackOpts::default(),
             // Preferences > Multitrack: new tracks may start pre-rendered
@@ -3007,6 +3016,40 @@ impl ChainCache {
         }
     }
 
+    /// Playback of `mix` is to start at `t`: each effect whose lanes stand elsewhere there than it was made with
+    /// takes their values and starts afresh, so it doesn't glide to them in the first moments heard (a fade-in's
+    /// start was loud; ISSUES #1051). UI thread; nothing while the workers are busy (see `free`).
+    pub fn start_lanes(&mut self, mix: &Mix, t: f64) {
+        for (track, slot, effect) in self.lanes_to_start(mix, t) {
+            let (rack, chain) = &mut self.chains[track];
+            chain.restart(rack[slot].uid, &effect);
+            chain.auto_last.clear();
+            rack[slot].effect = effect;
+        }
+    }
+
+    /// What `start_lanes` would set: the track, the slot and its effect at `t`.
+    pub fn lanes_to_start(&mut self, mix: &Mix, t: f64) -> Vec<(usize, usize, crate::dsp::Effect)> {
+        if !self.free() {
+            return vec![];
+        }
+        let mut out = vec![];
+        for (track, (lanes, (rack, _))) in mix.tracks.iter().map(|t| &t.extra.fx).zip(&self.chains).enumerate() {
+            for (slot, s) in rack.iter().enumerate().filter(|(i, _)| lanes.iter().any(|l| l.0 == *i)) {
+                let mut effect = s.effect.clone();
+                for (_, name, path, env) in lanes.iter().filter(|l| l.0 == slot) {
+                    if effect.name() == name {
+                        effect.set_auto_param(path, env_db(env, t));
+                    }
+                }
+                if effect != s.effect {
+                    out.push((track, slot, effect));
+                }
+            }
+        }
+        out
+    }
+
     /// Clear every track, clip and master effect's held sound (see `Chain::flush`).
     /// Nothing while the workers are busy (see `free`; the engine flushes on a later frame).
     pub fn flush(&mut self) {
@@ -3028,12 +3071,19 @@ impl ChainCache {
     /// left it: compared with the rack as given, every edit elsewhere (a fader) looked like a
     /// change of the rack, which put the automated settings back (ISSUES #486) and built the
     /// processors of the slow ones again (ISSUES #954).
-    fn due(held: &(Vec<EffectSlot>, Chain), rack: &[EffectSlot], lanes: &[FxAuto]) -> Option<Vec<EffectSlot>> {
+    /// `start`: the chain is to play from there, so the lanes stand at their values there (ISSUES #1051).
+    fn due(held: &(Vec<EffectSlot>, Chain), rack: &[EffectSlot], lanes: &[FxAuto], start: Option<f64>) -> Option<Vec<EffectSlot>> {
         let (had, chain) = held;
-        if crate::dsp::same_instances(had, rack) {
+        if (start.is_none() || lanes.is_empty()) && crate::dsp::same_instances(had, rack) {
             return None;
         }
         let mut want = rack.to_vec();
+        if let Some(t) = start {
+            for (slot, name, path, env) in lanes {
+                want.get_mut(*slot).filter(|s| s.effect.name() == name).map(|s| s.effect.set_auto_param(path, env_db(env, t)));
+            }
+            return Some(want);
+        }
         // (another list of lanes: its values belong to other slots)
         if !lanes.is_empty() && chain.auto_key == lanes_key(lanes) {
             let mut had = had.clone();
@@ -3062,7 +3112,7 @@ impl ChainCache {
         let mut out = vec![];
         let mut ask = |held: Option<&(Vec<EffectSlot>, Chain)>, rack: &[EffectSlot], lanes: &[FxAuto]| {
             let held = held.filter(|_| same_rate).unwrap_or(&none);
-            if let Some(want) = Self::due(held, rack, lanes) {
+            if let Some(want) = Self::due(held, rack, lanes, None) {
                 out.extend(held.1.wants(&want, rate, 2));
             }
         };
@@ -3085,6 +3135,11 @@ impl ChainCache {
     /// False while late workers are busy (see `free`): the caller asks again on a later frame
     /// (ISSUES #832, #838). A cache that is not playing never is.
     pub fn sync_with(&mut self, mix: &Mix, rate: f32, ready: &mut Ready) -> bool {
+        self.sync_from(mix, rate, ready, None)
+    }
+
+    /// `sync_with` for a cache that is to play from `start`.
+    fn sync_from(&mut self, mix: &Mix, rate: f32, ready: &mut Ready, start: Option<f64>) -> bool {
         if !self.free() {
             return false;
         }
@@ -3104,7 +3159,7 @@ impl ChainCache {
             self.rate = rate;
         }
         let mut bring = |held: &mut (Vec<EffectSlot>, Chain), rack: &[EffectSlot], lanes: &[FxAuto]| {
-            if let Some(want) = Self::due(held, rack, lanes) {
+            if let Some(want) = Self::due(held, rack, lanes, start) {
                 held.1.update_with(&want, rate, ready);
                 held.0 = want;
             }
@@ -4795,11 +4850,14 @@ pub fn mix_room(rate: u32, a: f64, b: f64) -> Result<(), String> {
 
 impl MixRender {
     pub const BLOCK: usize = 4096;
+    /// The blocks where a lane moves: about what playback has, which takes its value once a block too. In whole
+    /// blocks an export was up to 5 dB off a fast lane (ISSUES #1050).
+    pub const LANE_BLOCK: usize = 512;
 
     pub fn new(mix: &Mix, rate: u32, a: f64, b: f64) -> Self {
         let rate = rate.max(1);
         let mut cache = ChainCache::default();
-        cache.sync(mix, rate as f32);
+        cache.sync_from(mix, rate as f32, &mut Ready::default(), Some(a));
         cache.preroll(mix, rate as f32, a, &mut vec![], &mut vec![]);
         let total = ((b - a).max(0.0) * rate as f64) as usize;
         // the result's room, taken once (its callers checked it fits: `mix_room`)
@@ -4823,10 +4881,24 @@ impl MixRender {
     /// Render up to `blocks` more blocks of `mix` (the same mix every step); true once the
     /// whole range is rendered.
     pub fn step(&mut self, mix: &Mix, blocks: usize) -> bool {
+        let rate = self.rate as f64;
+        // (how far ahead of what is heard a track with delayed effects is read)
+        let ahead = self.cache.max_lead(mix) as f64 / rate;
+        // (the block being rendered ends here, and it goes in pieces of this)
+        let (mut end, mut piece) = (self.done, Self::BLOCK);
         let mut left = blocks;
-        while self.done < self.total && left > 0 {
-            let n = Self::BLOCK.min(self.total - self.done);
-            let t0 = self.a + self.done as f64 / self.rate as f64;
+        loop {
+            let t0 = self.a + self.done as f64 / rate;
+            if self.done == end {
+                if self.done >= self.total || left == 0 {
+                    break;
+                }
+                left -= 1;
+                end = self.total.min(self.done + Self::BLOCK);
+                let to = self.a + end as f64 / rate + ahead;
+                piece = if mix.tracks.iter().any(|t| t.extra.steps_within(t0, to)) { Self::LANE_BLOCK } else { Self::BLOCK };
+            }
+            let n = piece.min(end - self.done);
             render_mix(
                 mix,
                 &mut self.cache,
@@ -4842,7 +4914,6 @@ impl MixRender {
                 self.res.ch[1].extend_from_slice(&self.out[1]);
             }
             self.done += n;
-            left -= 1;
         }
         self.done >= self.total
     }

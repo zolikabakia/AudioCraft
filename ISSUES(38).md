@@ -2,7 +2,7 @@
 
 Every issue AudioCraft still has: bugs from the code review, unfinished fixes, missing features and checks still to make on real hardware. The number in this file's name is the number of open issues: the file is renamed (`git mv`) whenever the count changes. Fixed issues move to [FIXED.md](FIXED.md); how issues are found, numbered and fixed is in [REVIEW.md](REVIEW.md).
 
-**On 2027-01-01: 38 open issues** (0 High, 12 Medium, 26 Low; 20 open, 18 fixed in part, 0 fixed and not verified yet).
+**On 2027-01-02: 38 open issues** (0 High, 12 Medium, 26 Low; 8 open, 12 fixed in part, 18 fixed and not verified yet).
 
 When an issue is fixed, its section here gets the **Fixed:** line (date, commit, test) and its row the Fixed date. Once the fix is shown in the code and proven (a test that fails without it, or a read for a comment, or a code review where no test can reach it), the issue moves to FIXED.md: its row and section leave this file, a short entry is added there, and both files' counts are updated. Numbers are never reused; a new issue takes the next number after the highest in either file.
 
@@ -13,27 +13,27 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 | 667 | Audio engine | Low | Waveform overviews take 1.5 times the memory: the mean square is kept but never read | Open | 2026-12-14 |  |
 | 380 | Security and network | Low | A local program can block every hand-over by holding the four connections | Open | 2026-12-08 |  |
 | 893 | MCP | Medium | A script over the edit or print limit can still be applied when pcall catches the error | Open | 2026-12-30 |  |
-| 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Fixed in part | 2026-12-31 | 2026-12-31 |
-| 1031 | MCP | Medium | An assistant that rewrites an envelope and then curves one of its keyframes is refused | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1036 | MCP | Medium | After the person denies an assistant's add_track, a waiting edit meant for it can change another track | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1037 | MCP | Low | An edit sent after one that opens a new file is refused, though the person allowed both | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1043 | MCP | Low | A script that sets the playhead or the selection to where it was at the start does not move it back | Open | 2027-01-01 |  |
-| 1044 | MCP | Low | The Allow window does not show the name write_script gives the script | Open | 2027-01-01 |  |
-| 1046 | MCP | Medium | A waiting Delete Track from an assistant deletes whichever track is selected by then | Open | 2027-01-01 |  |
-| 1047 | MCP | Medium | A waiting Undo from an assistant takes back the person's own newer step | Open | 2027-01-01 |  |
-| 1048 | MCP | Low | A waiting edit that names a bus or a file can mean another one by then | Open | 2027-01-01 |  |
+| 985 | MCP | Low | An assistant's held clip edit is refused although its clip did not move | Fixed | 2026-12-31 | 2027-01-02 |
+| 1031 | MCP | Medium | An assistant that rewrites an envelope and then curves one of its keyframes is refused | Fixed | 2027-01-01 | 2027-01-02 |
+| 1036 | MCP | Medium | After the person denies an assistant's add_track, a waiting edit meant for it can change another track | Fixed | 2027-01-01 | 2027-01-02 |
+| 1037 | MCP | Low | An edit sent after one that opens a new file is refused, though the person allowed both | Fixed | 2027-01-01 | 2027-01-02 |
+| 1043 | MCP | Low | A script that sets the playhead or the selection to where it was at the start does not move it back | Fixed | 2027-01-01 | 2027-01-02 |
+| 1044 | MCP | Low | The Allow window does not show the name write_script gives the script | Fixed | 2027-01-01 | 2027-01-02 |
+| 1046 | MCP | Medium | A waiting Delete Track from an assistant deletes whichever track is selected by then | Fixed | 2027-01-01 | 2027-01-02 |
+| 1047 | MCP | Medium | A waiting Undo from an assistant takes back the person's own newer step | Fixed | 2027-01-01 | 2027-01-02 |
+| 1048 | MCP | Low | A waiting edit that names a bus or a file can mean another one by then | Fixed | 2027-01-01 | 2027-01-02 |
 | 680 | Files: open, import, export | Low | ARM64 Linux is offered the amd64 FFmpeg build | Fixed in part | 2026-12-14 | 2026-12-16 |
 | 881 | Files: open, import, export | Low | Finder opens: the dedupe compares path text; the CI open-files step can never fail | Fixed in part | 2026-12-24 | 2026-12-24 |
 | 363 | Effects and plug-ins | Low | Space in a JUCE plug-in's own text box still starts playback | Fixed in part | 2026-12-08 | 2026-12-24 |
-| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Fixed in part | 2026-12-30 | 2026-12-30 |
-| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed in part | 2027-01-01 | 2027-01-01 |
-| 1049 | Effects and plug-ins | Low | A plug-in with a setting it no longer has loads its whole saved state again at every knob move | Open | 2027-01-01 |  |
-| 1050 | Effects and plug-ins | Medium | An export follows a fast effect lane up to 5 dB off | Open | 2027-01-01 |  |
-| 1051 | Effects and plug-ins | Low | An effect starts at its knob's value and glides to its lane's, so a quiet start is loud for a moment | Open | 2027-01-01 |  |
-| 1045 | Interface | Low | Four more invisible characters are not shown as escapes | Open | 2027-01-01 |  |
-| 1052 | Interface | Medium | Delete can remove a late file's clip on a folded or hidden track, unseen | Open | 2027-01-01 |  |
-| 1053 | Interface | Medium | A file that comes in while a clip is dragged splits the drag's Undo | Open | 2027-01-01 |  |
-| 1054 | Interface | Medium | A file that comes in cuts off Redo | Open | 2027-01-01 |  |
+| 921 | Effects and plug-ins | Medium | Several effect knobs go past what craft plays | Fixed | 2026-12-30 | 2027-01-02 |
+| 1013 | Effects and plug-ins | Medium | Adding a keyframe can flatten curves already on the lane that were never cut | Fixed | 2027-01-01 | 2027-01-02 |
+| 1049 | Effects and plug-ins | Low | A plug-in with a setting it no longer has loads its whole saved state again at every knob move | Fixed | 2027-01-01 | 2027-01-02 |
+| 1050 | Effects and plug-ins | Medium | An export follows a fast effect lane up to 5 dB off | Fixed | 2027-01-01 | 2027-01-02 |
+| 1051 | Effects and plug-ins | Low | An effect starts at its knob's value and glides to its lane's, so a quiet start is loud for a moment | Fixed | 2027-01-01 | 2027-01-02 |
+| 1045 | Interface | Low | Four more invisible characters are not shown as escapes | Fixed | 2027-01-01 | 2027-01-02 |
+| 1052 | Interface | Medium | Delete can remove a late file's clip on a folded or hidden track, unseen | Fixed | 2027-01-01 | 2027-01-02 |
+| 1053 | Interface | Medium | A file that comes in while a clip is dragged splits the drag's Undo | Fixed | 2027-01-01 | 2027-01-02 |
+| 1054 | Interface | Medium | A file that comes in cuts off Redo | Fixed | 2027-01-01 | 2027-01-02 |
 | 164 | Tests and startup | Medium | macOS Finder opens probably start AudioCraft with no file (to confirm) | Fixed in part | 2026-12-04 | 2026-12-05 |
 | 624 | Tests and startup | Low | macOS: no handler for Finder's open-files event (the rest of #164) | Fixed in part | 2026-12-09 | 2026-12-24 |
 | 747 | Tests and startup | Low | `the_egui_warning_finder_sees_an_id_clash` failed once in a full run (unconfirmed) | Fixed in part | 2026-12-20 | 2026-12-24 |
@@ -91,13 +91,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 985. An assistant's held clip edit is refused although its clip did not move (Low)
 
-- **Status:** Fixed in part
-- **Fixed:** 2026-12-31, 1.7.6: a held edit keeps only what it names by a number itself, and the id of what that was (`places_named`, `id_at`): `track`, `to_track`, `output`, `send_to`, `clip`, and also `slot`, as an effect can be dragged to another slot meanwhile. It runs when each of them is still the same one; a script runs when every track and clip there was is still at its number. Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for` (17 cases through the assistant's queue).
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a waiting script counts every slot of every track's rack too, and the pan and volume keyframes, groups and markers (`waiting::places_of_script`); the rule stands once, at the top of `src/waiting.rs`: all that an edit can depend on is settled when it comes in (`arrive`) and compared before it runs (`still_there`). Test: `tests_script::issue985_a_waiting_script_counts_effects`.
+- **Note:** first fixed in part: 2026-12-31, 1.7.6: a held edit keeps only what it names by a number itself, and the id of what that was (`places_named`, `id_at`): `track`, `to_track`, `output`, `send_to`, `clip`, and also `slot`, as an effect can be dragged to another slot meanwhile. It runs when each of them is still the same one; a script runs when every track and clip there was is still at its number. Test: `tests_script::issue970_a_held_edit_finds_the_track_it_was_meant_for` (17 cases through the assistant's queue).
 - **Note:** 2026-12-31: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-31, commit `30732606` (medium `/code-review`, cycle 6: 1.7.5's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: its own failure is fixed and proven, but a waiting script's effect numbers have no guard (`src/mcp.rs:2336` remembers tracks and clips only). run_script `session.track(1):effects()[2].mix = 0.5` waits, the person swaps the two effects, and Allow sets the other one. Fix: also every slot of every rack. Failing test, ignored until then: `issue985_a_waiting_script_counts_effects`.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2026-12-31: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1129` (#970's fix goes too far): `names_clip` makes the check compare the clip lists of every track, not only the one the edit names.
 
@@ -107,13 +109,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1031. An assistant that rewrites an envelope and then curves one of its keyframes is refused (Medium)
 
-- **Status:** Fixed in part
-- **Fixed:** 2027-01-01, 1.8.3: what a waiting edit means is settled when it arrives, and after that only the assistant's own edits ahead of it change it: the keyframes of an envelope such an edit drew anew are taken anew for the edits behind it. The rule stands once, at `mcp::Meant`, and is kept in one place, `App::own_call`. Test: `tests_script::issue1022_a_waiting_number_never_means_another` (a table: each kind of number, each kind of change ahead, each way to wait).
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a number that counted nothing is for what an edit ahead made, never for what was there before and only moved to that number (`was_there`); the rule stands once, at the top of `src/waiting.rs`: all that an edit can depend on is settled when it comes in (`arrive`) and compared before it runs (`still_there`). Test: `tests_script::issue1031_a_number_that_something_moved_to_is_not_new`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.3: what a waiting edit means is settled when it arrives, and after that only the assistant's own edits ahead of it change it: the keyframes of an envelope such an edit drew anew are taken anew for the edits behind it. The rule stands once, at `mcp::Meant`, and is kept in one place, `App::own_call`. Test: `tests_script::issue1022_a_waiting_number_never_means_another` (a table: each kind of number, each kind of change ahead, each way to wait).
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: its own failure is fixed and proven, but a track that was there before and only moved is taken for the new one (`src/mcp.rs:1523`). run_command track.duplicate (the copy goes in at 1), then set_track 5 at -20 dB: the bus Reverb moved from 4 to 5 and is turned down. Fix: a `Nothing` whose new id was in the session before the call becomes `Gone`. Failing test, ignored until then: `issue1031_a_number_that_something_moved_to_is_not_new`.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:752` (from #1023's fix): a `Place::Keyframe`'s id is the time of the old keyframe at that index, and the assistant's own set_automation ahead of it replaces that one.
 
@@ -123,13 +127,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1036. After the person denies an assistant's add_track, a waiting edit meant for it can change another track (Medium)
 
-- **Status:** Fixed in part
-- **Fixed:** 2027-01-01, 1.8.3: an edit that is denied, not answered, refused, late or failed makes nothing: a number behind it that counts nothing yet never will, and that edit is refused (`never_comes`). Test: `tests_script::issue1036_a_denied_track_is_not_the_next_one`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: every edit gets its turn through `waiting::in_turn`: unless it said that it ran, those behind it are told so after it, whichever way `run` returned, so no early return can skip it. What an edit that did not run would have made or set is gone for them. An assistant's script has its turn until it ends, and what comes behind it waits. Tests: `tests_script::issue1036_an_edit_that_did_not_run_makes_nothing`, `issue1036_a_denied_edit_leaves_no_number_behind`, `issue1036_a_command_that_is_refused_makes_nothing`, `issue1036_refused_for_new_settings_makes_nothing`, `issue1036_a_script_that_still_runs_has_made_nothing_yet`, `issue1036_what_an_edit_ahead_would_have_set`, `issue1036_allowed_while_a_script_runs`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.3: an edit that is denied, not answered, refused, late or failed makes nothing: a number behind it that counts nothing yet never will, and that edit is refused (`never_comes`). Test: `tests_script::issue1036_a_denied_track_is_not_the_next_one`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: its own failure is fixed and proven, but an edit ahead that did not run is not always told to those behind it. The assistant sends [something for track 5], add_track "FX", set_track 5 at -20 dB, and FX gets the -20 dB, when (a) the first is an unknown or forbidden command, an unknown tool or a call without "jsonrpc" (`src/mcp.rs:1528` asks `call_level(..) >= 2`, None for these, and `mcp_one` returns early at 1611 and 1650; fix: `is_none_or(|l| l >= 2)`, and `never_comes` at both returns); (b) the first waits for Allow, the others are held by a drag, and the settings change (`src/mcp.rs:1187` tells nobody; fix: `waits_in_vain()` after that loop); (c) the first is a run_script that still runs: the two behind it run at once and the script is then thrown away as stale (fix: while an assistant's script runs, edits behind it stay in the queue, in `mcp_decide`'s Allow all loop and the `ready` loop). Failing tests, ignored until then: `issue1036_a_command_that_is_refused_makes_nothing`, `issue1036_refused_for_new_settings_makes_nothing`, `issue1036_a_script_that_still_runs_has_made_nothing_yet`.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:1468`, `change_before` (rest of #1022): a number that counted nothing takes on whatever the next allowed change puts there, and nobody tells it that the edit it waited for was denied, refused, failed or too late.
 
@@ -139,13 +145,15 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1037. An edit sent after one that opens a new file is refused, though the person allowed both (Low)
 
-- **Status:** Fixed in part
-- **Fixed:** 2027-01-01, 1.8.3: the file, the session or the editor the assistant's own allowed edit opened is the one its next edit is for; one the person opens meanwhile is not. Test: `tests_script::issue1037_the_next_edit_is_for_the_file_the_last_one_opened`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: the editor on screen is one thing with its session or its file (`Place::Editor`); the rule stands once, at the top of `src/waiting.rs`: all that an edit can depend on is settled when it comes in (`arrive`) and compared before it runs (`still_there`). Test: `tests_script::issue1037_what_follows_an_edit_ahead_stays_in_its_session`.
+- **Note:** first fixed in part: 2027-01-01, 1.8.3: the file, the session or the editor the assistant's own allowed edit opened is the one its next edit is for; one the person opens meanwhile is not. Test: `tests_script::issue1037_the_next_edit_is_for_the_file_the_last_one_opened`.
 - **Found:** 2027-01-01, commit `b7d5a193a` (medium `/code-review`, cycle 12: 1.8.2's fixes)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: its own failure is fixed and proven, but after a call ahead changed the editor, the session or file it then works on is not remembered (`src/mcp.rs:2329`). view.multitrack and add_marker in one round; the person opens another session, then Allow: the marker goes into that one (the same with view.waveform and another file). Fix: one place for what the editor on screen shows (the editor with its session's uid or its file's id) instead of two. Failing test, ignored until then: `issue1037_what_follows_an_edit_ahead_stays_in_its_session`.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:753`: `Session`, `File` and `Editor` are no longer taken anew after an allowed change, as 1.8.1 did; in a batch, or when nothing is asked, the same two calls run.
 
@@ -153,11 +161,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** See #1031: the file the assistant's own allowed edit opened is what the next one means; the window names the file, so the person sees it. **Test:** the failure above, failing without the fix.
 
-### - [ ] 1043. A script that sets the playhead or the selection to where it was at the start does not move it back (Low)
+### - [x] 1043. A script that sets the playhead or the selection to where it was at the start does not move it back (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a run remembers that the script set the playhead or the selection (`script::Placed`), and that is applied and told whatever its value. Test: `tests_script::issue1043_a_view_set_to_where_it_was_is_set`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/script.rs`, `script_finish`/`apply` compare the value at the end with the value at the start.
 
@@ -165,11 +175,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Remember in `Run` that the script set it, and apply it then, whatever its value. **Test:** the failure above, for the playhead and for the selection, failing without the fix; #889's test (a script that only reads) still passes.
 
-### - [ ] 1044. The Allow window does not show the name write_script gives the script (Low)
+### - [x] 1044. The Allow window does not show the name write_script gives the script (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: the Allow window shows the name as it will be (`script_name`). Test: `tests_script::issue897_the_allow_window_shows_what_runs`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs`, `describe_call`: `write_script`'s `name` is left out, although it renames the script in the Script window and lets go of its saved file. (From reading, not tried.)
 
@@ -177,11 +189,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Show the name, made visible as script names are elsewhere (`script_name`). **Test:** the window's text holds the name, also one with an invisible character, failing without the fix.
 
-### - [ ] 1046. A waiting Delete Track from an assistant deletes whichever track is selected by then (Medium)
+### - [x] 1046. A waiting Delete Track from an assistant deletes whichever track is selected by then (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: each command says what it uses (`commands::uses`: tracks, clips, keyframes, effects, time selection, playhead, clipboard, undo step, script), and that is compared like all the rest; the Allow window names the selected tracks or clips. What a command doesn't use refuses nothing: the window goes on saying where the playhead is, but it is no longer compared for such a command (`McpPending::compared`). Test: `tests_script::issue1046_a_waiting_command_uses_what_it_was_sent_for`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs`: a command that works on the selected track or the selected clips remembers neither, and the Allow window does not name them.
 
@@ -189,11 +203,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Name the selected track and clips in the question, and remember them as the time selection is: another selection by the person means asking anew or a refusal. Failing test, ignored until then: `issue1022_a_waiting_command_stays_with_the_selected_track`; add one with selected clips.
 
-### - [ ] 1047. A waiting Undo from an assistant takes back the person's own newer step (Medium)
+### - [x] 1047. A waiting Undo from an assistant takes back the person's own newer step (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: Undo and Redo use the step they were sent for (`Uses::Step`), and the Allow window names it. Tests: `tests_script::issue1022_a_waiting_undo_takes_back_no_step_of_the_persons`, `issue1047_a_waiting_redo_brings_back_no_step_of_the_persons`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs`: nothing remembers which step a waiting edit.undo (or redo) was sent for.
 
@@ -201,11 +217,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** A place for the step Undo or Redo would take (the history's position and its step's identity), taken anew only after the assistant's own edits. Failing test, ignored until then: `issue1022_a_waiting_undo_takes_back_no_step_of_the_persons`; add Redo.
 
-### - [ ] 1048. A waiting edit that names a bus or a file can mean another one by then (Low)
+### - [x] 1048. A waiting edit that names a bus or a file can mean another one by then (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a bus or a file given by name is the one that had it when the edit came in (`Place::Bus`, `Place::FileNamed`). Test: `tests_script::issue1035_a_name_means_what_it_meant`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/mcp.rs:2000` and the routing's names: a bus and a file named by name are looked up when the edit runs.
 
@@ -261,13 +279,16 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 921. Several effect knobs go past what craft plays (Medium)
 
-- **Status:** Fixed in part
-- **Fixed:** 2026-12-30, 1.7.1: the dialogs of craft's versions end where craft's effects do (`fxcraft::top`: Multiband splits, DeEsser frequency, threshold and reduction, flanger Width, Scientific order, noise Reduce By, Guitar Suite cabinet), and the dialog tells about a stored value past them (delay times and attacks too). The Classic versions keep 1.4.0's ranges. Test: `tests_fxcraft::issue921_knobs_end_where_crafts_effects_do`.
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: the Parametric Equalizer plays its gain up to +40 dB; Chorus/Flanger Speed and the Analog Delay's time end where craft's effects do (`fxcraft::least`), and a lower stored value is said in the dialog. Tests: `tests_fxcraft::issue921_no_knobs_end_is_left_out_without_a_word`, `issue921_the_dialogs_knobs_stop_where_craft_does`.
+- **Note:** first fixed in part: 2026-12-30, 1.7.1: the dialogs of craft's versions end where craft's effects do (`fxcraft::top`: Multiband splits, DeEsser frequency, threshold and reduction, flanger Width, Scientific order, noise Reduce By, Guitar Suite cabinet), and the dialog tells about a stored value past them (delay times and attacks too). The Classic versions keep 1.4.0's ranges. Test: `tests_fxcraft::issue921_knobs_end_where_crafts_effects_do`.
 - **Note:** 2026-12-30: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 - **Found:** 2026-12-30, commit `4f34854b` (medium `/code-review` of c4e65a13..4f34854b, effects and audio; cycle 1 of 3)
 - **Note:** 2027-01-01, validation (the review session, not the fixer) at `d75881b24`: the knobs and notes that were fixed hold (new test `issue921_the_dialogs_knobs_stop_where_craft_does`), but three knob ends still play as another setting and nothing says so. (1) Parametric Equalizer, the gain bar and a stored value: goes to +40 dB (`src/equi.rs:482`), plays +30 (`src/fxcraft.rs:133`), so a 1.4.0 session at +40 is 10 dB quieter; fix: let `output` take a top of 40 here, the rest goes to the gain after the effect already. (2) Chorus/Flanger Rate: goes down to 0.02 Hz, plays 0.05. (3) Analog Delay time: goes down to 1 ms, plays 5. Fix for both: end craft's knob there and add a note for lower stored values (`notes`, `src/fxcraft.rs:487`, knows upper ends only). Failing test, ignored until then: `issue921_no_knobs_end_is_left_out_without_a_word`.
 - **Note:** 2027-01-01: came back after a fix: in the next fix run with the plan above
 - **Note:** 2026-12-30: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: automation lanes of the Analog Delay's time keep their old range from 1 ms, so saved lanes open as they were; below 5 ms they play 5.
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/fxcraft.rs:208`: Several knobs still go past what craft plays, so part of their travel does nothing and older settings change. Multiband Low/Mid goes to 2000 Hz (craft stops at 1000), Mid/High to 16000 (8000), Output Gain to 24 dB (18); also DeEsser frequency 16000 (12000) and Max Reduction 40 (24), flanger Width 20 ms (4.7), Scientific Filter order 16 (12), noise Reduce By 60 dB (40), and delay times stored over 2000 ms.
 
@@ -277,8 +298,9 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 ### - [x] 1013. Adding a keyframe can flatten curves already on the lane that were never cut (Medium)
 
-- **Status:** Fixed in part
-- **Fixed:** 2027-01-01, 1.8.3: #1040 did the rest. Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (random lanes, which now also compares the curves to the new keyframe with how they are drawn).
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: each stretch of a lane is stored as finely as its own curve asks for (`curves::lane_tolerance`: 0.002 of what the curve spans, no more than that of the range), so the range no longer matters. Tests: `tests_fxcraft::issue1013_a_wider_range_keeps_a_small_curve`, `issue1013_a_keyframe_changes_nothing_beside_it` (measured against the range from before the keyframe now).
+- **Note:** first fixed in part: 2027-01-01, 1.8.3: #1040 did the rest. Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (random lanes, which now also compares the curves to the new keyframe with how they are drawn).
 - **Note:** first fixed in part: 2027-01-01, 1.8.2: #1029 did the rest.
 - **Note:** first fixed in part: 2027-01-01, 1.8.1: the rule for a lane's range is written once, in the docs of `AutoParam`, and a keyframe more changes nothing of what plays beside it: a curve that stays inside the old range is left alone, one that leaves it is stored as it played (`curves::keep_played`). Test: `tests_fxcraft::issue1013_a_keyframe_changes_nothing_beside_it` (1,500 random lanes, every way in, saved, opened and cleared), `issue1013_a_curve_that_was_never_cut_stays`.
 - **Found:** 2027-01-01, commit `a45fe16db` (medium `/code-review`, cycle 10: 1.7.9's fixes and 1.8.0's build files)
@@ -291,6 +313,7 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
 - **Note:** 2027-01-01: the random test found one more cause. A curve was thinned to straight lines first and cut to the lane's range after, so a keyframe anywhere could move the cut part by a few percent of the range. It is cut first now (`curves::bake_within`). So a curve that leaves its lane's range plays exactly as it is drawn and cut, up to a few percent other than in 1.8.0; every other lane plays bit for bit the same.
 - **Note:** 2027-01-01: the fixer's own check, not a validation: with the fix undone at its call site the test fails
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/curves.rs:179`, `keep_within` (#1001's and #1003's fix) cuts each Bezier handle's end to the old range. A handle may point past the range while the curve itself stays inside. It happens whenever `settle_lane` widens a drawn lane: by a click, the end of a drag, the Add tool or a script.
 
@@ -298,11 +321,13 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** One rule for #1013 to #1017: **adding a keyframe never changes how the rest of the lane plays.** When the range grows, leave every stretch alone whose curve stays inside the old range; where a curve really leaves it, store that stretch as it was played (baked and cut). **Test, for all five:** many random lanes (curves, holds, handles past the range, old ranges, damaged ranges, known and unknown settings), each given a keyframe by every way in (mouse, Add tool, script, assistant), saved, opened and cleared: what plays outside the changed stretch is the same as before, within the baking tolerance, and the range holds all keyframes and is finite.
 
-### - [ ] 1049. A plug-in with a setting it no longer has loads its whole saved state again at every knob move (Low)
+### - [x] 1049. A plug-in with a setting it no longer has loads its whole saved state again at every knob move (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: `PluginProc` keeps which settings had no value, and loads the state or a default only for one that newly has none. Test: `tests_fxcraft::issue1039_an_unknown_setting_loads_the_state_once`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/plugins.rs:653`, `PluginProc::set` (from #1039's fix): while one setting stays `NOT_SET`, every live change of another one loads the saved state again, under the engine's lock.
 
@@ -310,11 +335,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Keep which settings were not set at the last `set`, and load only when one newly is or the state changed. Failing test, ignored until then: `issue1039_an_unknown_setting_loads_the_state_once`.
 
-### - [ ] 1050. An export follows a fast effect lane up to 5 dB off (Medium)
+### - [x] 1050. An export follows a fast effect lane up to 5 dB off (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: where a lane of the effects or the rack moves, a block of an export goes in pieces of 512 samples (`MixRender::LANE_BLOCK`); all else is rendered as before. Tests: `tests_fxcraft::issue1050_an_export_follows_a_lane_as_playback_does`, `issue1050_lanes_that_stand_still_change_no_export`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: measured (5 s, 8 tracks with moving lanes, buses and sends): 0.158 s instead of 0.144 s. Without moving lanes the time is the same and the sound bit for bit that of 1.8.3.
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `src/session.rs:4797`, `MixRender::BLOCK`: an export takes an effect lane's value once in 4,096 samples (85 ms at 48 kHz); playback does so once in a device block. Older than these fixes.
 
@@ -322,11 +350,14 @@ When an issue is fixed, its section here gets the **Fixed:** line (date, commit,
 
 **Fix:** Render in blocks of at most 512 where an effect lane moves (split the block there, so that sessions without such lanes export as fast as now and bit for bit the same), for exports, bounces and pre-rendered tracks. Say in the CHANGELOG that exports with moving effect lanes change. Measure the time of an export with and without lanes. Failing test, ignored until then: `issue1050_an_export_follows_a_lane_as_playback_does`.
 
-### - [ ] 1051. An effect starts at its knob's value and glides to its lane's, so a quiet start is loud for a moment (Low)
+### - [x] 1051. An effect starts at its knob's value and glides to its lane's, so a quiet start is loud for a moment (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: an export's effects are made with their lanes' values at its start (`ChainCache::sync_from`), and playback sets them before its first block (`ChainCache::start_lanes`, from Play, Play with pre-roll, scrubbing and a flush that was owed). Tests: `tests_fxcraft::issue1051_an_export_starts_at_its_lanes_value`, `issue1051_playback_starts_at_its_lanes_value`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: a seek during playback still glides to the lane's value, on purpose: the sound goes on, and a jump of the setting would be a click.
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 An effect is made with the knob's value and glides to the lane's within 20 to 30 ms, in playback and in exports. Older than these fixes.
 
@@ -336,11 +367,13 @@ An effect is made with the knob's value and glides to the lane's within 20 to 30
 
 ## Interface (4: 3 Medium, 1 Low)
 
-### - [ ] 1045. Four more invisible characters are not shown as escapes (Low)
+### - [x] 1045. Four more invisible characters are not shown as escapes (Low)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: U+1BCA0 to U+1BCA3 are hidden characters too; the list was compared with all of Unicode's `Default_Ignorable_Code_Point`, and no other one is missing. Test: `tests_script_window::issue910_every_invisible_character_shows`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `hidden` (#910) leaves out U+1BCA0 to U+1BCA3, the shorthand format controls. (From reading, not tried.)
 
@@ -348,11 +381,13 @@ An effect is made with the knob's value and glides to the lane's within 20 to 30
 
 **Fix:** Add them. **Test:** in `issue910_every_invisible_character_shows`, failing without the fix; compare the list with Unicode's `Default_Ignorable_Code_Point` once, so no other one is missing.
 
-### - [ ] 1052. Delete can remove a late file's clip on a folded or hidden track, unseen (Medium)
+### - [x] 1052. Delete can remove a late file's clip on a folded or hidden track, unseen (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a file that comes in selects nothing; one that goes in at once, or that the person just answered for, is selected only if its track is on screen (`App::select_placed`). Test: `tests_groups::issue943_a_late_file_off_screen_is_not_selected`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `App::put_clip` (`src/app.rs:6277`, from `land`) always selects the clip and its track, also off screen (beside #943 and #946).
 
@@ -360,11 +395,13 @@ An effect is made with the knob's value and glides to the lane's within 20 to 30
 
 **Fix:** In `land`, keep the person's selection, as the assistant's add_clip does, or select the clip only when its track is on screen. Failing test, ignored until then: `issue943_a_late_file_off_screen_is_not_selected`.
 
-### - [ ] 1053. A file that comes in while a clip is dragged splits the drag's Undo (Medium)
+### - [x] 1053. A file that comes in while a clip is dragged splits the drag's Undo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: a file still being read has its place in the insert's own step (`Track::coming`) and takes it in the session and in every undo step that has it (`App::take_place`); coming in makes no step. Tests: `tests_groups::issue961_a_late_file_leaves_a_drag_one_step`, `issue1053_a_late_file_leaves_a_held_fader_one_step`.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `tick_imports` (`src/app.rs:2647`) pushes "Insert Clip" from the session as it is in the middle of the drag (beside #961 and #969).
 
@@ -372,11 +409,13 @@ An effect is made with the knob's value and glides to the lane's within 20 to 30
 
 **Fix:** One fix for #1053 and #1054: a late file is no edit of the person's, so it gets no step of its own: its clip goes into the live session and into every undo step that has its track. The insert's own step then holds track and clip, a drag's start stays clean and Redo stays. The tests that expect a separate "Insert Clip" step (#982, #962) and rule 5 over `place_files` change with it: say so in the CHANGELOG. Failing test, ignored until then: `issue961_a_late_file_leaves_a_drag_one_step`; add a held fader.
 
-### - [ ] 1054. A file that comes in cuts off Redo (Medium)
+### - [x] 1054. A file that comes in cuts off Redo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed
+- **Fixed:** 2027-01-02, 1.8.4: with #1053. Test: `tests_groups::issue979_a_late_file_keeps_redo`. The tests of #982 and #962 asked for a separate step for a late file; they ask for the insert's one step now.
 - **Found:** 2027-01-01, commit `d75881b24` (found while the 1.6.0 to 1.8.3 fixes were validated)
 - **Note:** 2027-01-01: comes with a working plan under **Fix** (the person's rule, 2026-12-22)
+- **Note:** 2027-01-02: the fixer's own check, not a validation: with the fix undone at its call site the test fails
 
 `session_push` in `tick_imports` (`src/app.rs:2647`) cuts the later steps (the other half of #979).
 

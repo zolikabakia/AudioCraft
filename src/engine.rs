@@ -378,6 +378,9 @@ impl Shared {
             self.flush_owed = false;
             self.rack.flush();
             self.cache.flush();
+            if let Source::Mix(mix) = &self.source {
+                self.cache.start_lanes(mix, self.pos);
+            }
         }
     }
 
@@ -2270,6 +2273,31 @@ impl Engine {
             |rack, cache| {
                 rack.flush();
                 cache.flush();
+            },
+            after,
+        );
+    }
+
+    /// Playback of the session starts at `t` with `after`: its effects start at their lanes' values there
+    /// (`ChainCache::start_lanes`), and hold no sound of elsewhere any more (`flush`).
+    pub fn start_effects(&self, t: f64, flush: bool, after: impl FnOnce(&mut Shared)) {
+        let mix = match &self.lock().source {
+            Source::Mix(m) => Some(m.clone()),
+            _ => None,
+        };
+        let stands = |mix: &Arc<Mix>| self.lock().cache.lanes_to_start(mix, t).is_empty();
+        if !flush && mix.as_ref().is_none_or(stands) {
+            return after(&mut self.lock());
+        }
+        self.flush_outside(
+            |rack, cache| {
+                if flush {
+                    rack.flush();
+                    cache.flush();
+                }
+                if let Some(mix) = &mix {
+                    cache.start_lanes(mix, t);
+                }
             },
             after,
         );

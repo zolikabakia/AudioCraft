@@ -781,6 +781,27 @@ fn issue889_a_reading_script_changes_nothing_while_playing() {
     assert_eq!(sess(&h).tracks[0].volume_db, -6.0, "Redo still works");
 }
 
+/// ISSUES #1043: a script that sets the playhead or the selection moves it back to where it was at the start
+/// too, and says so.
+#[test]
+fn issue1043_a_view_set_to_where_it_was_is_set() {
+    let mut h = harness();
+    for (code, want, said) in [
+        ("session.set_playhead(0)", (0.0, Some((1.0, 2.0))), "playhead at 0.000 s"),
+        ("session.set_selection(4, 5)", (12.5, Some((4.0, 5.0))), "selection 4.000-5.000 s"),
+    ] {
+        let s = h.app.session.as_mut().unwrap();
+        (s.cursor, s.selection) = (0.0, Some((4.0, 5.0)));
+        h.app.script_start(code, opts("Back"), "Back".into()).map_err(|r| r.error).expect("starts");
+        let s = h.app.session.as_mut().unwrap();
+        (s.cursor, s.selection) = (12.5, Some((1.0, 2.0)));
+        finish(&mut h);
+        let r = h.app.extra.script_last.clone().expect("a report");
+        assert_eq!((sess(&h).cursor, sess(&h).selection), want, "{code}");
+        assert!(r.ok && r.applied && !r.undo_step && r.changes == [said], "{code}: {r:?}");
+    }
+}
+
 /// ISSUES #890, #891, #898: no single library call or message of a script holds the window: a
 /// very long name is not compared with every name, plain searches take time that grows with the
 /// text only, a long pattern set is refused, and an error's text is short.
@@ -1004,6 +1025,9 @@ fn issue897_the_allow_window_shows_what_runs() {
     let first = what.lines().next().unwrap();
     assert!(first.contains("Tidynnn") && first.len() < 120, "a name of one short line: {first}");
     shown(&mut h, "write_script", json!({"text": "print('\u{200B}')", "version": 0}));
+    // (the name it gives the window's script: ISSUES #1044)
+    let what = shown(&mut h, "write_script", json!({"text": "print(1)", "version": 0, "name": "Ver\u{200B}se\u{1BCA0}"}));
+    assert!(what.lines().next().unwrap().contains("\"Verse\""), "{what}");
     let what = shown(&mut h, "set_track", json!({"track": 0, "name": "A\nB\u{2066}"}));
     assert_eq!(what.lines().count(), 1, "{what}");
 }
@@ -1327,6 +1351,7 @@ fn issue996_every_command_says_what_it_works_on() {
     use crate::commands::{WorksOn, works_on};
     for c in crate::commands::all() {
         assert!(works_on(c.id).is_some(), "{} is missing in works_on", c.id);
+        assert!(crate::commands::uses(c.id).is_some(), "{} is missing in uses", c.id);
     }
     assert_eq!(works_on("no.such"), None);
     let mut changed = (0, 0);
@@ -1543,9 +1568,10 @@ fn issue1019_an_allowed_change_refuses_none_behind_it() {
                 h.app.mcp_decide(2, &ctx);
                 finish(&mut h);
             }
-            while !h.app.mcp.pending.is_empty() {
+            loop {
                 h.frames(1);
-                let p = &h.app.mcp.pending[0];
+                // (with Allow all, what waited for the script's end runs by itself then)
+                let Some(p) = h.app.mcp.pending.front().filter(|_| !all) else { break };
                 assert!(p.shown.is_some(), "the person is shown it");
                 if calls[1].1["id"] == "edit.repeat_last" && h.app.mcp.pending.len() < calls.len() {
                     assert!(p.what.contains("repeats Invert"), "what it does now: {}", p.what);
@@ -1553,6 +1579,8 @@ fn issue1019_an_allowed_change_refuses_none_behind_it() {
                 h.app.mcp_decide(1, &ctx);
                 finish(&mut h);
             }
+            finish(&mut h);
+            assert!(h.app.mcp.pending.is_empty() && h.app.mcp.line.is_empty());
             for a in &answers {
                 let text = text_of(a);
                 assert!(!text.contains("changed while the person"), "{calls:?}, all {all}: {text}");
@@ -1844,10 +1872,10 @@ fn issue1032_a_long_batch_looks_once_for_each_edit() {
         h.app.session_push("Ready");
         let w = Wire::new(&mut h, 2, false);
         let curve = |k: usize| json!({"jsonrpc": "2.0", "id": k, "method": "tools/call", "params": {"name": "set_curve", "arguments": {"track": 0, "param": "volume", "keyframe": k, "curve": "hold"}}});
-        let before = crate::mcp::LOOKS.with(|l| l.get());
+        let before = crate::waiting::LOOKS.with(|l| l.get());
         let _a = w.send_old(&mut h, (0..n).map(curve).collect(), Duration::ZERO);
         assert!(sess(&h).tracks[0].auto.vol_h.iter().filter(|h| h.hold).count() >= n - 1);
-        crate::mcp::LOOKS.with(|l| l.get()) - before
+        crate::waiting::LOOKS.with(|l| l.get()) - before
     };
     let (few, many) = (looks(50), looks(200));
     assert!(many < few * 5, "{few} for 50, {many} for 200");
@@ -2216,11 +2244,10 @@ fn issue1022_numbers_in_the_other_racks_and_envelopes() {
     }
 }
 
-// (the tests from here on show what is still wrong in 1.8.3)
+// (the tests from here on showed what was still wrong in 1.8.3)
 
 /// A command that is refused outright (no such command, or none for assistants) did not run either.
 #[test]
-#[ignore = "ISSUES #1036: fails in 1.8.3"]
 fn issue1036_a_command_that_is_refused_makes_nothing() {
     let mut wrong = vec![];
     for bad in [request("run_command", &json!({"id": "track.add"})), request("run_command", &json!({"id": "track.rename"})), request("add_trak", &json!({})), json!({"id": 1, "method": "tools/call", "params": {"name": "add_track", "arguments": {}}})] {
@@ -2240,7 +2267,6 @@ fn issue1036_a_command_that_is_refused_makes_nothing() {
 
 /// A change of the MCP settings refuses what waits; what is held behind it goes on.
 #[test]
-#[ignore = "ISSUES #1036: fails in 1.8.3"]
 fn issue1036_refused_for_new_settings_makes_nothing() {
     let mut h = five_tracks();
     let w = Wire::new(&mut h, 2, true);
@@ -2256,7 +2282,6 @@ fn issue1036_refused_for_new_settings_makes_nothing() {
 
 /// A script ahead runs over many frames: an edit sent for the track it adds is not for the next one.
 #[test]
-#[ignore = "ISSUES #1036: fails in 1.8.3"]
 fn issue1036_a_script_that_still_runs_has_made_nothing_yet() {
     let mut wrong = vec![];
     for ask in [true, false] {
@@ -2269,8 +2294,11 @@ fn issue1036_a_script_that_still_runs_has_made_nothing_yet() {
             h.app.mcp_decide(2, &ctx);
         }
         finish(&mut h);
-        if sess(&h).tracks.iter().any(|t| t.name == "FX" && t.volume_db != 0.0) {
-            wrong.push(if ask { "allow all" } else { "not asked" });
+        h.frames(1);
+        // (and they do run, in their order, once it ended)
+        let left: Vec<_> = sess(&h).tracks[5..].iter().map(|t| (t.name.as_str(), t.volume_db)).collect();
+        if left != [("Vox", -20.0), ("FX", 0.0)] || !h.app.mcp.line.is_empty() {
+            wrong.push(format!("ask {ask}: {left:?}"));
         }
     }
     assert!(wrong.is_empty(), "FX got what was meant for the script's track: {wrong:?}");
@@ -2278,7 +2306,6 @@ fn issue1036_a_script_that_still_runs_has_made_nothing_yet() {
 
 /// A track that only moved is not one the edit ahead made.
 #[test]
-#[ignore = "ISSUES #1031: fails in 1.8.3"]
 fn issue1031_a_number_that_something_moved_to_is_not_new() {
     let mut h = five_tracks();
     h.app.mode = crate::app::Mode::Multitrack;
@@ -2292,7 +2319,6 @@ fn issue1031_a_number_that_something_moved_to_is_not_new() {
 /// Once an earlier call changed the editor, the edit works on what that editor shows, and another session (or
 /// file) opened then refuses it.
 #[test]
-#[ignore = "ISSUES #1037: fails in 1.8.3"]
 fn issue1037_what_follows_an_edit_ahead_stays_in_its_session() {
     use crate::app::Mode;
     let mut wrong = vec![];
@@ -2326,7 +2352,6 @@ fn issue1037_what_follows_an_edit_ahead_stays_in_its_session() {
 
 /// A script's effect numbers are numbers too.
 #[test]
-#[ignore = "ISSUES #985: fails in 1.8.3"]
 fn issue985_a_waiting_script_counts_effects() {
     let amp = |g: f32| crate::dsp::EffectSlot::new(crate::dsp::Effect::Amplify { gain_db: g });
     let mut h = five_tracks();
@@ -2343,9 +2368,34 @@ fn issue985_a_waiting_script_counts_effects() {
     assert_eq!(mixes, [1.0, 1.0], "{}", a.try_recv().unwrap().unwrap());
 }
 
+/// The assistant's Redo is for the step it would have brought again, not for the one the person took back since.
+#[test]
+fn issue1047_a_waiting_redo_brings_back_no_step_of_the_persons() {
+    for (way, person) in [("allow", true), ("held", true), ("allow", false), ("held", false)] {
+        let mut h = five_tracks();
+        h.app.mode = crate::app::Mode::Multitrack;
+        for db in [-1.0, -2.0] {
+            h.app.session.as_mut().unwrap().tracks[1].volume_db = db;
+            h.app.session_push("Volume");
+        }
+        h.app.undo();
+        let w = Wire::new(&mut h, 2, way == "allow");
+        let (ctx, at) = (h.ctx.clone(), egui::pos2(3.0, 3.0));
+        if way == "held" {
+            h.frames_with(1, vec![egui::Event::PointerMoved(at), crate::tests_app::primary(at, true)]);
+        }
+        let a = w.call(&mut h, "run_command", json!({"id": "edit.redo"}));
+        if person {
+            h.app.undo();
+        }
+        if way == "held" { h.frames_with(3, vec![crate::tests_app::primary(at, false)]) } else { h.app.mcp_decide(1, &ctx) }
+        let said = text_of(&a);
+        assert_eq!((said.contains("ask again"), sess(&h).tracks[1].volume_db), if person { (true, 0.0) } else { (false, -2.0) }, "{way}: {said}");
+    }
+}
+
 /// The assistant's Undo is for the step that was last when it was sent, not for the person's own one since.
 #[test]
-#[ignore = "ISSUES #1047: fails in 1.8.3"]
 fn issue1022_a_waiting_undo_takes_back_no_step_of_the_persons() {
     let mut wrong = vec![];
     for way in ["allow", "allow all", "held"] {
@@ -2373,7 +2423,6 @@ fn issue1022_a_waiting_undo_takes_back_no_step_of_the_persons() {
 
 /// A command on the selected track is for the one selected when it was sent.
 #[test]
-#[ignore = "ISSUES #1046: fails in 1.8.3"]
 fn issue1022_a_waiting_command_stays_with_the_selected_track() {
     let mut wrong = vec![];
     for shown in [false, true] {
@@ -2396,9 +2445,151 @@ fn issue1022_a_waiting_command_stays_with_the_selected_track() {
     assert!(wrong.is_empty(), "another track is deleted than was selected: {wrong:?}");
 }
 
+/// ISSUES #1046: what is selected, marked or copied when a command comes in is what it is for; the Allow window
+/// names the tracks and clips. What the command doesn't use refuses nothing (#986, #997).
+#[test]
+fn issue1046_a_waiting_command_uses_what_it_was_sent_for() {
+    use crate::app::App;
+    type Change = fn(&mut App);
+    let clip: Change = |a| { let s = a.session.as_mut().unwrap(); s.selected_clips = vec![s.tracks[0].clips[0].id] };
+    let track: Change = |a| a.session.as_mut().unwrap().selected_track = 0;
+    let time: Change = |a| a.session.as_mut().unwrap().selection = Some((0.0, 9.0));
+    let playhead: Change = |a| a.session.as_mut().unwrap().cursor = 6.5;
+    let copied: Change = |a| a.clip_clipboard = a.session.as_ref().map(|s| s.tracks[0].clips[2].clone());
+    let text: Change = |a| a.extra.script_doc.text = "session.track(2).mute = true".into();
+    for (id, change, name, refused) in [
+        ("clip.mute", clip, "\"Bass\"", true),
+        ("clip.split", playhead, "", true),
+        ("edit.delete", time, "", true),
+        ("track.duplicate", track, "\"Track 3\"", true),
+        ("track.add_below", track, "\"Track 3\"", true),
+        ("edit.paste", copied, "", true),
+        ("script.run", text, "", true),
+        ("clip.mute", track, "", false),
+        ("clip.mute", playhead, "", false),
+        ("track.duplicate", clip, "", false),
+        ("track.mute_all", track, "", false),
+        ("track.add_bus", clip, "", false),
+        ("script.run", track, "", false),
+        ("edit.undo", clip, "the step \"Ready\"", false),
+    ] {
+        for ask in [false, true] {
+            // (the window says where the playhead and the time selection are, whoever moved them: #1019)
+            if ask && refused && ["clip.split", "edit.delete"].contains(&id) {
+                continue;
+            }
+            let mut h = five_tracks();
+            h.app.mode = crate::app::Mode::Multitrack;
+            h.app.extra.script_doc.text = "session.track(1).mute = true".into();
+            let s = h.app.session.as_mut().unwrap();
+            s.tracks.iter_mut().enumerate().for_each(|(i, t)| if !t.bus { t.name = format!("Track {}", i + 1) });
+            (s.selected_track, s.selected_clips, s.selection, s.cursor) = (2, vec![s.tracks[0].clips[1].id], Some((5.2, 6.0)), 5.5);
+            h.app.clip_clipboard = Some(sess(&h).tracks[0].clips[0].clone());
+            h.app.session_push("Ready");
+            let w = Wire::new(&mut h, 2, ask);
+            let (ctx, at) = (h.ctx.clone(), egui::pos2(3.0, 3.0));
+            if !ask {
+                h.app.mcp.held.clear();
+            }
+            let msg = request("run_command", &json!({"id": id}));
+            let (reply, a) = std::sync::mpsc::channel();
+            if ask {
+                let _sent = w.0.send(crate::mcp::McpRequest { msg, reply, arrived: Instant::now() });
+                w.service(&mut h);
+                let what = h.app.mcp.pending[0].what.clone();
+                assert!(what.contains(name), "{id}: {what}");
+            } else {
+                h.app.hold_edit(crate::mcp::McpRequest { msg, reply, arrived: Instant::now() }, Instant::now());
+            }
+            change(&mut h.app);
+            let before = sess(&h).content_fp();
+            // (a question on screen goes on saying where the playhead is, also for a command that doesn't use it)
+            h.app.mcp_service(&ctx);
+            if ask && id == "clip.mute" && !refused {
+                assert!(h.app.mcp.pending[0].what.contains(&format!("playhead at {:.3}", sess(&h).cursor)), "{}", h.app.mcp.pending[0].what);
+            }
+            if ask { h.app.mcp_decide(1, &ctx) } else { h.app.mcp_service(&ctx) }
+            finish(&mut h);
+            let _ = at;
+            let said = text_of(&a);
+            assert_eq!(said.contains("ask again"), refused, "{id}, ask {ask}: {said}");
+            assert!(!refused || sess(&h).content_fp() == before, "{id}, ask {ask}");
+            assert!(h.app.mcp.line.is_empty());
+        }
+    }
+}
+
+/// ISSUES #1036: what an edit ahead would have set for those behind it (the selection, the copied clip, the
+/// Script window's text, the step to undo, the editor) is not what was there before either.
+#[test]
+fn issue1036_what_an_edit_ahead_would_have_set() {
+    use crate::app::Mode;
+    let run = |id: &str| request("run_command", &json!({"id": id}));
+    for (ahead, last, refused) in [
+        (request("set_selection", &json!({"start": "two", "end": 3})), run("edit.delete"), true),
+        (request("set_playhead", &json!({"seconds": -1})), run("clip.split"), true),
+        (request("write_script", &json!({"text": "x"})), run("script.run"), true),
+        (run("clip.edit_original"), run("edit.undo"), true),
+        (request("remove_clip", &json!({"track": 0, "clip": 9})), run("edit.undo"), true),
+        (run("file.open"), request("add_marker", &json!({"seconds": 1})), true),
+        (run("file.open"), request("set_track", &json!({"track": 0, "volume_db": -7})), true),
+        // (what it could not have set)
+        (request("set_selection", &json!({"start": "two", "end": 3})), request("set_track", &json!({"track": 0, "volume_db": -7})), false),
+        (request("remove_clip", &json!({"track": 0, "clip": 9})), request("set_track", &json!({"track": 0, "volume_db": -7})), false),
+        (request("get_effects", &json!({"track": 99})), run("edit.undo"), false),
+        (json!({"jsonrpc": "2.0", "id": 1, "method": "nonsense"}), run("edit.undo"), false),
+    ] {
+        for batch in [false, true] {
+            let mut h = five_tracks();
+            h.app.mode = Mode::Multitrack;
+            h.app.extra.script_doc.text = "session.track(1).mute = true".into();
+            let s = h.app.session.as_mut().unwrap();
+            (s.selected_clips, s.selection, s.cursor) = (vec![s.tracks[0].clips[1].id], Some((5.2, 6.0)), 5.5);
+            if batch && last["params"]["arguments"]["id"] == "script.run" {
+                continue; // (never in a batch)
+            }
+            let w = Wire::new(&mut h, 2, false);
+            let calls = [ahead.clone(), last.clone()];
+            let said = if batch {
+                w.send_old(&mut h, json!(calls), Duration::ZERO).try_recv().unwrap().unwrap()[1].to_string()
+            } else {
+                text_of(&round(&w, &mut h, &calls)[1])
+            };
+            assert_eq!(said.contains("ask again"), refused, "{} then {}: {said}", ahead["params"], last["params"]);
+            finish(&mut h);
+            assert!(h.app.mcp.line.is_empty());
+        }
+    }
+}
+
+/// ISSUES #1036: a change allowed while the assistant's script ahead of it still runs is made once that ended,
+/// unless the script changed what the person was shown: then they are asked again.
+#[test]
+fn issue1036_allowed_while_a_script_runs() {
+    for (code, again) in [("session.add_track('Vox')", false), ("session.track(1).name = 'Lead'", true)] {
+        let mut h = five_tracks();
+        let w = Wire::new(&mut h, 2, true);
+        let ctx = h.ctx.clone();
+        let code = format!("local n = 0 for i = 1, 3000000 do n = n + i % 7 end {code}");
+        let a = round(&w, &mut h, &[request("run_script", &json!({"code": code})), request("set_track", &json!({"track": 0, "volume_db": -20}))]);
+        h.app.mcp_decide(1, &ctx);
+        h.frames(1);
+        assert!(h.app.extra.script.is_some(), "the script still runs");
+        h.app.mcp_decide(1, &ctx);
+        assert_eq!((h.app.mcp.pending.len(), sess(&h).tracks[0].volume_db), (1, 0.0), "not under the running script");
+        finish(&mut h);
+        h.frames(1);
+        assert_eq!((h.app.mcp.pending.len(), sess(&h).tracks[0].volume_db), if again { (1, 0.0) } else { (0, -20.0) });
+        if again {
+            h.app.mcp_decide(1, &ctx);
+            assert_eq!(sess(&h).tracks[0].volume_db, -20.0);
+        }
+        assert!(!text_of(&a[0]).is_empty() && !text_of(&a[1]).contains("ask again"));
+    }
+}
+
 /// A bus and a file named by their names are those that had the names.
 #[test]
-#[ignore = "ISSUES #1048: fails in 1.8.3"]
 fn issue1035_a_name_means_what_it_meant() {
     let mut wrong = vec![];
     for what in ["bus", "file"] {

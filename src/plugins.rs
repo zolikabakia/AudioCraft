@@ -569,6 +569,9 @@ pub struct PluginProc {
     max_block: usize,
     /// The saved state last loaded into the instance.
     state: Option<Vec<u8>>,
+    /// The settings that had no value (`NOT_SET`) when they were handed over last: as in the saved state, or at
+    /// their defaults, since then.
+    unset: Vec<String>,
     /// Why the plug-in could not be created (the audio then passes through unchanged).
     #[cfg_attr(not(test), allow(dead_code))]
     pub error: Option<String>,
@@ -578,12 +581,17 @@ pub struct PluginProc {
     others: Vec<std::collections::VecDeque<f32>>,
 }
 
+/// The settings without a value.
+fn unset(params: &[(String, f32)]) -> impl Iterator<Item = &String> {
+    params.iter().filter(|p| p.1 == NOT_SET).map(|p| &p.0)
+}
+
 impl PluginProc {
     /// For tests: a slot around the given (stand-in) plug-in, prepared for stereo.
     #[cfg(test)]
     pub(crate) fn with_plugin(mut p: Box<dyn Plugin>, rate: f32) -> Self {
         p.prepare(rate, PLUGIN_BLOCK, 2);
-        PluginProc { plugin: Some(p), craft: None, id: String::new(), max_block: PLUGIN_BLOCK, state: None, error: None, scratch: vec![], others: vec![] }
+        PluginProc { plugin: Some(p), craft: None, id: String::new(), max_block: PLUGIN_BLOCK, state: None, unset: vec![], error: None, scratch: vec![], others: vec![] }
     }
 
     /// For tests: the value the plug-in plays parameter `id` with.
@@ -621,6 +629,7 @@ impl PluginProc {
             id: id.to_string(),
             max_block: PLUGIN_BLOCK,
             state: state.map(|s| s.to_vec()),
+            unset: unset(params).cloned().collect(),
             error,
             scratch: vec![],
             others: vec![],
@@ -647,15 +656,18 @@ impl PluginProc {
         }
         if let Some(p) = self.plugin.as_mut() {
             // (one that is not set, or no more, is as in the saved state or at its default, not as it was
-            // sent last: ISSUES #1039)
-            let mut unset = params.iter().filter(|p| p.1 == NOT_SET).peekable();
+            // sent last: ISSUES #1039; once, not with every change of another one: ISSUES #1049)
+            let mut newly = unset(params).filter(|k| !self.unset.contains(k)).peekable();
             match state {
-                Some(s) if unset.peek().is_some() || *state != self.state => {
+                Some(s) if newly.peek().is_some() || *state != self.state => {
                     p.load_state(s);
                     self.state = state.clone();
                 }
                 Some(_) => {}
-                None => unset.for_each(|(k, _)| _ = default_value(Some(p.info()), k).map(|v| p.set_param(k, v))),
+                None => newly.for_each(|k| _ = default_value(Some(p.info()), k).map(|v| p.set_param(k, v))),
+            }
+            if !unset(params).eq(&self.unset) {
+                self.unset = unset(params).cloned().collect();
             }
             for (k, v) in given(params) {
                 p.set_param(k, v);

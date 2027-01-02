@@ -314,6 +314,8 @@ pub fn duplicate_track(src: &Track, name: String, track_id: u64, next_id: &mut u
     let mut t = src.clone();
     t.id = track_id;
     t.name = name;
+    // (a file still being read goes to the track it was put on)
+    t.coming.clear();
     t.clips = src
         .clips
         .iter()
@@ -425,6 +427,7 @@ mod tests {
             arm: false,
             stereo: true,
             clips: vec![a],
+            coming: vec![],
             rack: vec![],
             fx: Default::default(),
             prerender: false,

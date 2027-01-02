@@ -125,6 +125,7 @@ impl ScriptReport {
 /// What the run's API works on (shared by its functions through the state's app data).
 struct Run {
     s: Session,
+    placed: Placed,
     out: String,
     edits: usize,
     /// What the clips it added need (about), in bytes.
@@ -138,6 +139,13 @@ struct Run {
     stop: Option<String>,
     /// Interrupts since the stop that could not yield (inside a C call): past a few, an error.
     after_stop: u32,
+}
+
+/// What a script set that the person or playback may move meanwhile, whatever it set it to (ISSUES #1043).
+#[derive(Clone, Copy, Default)]
+pub struct Placed {
+    cursor: bool,
+    selection: bool,
 }
 
 type Shared = Rc<RefCell<Run>>;
@@ -175,6 +183,7 @@ impl ScriptRun {
         let now = Instant::now();
         let run = Rc::new(RefCell::new(Run {
             s: s.clone(),
+            placed: Placed::default(),
             out: String::new(),
             edits: 0,
             clip_bytes: 0,
@@ -266,7 +275,7 @@ impl ScriptRun {
     fn report(&self, err: Option<(String, Option<u32>)>) -> ScriptReport {
         let r = self.run.borrow();
         let ok = err.is_none();
-        let changes = if ok { describe_changes(&self.before, &r.s) } else { vec![] };
+        let changes = if ok { describe_changes(&self.before, &r.s, r.placed) } else { vec![] };
         let (error, line) = match err {
             Some((m, l)) => (Some(m), l),
             None => (None, None),
@@ -1506,14 +1515,14 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
             let sh = shared(lua)?;
             let mut r = editing(&sh)?;
             if a.is_nil() && b.is_nil() {
-                r.s.selection = None;
+                (r.s.selection, r.placed.selection) = (None, true);
                 return Ok(());
             }
             let (a, b) = (num(lua, &a, "the selection's start")?, num(lua, &b, "the selection's end")?);
             if !(0.0 <= a && a < b && b <= crate::panels::TIME_MAX) {
                 return Err(err(lua, "the selection needs 0 <= start < end"));
             }
-            r.s.selection = Some((a, b));
+            (r.s.selection, r.placed.selection) = (Some((a, b)), true);
             Ok(())
         })?,
     )?;
@@ -1529,7 +1538,8 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
                 return Err(err(lua, "the playhead must be 0 or more"));
             }
             let sh = shared(lua)?;
-            editing(&sh)?.s.cursor = t;
+            let mut r = editing(&sh)?;
+            (r.s.cursor, r.placed.cursor) = (t, true);
             Ok(())
         })?,
     )?;
@@ -1567,7 +1577,7 @@ fn session_table(lua: &Lua) -> mlua::Result<mlua::Table> {
 
 /// What changes from `a` to `b`, in words: tracks, clips, groups, markers, tempo, playhead and
 /// selection; at most `CHANGES_LIMIT` lines.
-pub fn describe_changes(a: &Session, b: &Session) -> Vec<String> {
+pub fn describe_changes(a: &Session, b: &Session, placed: Placed) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     let tname = |t: &crate::session::Track| format!("track \"{}\"", t.name);
     for t in &b.tracks {
@@ -1719,13 +1729,13 @@ pub fn describe_changes(a: &Session, b: &Session) -> Vec<String> {
     if a.metronome != b.metronome {
         out.push(format!("tempo {} \u{2192} {}", a.metronome.bpm, b.metronome.bpm));
     }
-    if a.selection != b.selection {
+    if placed.selection {
         out.push(match b.selection {
             Some((x, y)) => format!("selection {x:.3}-{y:.3} s"),
             None => "no selection".into(),
         });
     }
-    if a.cursor != b.cursor {
+    if placed.cursor {
         out.push(format!("playhead at {:.3} s", b.cursor));
     }
     if out.len() > CHANGES_LIMIT {
@@ -1747,10 +1757,10 @@ fn folds(s: &Session) -> Vec<(u64, bool)> {
 
 /// Put what a finished run changed from `before` to `after` into `s`: its content (`edited`: it
 /// differs; the undo step is the caller's) with the id counter, and the playhead, the selection
-/// and the folding only where the script itself set them, as the person or playback may have moved
-/// them meanwhile (ISSUES #889). The selected track stays the same track (ISSUES #894), and the
+/// and the folding only where the script itself set them (`placed`), as the person or playback may have
+/// moved them meanwhile (ISSUES #889). The selected track stays the same track (ISSUES #894), and the
 /// person's picks that point at what is gone are let go.
-pub fn apply(s: &mut Session, before: &Session, after: &Session, edited: bool) {
+pub fn apply(s: &mut Session, before: &Session, after: &Session, placed: Placed, edited: bool) {
     if edited {
         let selected = s.tracks.get(s.selected_track).map(|t| t.id);
         s.set_hist_state(&after.hist_state());
@@ -1768,10 +1778,10 @@ pub fn apply(s: &mut Session, before: &Session, after: &Session, edited: bool) {
             s.set_group_folded(id, folded);
         }
     }
-    if after.cursor != before.cursor {
+    if placed.cursor {
         s.cursor = after.cursor;
     }
-    if after.selection != before.selection {
+    if placed.selection {
         s.selection = after.selection;
     }
 }
@@ -1784,6 +1794,9 @@ pub struct ScriptJob {
     /// The undo step's name ("Assistant: <name>" for an assistant's script).
     pub label: String,
     pub reply: Option<ScriptReply>,
+    /// Whose turn it was in the line of the assistant's edits, when a call of the assistant's started it: those
+    /// behind it wait for its end.
+    pub turn: Option<crate::waiting::Turn>,
     /// The code it runs (the Script window marks an error's line when it is the window's text).
     pub code: String,
 }
@@ -1834,8 +1847,10 @@ impl crate::app::App {
         let Some(s) = self.session.as_ref() else {
             return Err(fail("open a multitrack session first"));
         };
+        // (a trial run makes nothing that an edit could wait for)
+        let turn = self.turn().filter(|_| !opts.trial);
         let run = ScriptRun::start(s, code, opts)?;
-        self.extra.script = Some(ScriptJob { run, label, reply: None, code: code.to_string() });
+        self.extra.script = Some(ScriptJob { run, label, reply: None, turn, code: code.to_string() });
         Ok(())
     }
 
@@ -1873,12 +1888,18 @@ impl crate::app::App {
             }
             Step::Done(rep, after) => {
                 let job = self.extra.script.take()?;
-                let rep = self.script_finish(&job, rep, after);
+                let rep = match job.turn {
+                    Some(at) => self.in_turn(at, &[("run_script".into(), Value::Null)], |app| {
+                        let rep = app.script_finish(&job, rep, after);
+                        if rep.error.is_none() && !rep.stale {
+                            app.ran();
+                        }
+                        rep
+                    }),
+                    None => self.script_finish(&job, rep, after),
+                };
                 self.script_doc_after_run(&rep, &job.code);
                 if let Some(ScriptReply { msg, tx, .. }) = job.reply {
-                    if rep.error.is_some() || rep.stale {
-                        self.waits_in_vain();
-                    }
                     if rep.applied {
                         self.note_changes("assistant");
                         self.status = format!("Assistant: script \"{}\"", rep.name);
@@ -1916,13 +1937,14 @@ impl crate::app::App {
         // without a change of the revision (ISSUES #889)
         let before = &job.run.before;
         let edited = after.hist_state() != before.hist_state();
-        if !edited && after.cursor == before.cursor && after.selection == before.selection && folds(&after) == folds(before) {
+        let placed = job.run.run.borrow().placed;
+        if !edited && !placed.cursor && !placed.selection && folds(&after) == folds(before) {
             return rep;
         }
         let moved = after.track_ids() != s.track_ids();
         let change = |app: &mut Self| {
             if let Some(s) = app.session.as_mut() {
-                apply(s, before, &after, edited);
+                apply(s, before, &after, placed, edited);
             }
             if moved {
                 app.forget_track_windows();
@@ -1933,12 +1955,12 @@ impl crate::app::App {
             }
         };
         // (an assistant's script is a change the person allowed)
-        if job.reply.is_some() {
+        if job.turn.is_some() {
             let done = |app: &mut Self| {
                 change(app);
                 Ok::<(), ()>(())
             };
-            self.allowed_change(|app| _ = app.own_call("run_script", &serde_json::Value::Null, done));
+            self.allowed_change(|app| _ = app.own_call("run_script", &Value::Null, done));
         } else {
             change(self);
         }

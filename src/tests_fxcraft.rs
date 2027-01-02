@@ -2040,7 +2040,8 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
         // what plays beside the new keyframe: as before, within what baking allows
         let left = p.env.iter().rev().find(|k| k.0 < t).map(|k| k.0);
         let right = p.env.iter().find(|k| k.0 > t).map(|k| k.0);
-        let fine = 3.0 * (p.tolerance() + q.tolerance()) + span * 1e-4;
+        // (what was drawn, so a range that grew lets nothing more by: ISSUES #1013)
+        let fine = 3.0 * 0.002 * (p.max - p.min) + span * 1e-4;
         let after = q.played();
         let opened = saved_and_opened(&s);
         let again = opened.tracks[0].auto.params[0].played();
@@ -2049,6 +2050,8 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
         let at = q.env.iter().position(|k| (k.0 - t).abs() < 1e-9).unwrap_or_else(|| panic!("{}", why()));
         assert_eq!((at.checked_sub(1).map(|i| q.env[i].0), q.env.get(at + 1).map(|k| k.0)), (left, right), "{}", why());
         let reach = crate::dsp::reaching((p.min, p.max), [q.env[at].1]);
+        // (for the curves to it, which go as far as that)
+        let fine_to = 3.0 * 0.002 * (reach.1 - reach.0) + span * 1e-4;
         // (a curve to it that stays there by itself is as it is drawn: ISSUES #1040)
         let (mut drawn, mut hs) = (p.env.clone(), p.hs.clone());
         let new = crate::curves::insert_key(&mut drawn, &mut hs, t, q.env[at].1);
@@ -2066,13 +2069,13 @@ fn issue1013_a_keyframe_changes_nothing_beside_it() {
             free += usize::from(bent && (q.min, q.max) != (p.min, p.max));
             for (x, v) in plays {
                 let is = eval(&after, &[], x, 0.0, false);
-                assert!((is - v).abs() <= fine, "{is} at {x}, drawn as {v} (within {fine})\n{}", why());
+                assert!((is - v).abs() <= fine_to, "{is} at {x}, drawn as {v} (within {fine_to})\n{}", why());
             }
         }
         for k in 0..=(n * 40) {
             let x = k as f64 * 0.05 + 0.0123;
             let is = eval(&after, &[], x, 0.0, false);
-            assert!((reach.0 - fine..=reach.1 + fine).contains(&is), "{is} at {x}, past {reach:?}\n{}", why());
+            assert!((reach.0 - fine_to..=reach.1 + fine_to).contains(&is), "{is} at {x}, past {reach:?}\n{}", why());
             let beside = left.is_none_or(|l| x < l) && left.is_some() || right.is_none_or(|r| x > r) && right.is_some();
             // (a jump is where it was: not asked about on its very edge)
             if !beside || p.env.iter().any(|e| (e.0 - x).abs() < 1e-3) {
@@ -2717,7 +2720,7 @@ fn in_dialog(h: &crate::tests_app::Harness) -> Effect {
 /// down) stops where craft's effect does, and what does not play as stored is said there.
 #[test]
 fn issue921_the_dialogs_knobs_stop_where_craft_does() {
-    use crate::fxcraft::top;
+    use crate::fxcraft::{least, top};
     let mut h = crate::tests_app::Harness::new(false, false);
     h.tone_file(48_000, 2, 1.0);
     let flanger = Effect::ChorusFlanger { flanger: true, rate: 0.5, depth_ms: 3.0, feedback: 0.5, mix: 0.5 };
@@ -2729,13 +2732,16 @@ fn issue921_the_dialogs_knobs_stop_where_craft_does() {
         (effect_named("DeEsser"), "Threshold", "threshold", top::DEESS_THRESHOLD.1, true),
         (effect_named("DeEsser"), "Threshold", "threshold", top::DEESS_THRESHOLD.0, false),
         (flanger, "Width", "depth_ms", top::FLANGER_MS, true),
+        (Effect::ChorusFlanger { flanger: true, rate: 0.5, depth_ms: 3.0, feedback: 0.5, mix: 0.5 }, "Speed", "rate", least::CHORUS_HZ, false),
+        (effect_named("Analog Delay"), "Delay", "time_ms", least::ANALOG_DELAY_MS, false),
         (effect_named("Guitar Suite"), "Cabinet", "cab_hz", top::CABINET_HZ, true),
         (Effect::SpectralRepair { cutoff_hz: None, mode: 1, amount: 0.8, reduce_db: 18.0 }, "Reduce By (max)", "reduce_db", top::NOISE_DB, true),
     ] {
         let name = e.name().to_string();
         h.app.dialog = Some(crate::app::Dialog::Effect { effect: e, preview: false });
         h.frames(3);
-        let at = h.painted_texts().into_iter().find(|t| t.0 == label).unwrap_or_else(|| panic!("{name}: the knob {label}")).1.center();
+        // (the knob's own name is the last of them: a graph or a group of knobs may have it too)
+        let at = h.painted_texts().into_iter().rfind(|t| t.0 == label).unwrap_or_else(|| panic!("{name}: the knob {label}")).1.center();
         let dial = at - egui::vec2(0.0, 45.0);
         h.drag_in_steps(dial, dial + egui::vec2(0.0, if up { -400.0 } else { 400.0 }), 20);
         let got = *in_dialog(&h).num_mut(path).unwrap();
@@ -2753,6 +2759,8 @@ fn issue921_the_dialogs_knobs_stop_where_craft_does() {
     let curve = (0..9).map(|i| (50.0 * 2f32.powi(i), 0.0)).collect();
     for (e, said) in [
         (with(&effect_named("Multiband Compressor"), &[("x1", 1500.0)]), "stored as 1500 Hz and plays as 1000 Hz"),
+        (Effect::ChorusFlanger { flanger: false, rate: 0.02, depth_ms: 3.0, feedback: 0.0, mix: 0.5 }, "stored as 0.02 Hz and plays as 0.05 Hz"),
+        (with(&effect_named("Analog Delay"), &[("time_ms", 1.0)]), "stored as 1 ms and plays as 5 ms"),
         (Effect::ParametricEq { bands: vec![band], master_db: 0.0 }, "original equalizer"),
         (Effect::DeHum { freq: 100.0, harmonics: 3, q: 30.0 }, "original DeHummer"),
         (Effect::FftFilter { points: curve }, "original FFT Filter"),
@@ -2846,7 +2854,6 @@ fn issue916_a_lanes_curves_come_from_the_builder() {
 /// Parametric Equalizer's gain goes to +40 dB and plays at most +30, the flanger's Rate goes down
 /// to 0.02 Hz and plays at 0.05, the Analog Delay's time goes down to 1 ms and plays 5.
 #[test]
-#[ignore = "ISSUES #921: fails until the gain, the rate and the delay time end where they play, or say so"]
 fn issue921_no_knobs_end_is_left_out_without_a_word() {
     let level = |e: &Effect| rms_db(&play(e.make(RATE).as_mut(), &sine(1000.0, -60.0, 24_000), 512)[0][12_000..]);
     let gain = |db: f32| Effect::ParametricEq { bands: vec![], master_db: db };
@@ -2882,7 +2889,6 @@ fn cutoff_known() -> crate::tests::OnDrop<fn()> {
 /// ISSUES #1013: a lane drawn while nobody knew how far its plug-in goes plays as before after one more
 /// keyframe, also where its curve is small next to the range it has from then on.
 #[test]
-#[ignore = "ISSUES #1013: the played lane is thinned by the wider range's tolerance, so the curve goes flat"]
 fn issue1013_a_wider_range_keeps_a_small_curve() {
     let e = Effect::Plugin { id: "clap:synth".into(), name: "Synth".into(), params: vec![("cutoff".to_string(), 200.0)], state: None };
     let mut s = lane_session(&e, "p.0", &[(0.0, 200.0), (4.0, 200.0), (8.0, 200.0)]).0;
@@ -2897,6 +2903,11 @@ fn issue1013_a_wider_range_keeps_a_small_curve() {
     crate::lanes::add_key(&mut s.tracks[0], 7.0, 200.0);
     assert_eq!(s.tracks[0].auto.params[0].max, 20_000.0, "(the range grew)");
     assert!((at(&s) - was).abs() < 2.0, "{was} Hz at 2 s before, {} after a keyframe at 7 s", at(&s));
+    // (and a keyframe at the far end of the new range)
+    crate::lanes::add_key(&mut s.tracks[0], 7.5, 20_000.0);
+    assert!((at(&s) - was).abs() < 2.0, "{was} Hz at 2 s before, {} after a far keyframe", at(&s));
+    let opened = saved_and_opened(&s);
+    assert!((at(&opened) - was).abs() < 2.0, "{was} Hz at 2 s before, {} once opened", at(&opened));
 }
 
 thread_local! {
@@ -2942,7 +2953,6 @@ fn counted() -> (Effect, crate::tests::OnDrop<fn()>) {
 /// ISSUES #1039: a setting that stays unknown does not make a playing plug-in load its saved state again with
 /// every change of another one: it is as the state has it already.
 #[test]
-#[ignore = "ISSUES #1049: every live change loads the whole state again, under the engine's lock"]
 fn issue1039_an_unknown_setting_loads_the_state_once() {
     use crate::dsp::Processor;
     let (mut e, _real) = counted();
@@ -3206,7 +3216,6 @@ fn issue1015_a_damaged_file_opens_saves_and_opens() {
 
 /// An export follows a lane as finely as playback does: in steps of no more than a playback block.
 #[test]
-#[ignore = "ISSUES #1050: an export takes an effect lane's value once in 4,096 samples, playback once in a device block"]
 fn issue1050_an_export_follows_a_lane_as_playback_does() {
     let (s, data) = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.5, 0.0), (1.0, -30.0)]);
     let lane = s.tracks[0].auto.params[0].played();
@@ -3225,7 +3234,6 @@ fn issue1050_an_export_follows_a_lane_as_playback_does() {
 /// A lane's first value is heard from the first sample: the effect does not glide there from the value its
 /// own knob has.
 #[test]
-#[ignore = "ISSUES #1051: the effect is made with its knob's value, and glides to the lane's in the first 20 to 30 ms"]
 fn issue1051_an_export_starts_at_its_lanes_value() {
     let (s, data) = lane_session(&Effect::Amplify { gain_db: 0.0 }, "gain_db", &[(0.0, -30.0)]);
     for start in [0.0, 1.0] {
@@ -3233,6 +3241,60 @@ fn issue1051_an_export_starts_at_its_lanes_value() {
         let first = rms_db(&out[..240]) + 9.01;
         assert!(first < -28.0, "the first 5 ms from {start} s are at {first} dB, the lane at -30");
     }
+}
+
+/// ISSUES #1051: and so does playback: from the start, after a stop, and from elsewhere in the session.
+#[test]
+fn issue1051_playback_starts_at_its_lanes_value() {
+    let e = Effect::Amplify { gain_db: 0.0 };
+    let (lane, data) = lane_session(&e, "gain_db", &[(0.0, -30.0), (1.0, -30.0), (1.2, 0.0), (2.0, 0.0), (2.2, -40.0)]);
+    let mut h = crate::tests_app::Harness::new(true, true);
+    let (file, clip) = {
+        let c = h.app.session.as_ref().unwrap().tracks.iter().flat_map(|t| &t.clips).next().expect("(a clip)");
+        (c.file_id, c.id)
+    };
+    h.app.file_mut(file).unwrap().data = data;
+    let s = h.app.session.as_mut().unwrap();
+    s.tracks = lane.tracks;
+    s.tracks[0].clips = vec![crate::session::Clip::new(clip, file, "tone".into(), 0.0, 4.0)];
+    s.touch();
+    let mut whole = 0.0;
+    // (from the lane's loud part to its quiet ones, and the same place twice)
+    for (start, want) in [(0.0, -30.0), (1.5, 0.0), (0.5, -30.0), (0.5, -30.0), (3.0, -40.0), (1.5, 0.0), (0.0, -30.0)] {
+        h.app.session.as_mut().unwrap().cursor = start;
+        h.app.play();
+        let first = {
+            let mut e = h.app.engine.lock();
+            e.render(480);
+            rms_db(&e.scratch[0][..480])
+        };
+        for _ in 0..20 {
+            h.app.engine.lock().render(512);
+        }
+        h.app.stop();
+        // (the tone's own level in this mix, from the first start)
+        if start == 0.0 && whole == 0.0 {
+            whole = first + 30.0;
+            assert!((whole - crate::audio::db(0.5) + 3.01).abs() < 4.0, "the first 10 ms are at {first} dB");
+        }
+        assert!((first - whole - want).abs() < 1.5, "the first 10 ms from {start} s are at {:.1} dB, the lane at {want}", first - whole);
+    }
+}
+
+/// ISSUES #1050: only what has a moving lane is rendered in small pieces, and the pieces change nothing of a
+/// session whose lanes stand still.
+#[test]
+fn issue1050_lanes_that_stand_still_change_no_export() {
+    let out = |lane: &[(f64, f32)]| {
+        let (s, data) = lane_session(&Effect::Amplify { gain_db: -12.0 }, "gain_db", lane);
+        crate::session::mixdown(&s.snapshot(&|_| Some(data.clone())), 48_000, 0.0, 3.0).ch
+    };
+    let (still, none) = (out(&[(0.0, -12.0), (3.0, -12.0)]), out(&[]));
+    assert_eq!(still, none);
+    // (one that moves at the end only: bit for bit the same up to there)
+    let late = out(&[(0.0, -12.0), (2.0, -12.0), (2.5, -40.0)]);
+    let same = 48_000 * 2 - 4096;
+    assert!(late[0][..same] == none[0][..same] && late[0] != none[0]);
 }
 
 /// ISSUES #1016: a keyframe that comes while the plug-in is there notes how far its setting goes, for when a later

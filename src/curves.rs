@@ -176,13 +176,13 @@ pub fn thin(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, most: usize) -> bo
 
 /// The envelope made one that plays in any wider range as it does in `lo..=hi` (ISSUES #1013): a stretch
 /// between two keyframes that stays inside keeps its curve, one that leaves it is stored as it is
-/// played (`bake_within`).
+/// played (`bake_lane`).
 ///
 /// `new` is a keyframe that just came, which plays as it is asked to. Its neighbours stay the two it came
 /// between, so the stretches beside it are never stored: where their curve would go farther than the range
 /// and the new keyframe, their handles are shortened (ISSUES #1029, `pull_in`). Keyframes may come before it:
-/// `new` follows.
-pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: f32, new: Option<&mut usize>) {
+/// `new` follows. `tol`: how far from its curve a stretch may be stored.
+pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (f32, f32), tol: impl Fn(&[(f64, f32)]) -> f32, new: Option<&mut usize>) {
     let n = env.len();
     let within = |v| crate::audio::fit(v, lo, hi);
     let is_new = |i: usize| new.as_ref().is_some_and(|at| **at == i);
@@ -195,10 +195,10 @@ pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (
     let mut came = None;
     // (what the stored stretch before plays at its end: not its keyframe's value where that, or the one it
     // starts with, is no number)
-    let mut end: Option<f32> = None;
+    let mut end: Option<(f32, f32)> = None;
     for i in 0..n {
         let mut key = if is_new(i) { env[i] } else { (env[i].0, within(env[i].1)) };
-        if let Some(v) = end.take().filter(|v| (v - key.1).abs() > tol.max(1e-4)) {
+        if let Some((v, _)) = end.take().filter(|(v, tol)| (v - key.1).abs() > *tol) {
             if env[i].1.is_finite() {
                 out.push(((key.0, v), Handles::default(), true));
             } else {
@@ -212,8 +212,9 @@ pub fn keep_played(env: &mut Vec<(f64, f32)>, hs: &mut Vec<Handles>, (lo, hi): (
         out.push((key, hs[i], leaves));
         if leaves {
             let cut: Vec<(f64, f32)> = curve.iter().map(|k| (k.0, within(k.1))).collect();
-            let played = simplify(&cut, tol.max(1e-4));
-            end = cut.last().map(|k| k.1);
+            let tol = tol(&cut).max(1e-4);
+            let played = simplify(&cut, tol);
+            end = cut.last().map(|k| (k.1, tol));
             out.extend(played[1..played.len() - 1].iter().map(|k| (*k, Handles::default(), true)));
         }
     }
@@ -528,6 +529,32 @@ pub fn bake(env: &[(f64, f32)], hs: &[Handles], smooth: bool, tol: f32) -> Vec<(
 /// (ISSUES #1013).
 pub fn bake_within(env: &[(f64, f32)], hs: &[Handles], tol: f32, lo: f32, hi: f32) -> Vec<(f64, f32)> {
     bake_cut(env, hs, false, tol, |v| crate::audio::fit(v, lo, hi))
+}
+
+/// An effect's lane as it plays within `lo..=hi`: as `bake_within`, but each stretch between two keyframes as
+/// fine as that stretch asks for (`lane_tolerance`), so nothing elsewhere on the lane changes how it plays.
+pub fn bake_lane(env: &[(f64, f32)], hs: &[Handles], lo: f32, hi: f32) -> Vec<(f64, f32)> {
+    let cut = |mut line: Vec<(f64, f32)>| {
+        line.iter_mut().for_each(|k| k.1 = crate::audio::fit(k.1, lo, hi));
+        line
+    };
+    if env.len() < 2 || !has_curves(env.len(), hs) {
+        return cut(env.to_vec());
+    }
+    let mut out = cut(vec![env[0]]);
+    for (keys, hs) in env.windows(2).zip(hs.windows(2)) {
+        let line = cut(polyline(keys, hs, false, BAKE_STEPS));
+        out.extend(&simplify(&line, lane_tolerance(&line, lo, hi))[1..]);
+    }
+    thin(&mut out, &mut Vec::new(), crate::session::MAX_KEYFRAMES);
+    out
+}
+
+/// How far a lane may play from the curve `line` drawn on it: two thousandths of what the curve itself spans,
+/// never of the lane's range, which a keyframe elsewhere may widen a hundredfold (ISSUES #1013).
+pub fn lane_tolerance(line: &[(f64, f32)], lo: f32, hi: f32) -> f32 {
+    let (least, most) = line.iter().filter(|k| k.1.is_finite()).fold((f32::MAX, f32::MIN), |(a, b), k| (a.min(k.1), b.max(k.1)));
+    ((most - least).min((hi - lo).abs()) * 0.002).max(1e-4)
 }
 
 fn bake_cut(env: &[(f64, f32)], hs: &[Handles], smooth: bool, tol: f32, cut: impl Fn(f32) -> f32) -> Vec<(f64, f32)> {

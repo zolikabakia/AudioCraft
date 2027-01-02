@@ -30,8 +30,9 @@
 //! same clip at once.
 
 use crate::app::App;
-use crate::commands::WorksOn;
+use crate::commands::{Uses, WorksOn};
 use crate::dsp::Reach;
+use crate::waiting::calls_in;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -661,9 +662,15 @@ pub struct McpPending {
     pub reply: mpsc::Sender<Option<Value>>,
     pub at: Instant,
     /// What the person is asked: as it is when the request arrives, and taken anew after each change the
-    /// person allowed and when its window appears. Any other change to it refuses the request (ISSUES #1019).
+    /// person allowed and when its window appears.
     pub what: String,
-    pub acts_on: ActsOn,
+    /// `what` without what its command doesn't use (`mcp_question`). Any other change to this refuses the
+    /// request (ISSUES #1019).
+    pub compared: String,
+    /// Its number in the line (`waiting::Line`).
+    pub no: u64,
+    /// The person allowed it while a script of the assistant's runs: it runs once that ended.
+    pub allowed: bool,
     /// When the request came in: past `REPLY_WAIT` its client was told 504 (and may have sent
     /// it again), so Allow never runs it (ISSUES.md #389).
     pub arrived: Instant,
@@ -675,12 +682,6 @@ pub struct McpPending {
 /// How long the Allow buttons wait after the window appears: a click meant for what was
 /// under it never allows a change (ISSUES.md #497).
 pub const ALLOW_ARMS: Duration = Duration::from_millis(700);
-
-#[cfg(test)]
-thread_local! {
-    /// How often something looked what is at a `Place` (ISSUES #1032).
-    pub static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
 
 /// The app's side of MCP.
 #[derive(Default)]
@@ -709,86 +710,25 @@ pub struct McpState {
     pub seen: Option<Snapshot>,
     /// Edits that wait while the person drags something.
     pub held: VecDeque<HeldEdit>,
-    /// What the edits behind the call that runs now act on (`ahead_of`).
-    pub behind: Vec<ActsOn>,
+    /// What the edits that wait mean.
+    pub line: crate::waiting::Line,
 }
 
-/// An edit that waits: for the end of the person's drag, or for its turn.
+/// An edit that waits: for the end of the person's drag, or for its turn. `no`: its number in the line.
 pub struct HeldEdit {
     pub req: McpRequest,
     pub at: Instant,
-    pub acts_on: ActsOn,
-}
-
-/// What an edit acts on, and what the edit means by each.
-pub type ActsOn = Vec<(Place, Meant)>;
-
-/// What a waiting edit means by a `Place`. The rule (ISSUES #1022, #1031): what its arguments counted when it
-/// arrived, as changed since only by the assistant's own edits ahead of it that ran. So each call that
-/// runs takes some of it anew for the edits behind it (`own_call`):
-/// - the session, the file and the editor open, what would play and what would be repeated; and where
-///   another session (or file) was opened, what the numbers count in it;
-/// - a number that counted nothing yet, and counts something now;
-/// - a keyframe of the envelope the call drew anew.
-///
-/// What anyone else changes is never taken anew, and an edit that is denied, refused, late or failed
-/// makes nothing: a number behind it that counts nothing yet never will. An edit that no longer finds
-/// what it means is refused (`still_there`): one more call for the assistant, where a guess could cost the
-/// person their work.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Meant {
-    /// There is nothing yet: an edit ahead of it may make it.
-    Nothing,
-    /// The one with this id.
-    This(u64),
-    /// What it was sent for is gone, or never came.
-    Gone,
-}
-
-/// What an edit acts on, as its arguments name it.
-#[derive(Clone, PartialEq)]
-pub enum Place {
-    /// The open session, the open file, the editor on screen.
-    Session,
-    File,
-    Editor,
-    /// The file Play Selected File would play, and the command Repeat Last Command would repeat.
-    Preview,
-    LastCommand,
-    /// What a number counts: a track, a clip on one, an effect in the rack these arguments name.
-    Track(usize),
-    Clip(usize, usize),
-    Slot(Value, usize),
-    /// The effect whose setting an automation lane of a track drives, by the lane's key or its label.
-    Lane(usize, String),
-    /// A keyframe of the envelope these arguments name.
-    Keyframe(Value),
-}
-
-impl Place {
-    /// The places that are no number.
-    const OPEN: [Place; 5] = [Place::Session, Place::File, Place::Editor, Place::Preview, Place::LastCommand];
-
-    /// What a number counts in: the open file (for its rack) or the session.
-    fn counts_in(&self) -> Place {
-        match self {
-            Place::Slot(args, _) if on_file(args) => Place::File,
-            _ => Place::Session,
-        }
-    }
-}
-
-/// An edit ahead of these did not run: what their numbers count that is not there yet never comes (the
-/// rule at `Meant`).
-fn never_comes<'a>(behind: impl IntoIterator<Item = &'a mut ActsOn>) {
-    behind.into_iter().flatten().filter(|(p, m)| *m == Meant::Nothing && !Place::OPEN.contains(p)).for_each(|(_, m)| *m = Meant::Gone);
+    pub no: u64,
 }
 
 /// The envelope a call's arguments name, to tell two of them apart: track, clip and param.
-fn envelope_named(args: &Value) -> (String, Option<u64>, String) {
+pub(crate) fn envelope_named(args: &Value) -> (String, Option<u64>, String) {
     let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), |s| s.trim().to_lowercase());
     (text(&args["track"]), args["clip"].as_u64(), text(&args["param"]))
 }
+
+/// The answer to what waited when the MCP settings changed.
+const SETTINGS_CHANGED: &str = "MCP settings changed";
 
 /// The answer to an edit that no longer finds what it means (ISSUES #970, #985, #986, #990, #1022).
 const MEANS_ANOTHER: &str = "while this waited, another session or file was opened, or its numbers came to mean other tracks, clips, effects or keyframes, or what it was for never came: call list_tracks and ask again";
@@ -1139,18 +1079,16 @@ impl App {
             // not a 504 "did not answer in time" when the queue goes (ISSUES #502)
             if let Some(old) = &self.mcp.server {
                 for r in old.rx.try_iter() {
-                    let _ = r.reply.send(refuse(&r.msg, "MCP settings changed"));
+                    let _ = r.reply.send(refuse(&r.msg, SETTINGS_CHANGED));
                 }
             }
             self.mcp.server = None;
             self.mcp.allow_all = false;
             // waiting changes are answered: the settings they were asked under are gone; so are
             // edits held during a drag, which must not run after MCP is turned off (REVIEW 209)
-            for p in std::mem::take(&mut self.mcp.pending) {
-                let _ = p.reply.send(refuse(&p.msg, "MCP settings changed"));
-            }
-            for HeldEdit { req: r, .. } in std::mem::take(&mut self.mcp.held) {
-                let _ = r.reply.send(refuse(&r.msg, "MCP settings changed"));
+            self.refuse_asked(SETTINGS_CHANGED);
+            for HeldEdit { req, no, .. } in std::mem::take(&mut self.mcp.held) {
+                self.refuse_edit(no, &req.msg, &req.reply, SETTINGS_CHANGED);
             }
             let mut started = true;
             self.mcp.status = match &want {
@@ -1183,9 +1121,7 @@ impl App {
         if self.mcp.confirm_with != Some(confirm_now) {
             if self.mcp.confirm_with.is_some() {
                 self.mcp.allow_all = false;
-                for p in std::mem::take(&mut self.mcp.pending) {
-                    let _ = p.reply.send(refuse(&p.msg, "MCP settings changed"));
-                }
+                self.refuse_asked(SETTINGS_CHANGED);
             }
             self.mcp.confirm_with = Some(confirm_now);
         }
@@ -1204,23 +1140,30 @@ impl App {
         if !dragging || self.mcp.held.front().is_some_and(|h| h.at.elapsed() > HOLD_WHILE_DRAGGING) {
             ready.extend(std::mem::take(&mut self.mcp.held));
         }
-        for req in incoming.drain(..) {
-            match while_dragging(dragging, self.mcp.held.len(), is_edit(&req.msg)) {
-                Held::Hold => self.hold_edit(req, Instant::now()),
-                Held::Run => {
-                    let edit = self.arrived(req, Instant::now());
-                    ready.push_back(edit);
+        for mut req in incoming.drain(..) {
+            let edit = match while_dragging(dragging, self.mcp.held.len(), is_edit(&req.msg)) {
+                Held::Hold => {
+                    self.hold_edit(req, Instant::now());
+                    continue;
                 }
+                Held::Run => HeldEdit { no: self.arrive(&mut req.msg), req, at: Instant::now() },
                 // never before the 64 held earlier (REVIEW item 213)
                 Held::Busy => {
-                    let _ = req.reply.send(refuse(&req.msg, "the person is dragging and 64 changes already wait: try again in a moment"));
+                    let no = self.arrive(&mut req.msg);
+                    self.refuse_edit(no, &req.msg, &req.reply, "the person is dragging and 64 changes already wait: try again in a moment");
+                    continue;
                 }
-            }
+            };
+            ready.push_back(edit);
         }
         if !self.mcp.held.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        while let Some(HeldEdit { req, acts_on, .. }) = ready.pop_front() {
+        // what the person allowed while a script ran comes before all that came in later
+        while !dragging && !self.script_goes_on() && self.mcp.pending.front().is_some_and(|p| p.allowed || self.mcp.allow_all) {
+            self.mcp_run_allowed(ctx);
+        }
+        while let Some(HeldEdit { req, at, no }) = ready.pop_front() {
             // refused at once, the person never asked about it: a request its client gave up on (answered
             // 504; an error answer, never an empty one: near the limit the HTTP side may still be waiting,
             // and an empty 202 left the assistant waiting for ever; ISSUES #499), a batch that can't be one,
@@ -1228,29 +1171,39 @@ impl App {
             let why = (req.arrived.elapsed() >= REPLY_WAIT)
                 .then_some("timed out: the request waited too long; ask again")
                 .or_else(|| batch_refused(&req.msg))
-                .or_else(|| (!self.still_there(&acts_on)).then_some(MEANS_ANOTHER));
+                .or_else(|| (!self.still_there((no, 0))).then_some(MEANS_ANOTHER));
             if let Some(why) = why {
-                let _ = req.reply.send(refuse(&req.msg, why));
-                if is_edit(&req.msg) {
-                    never_comes(ready.iter_mut().map(|h| &mut h.acts_on));
-                }
+                self.refuse_edit(no, &req.msg, &req.reply, why);
+                continue;
+            }
+            // a script of the assistant's that still runs has made nothing yet: an edit behind it waits for its end
+            if self.script_goes_on() && is_edit(&req.msg) {
+                self.mcp.held.push_back(HeldEdit { req, at, no });
                 continue;
             }
             match self.mcp_waits_for_person(&req.msg) {
                 Some(what) => {
                     self.mcp_log(format!("waiting for you: {what}"));
+                    self.asks_about(no, &req.msg);
+                    let compared = self.mcp_question(&req.msg, false).unwrap_or_default();
                     self.mcp.pending.push_back(McpPending {
-                        acts_on,
+                        no,
+                        allowed: false,
                         msg: req.msg,
                         reply: req.reply,
                         at: Instant::now(),
                         what,
+                        compared,
                         arrived: req.arrived,
                         shown: None,
                     });
                 }
-                None => self.ahead_of(ready.iter_mut().map(|h| &mut h.acts_on).collect(), |app| app.mcp_answer(req, ctx)),
+                None => self.mcp_answer(no, req, ctx),
             }
+        }
+        // (nobody is asked anew while a script runs: what waits for its end is not unanswered)
+        if self.script_goes_on() {
+            self.mcp.pending.iter_mut().for_each(|p| p.at = Instant::now());
         }
         // unanswered for a minute: declined
         while self
@@ -1298,6 +1251,12 @@ impl App {
 
     /// The changes in `msg` the person is asked about, described as they would run now.
     fn mcp_waits_for_person_unchecked(&self, msg: &Value) -> Option<String> {
+        self.mcp_question(msg, true)
+    }
+
+    /// The same. `all`: also where the selection and the playhead are for a command that uses neither, which the
+    /// person is told but which refuses nothing when it changes (ISSUES #997, #1046).
+    fn mcp_question(&self, msg: &Value, all: bool) -> Option<String> {
         // every change of a batch is shown: Allow runs them all, so the person sees them all
         // (one harmless-looking change could carry others; REVIEW item 30)
         let mut changes: Vec<String> = vec![];
@@ -1313,11 +1272,11 @@ impl App {
             let (name, args) = tool_call(m).unwrap_or_default();
             let lvl = call_level(&name, &args);
             if lvl.is_some_and(|l| l >= 2 && l <= self.prefs.mcp_level) {
-                let d = self.mcp_describe(&name, &args);
+                let d = self.mcp_describe(&name, &args, all);
                 changes.push(d.clone());
                 steps.push(d);
             } else if lvl == Some(1) {
-                let d = self.mcp_describe(&name, &args);
+                let d = self.mcp_describe(&name, &args, all);
                 moves.push(d.clone());
                 steps.push(d);
             }
@@ -1343,18 +1302,21 @@ impl App {
     /// The Allow / Deny window for a waiting change.
     fn mcp_confirm_window(&mut self, ctx: &egui::Context) {
         // (the person is never asked about one that would not run)
-        while self.mcp.pending.front().is_some_and(|p| p.shown.is_none() && !self.still_there(&p.acts_on)) {
+        while self.mcp.pending.front().is_some_and(|p| p.shown.is_none() && !self.still_there((p.no, 0))) {
             self.refuse_changed();
         }
-        let Some(p) = self.mcp.pending.front() else {
+        let Some(p) = self.mcp.pending.front().filter(|p| !p.allowed && !self.mcp.allow_all) else {
             return;
         };
         // as it is now: the person may have moved the playhead since it arrived (ISSUES #1019)
-        let fresh = if p.shown.is_none() { self.mcp_waits_for_person_unchecked(&p.msg) } else { None };
+        // (and while the window is up, what its command doesn't use; anything else would refuse it)
+        let fresh = self.asked_now(&p.msg).filter(|now| p.shown.is_none() || now.1 == p.compared);
         let Some(p) = self.mcp.pending.front_mut() else {
             return;
         };
-        p.what = fresh.unwrap_or_else(|| std::mem::take(&mut p.what));
+        if let Some(fresh) = fresh {
+            (p.what, p.compared) = fresh;
+        }
         let shown = *p.shown.get_or_insert_with(Instant::now);
         let armed = shown.elapsed() >= ALLOW_ARMS;
         if !armed {
@@ -1426,7 +1388,7 @@ impl App {
         }
         self.mcp_run_allowed(ctx);
         // "Allow all": the changes already waiting are allowed too (the window asked about each of them again)
-        while c == 2 && !self.mcp.pending.is_empty() {
+        while c == 2 && !self.mcp.pending.is_empty() && !self.script_goes_on() {
             self.mcp_run_allowed(ctx);
         }
     }
@@ -1440,12 +1402,17 @@ impl App {
         if p.arrived.elapsed() >= REPLY_WAIT {
             return self.drop_pending("refused (the assistant gave up waiting)", TOO_LATE);
         }
-        if !self.still_asked(p) || !self.still_there(&p.acts_on) {
+        if !self.still_asked(p) || !self.still_there((p.no, 0)) {
             return self.refuse_changed();
+        }
+        // (behind a script of the assistant's that still runs it waits for its end)
+        if self.script_goes_on() {
+            self.mcp.pending.iter_mut().take(1).for_each(|p| p.allowed = true);
+            return;
         }
         let Some(p) = self.mcp.pending.pop_front() else { return };
         self.mcp_log(format!("allowed: {}", p.what));
-        self.allowed_change(|app| app.mcp_answer(McpRequest { msg: p.msg, reply: p.reply, arrived: p.arrived }, ctx));
+        self.allowed_change(|app| app.mcp_answer(p.no, McpRequest { msg: p.msg, reply: p.reply, arrived: p.arrived }, ctx));
     }
 
     fn refuse_changed(&mut self) {
@@ -1456,84 +1423,61 @@ impl App {
     fn drop_pending(&mut self, log: &str, why: &str) {
         if let Some(p) = self.mcp.pending.pop_front() {
             self.mcp_log(format!("{log}: {}", p.what));
-            let _ = p.reply.send(refuse(&p.msg, why));
-            self.waits_in_vain();
+            self.refuse_edit(p.no, &p.msg, &p.reply, why);
         }
     }
 
-    /// An edit ahead of everything that waits for the person did not run (`never_comes`).
-    pub(crate) fn waits_in_vain(&mut self) {
-        never_comes(self.mcp.pending.iter_mut().map(|p| &mut p.acts_on).chain(self.mcp.held.iter_mut().map(|h| &mut h.acts_on)));
+    /// Answer a request that is not run.
+    fn refuse_edit(&mut self, no: u64, msg: &Value, reply: &mpsc::Sender<Option<Value>>, why: &str) {
+        self.in_turn((no, 0), &calls_in(msg), |_| _ = reply.send(refuse(msg, why)));
+    }
+
+    /// Refuse all that waits for the person.
+    fn refuse_asked(&mut self, why: &str) {
+        for p in std::mem::take(&mut self.mcp.pending) {
+            self.refuse_edit(p.no, &p.msg, &p.reply, why);
+        }
+    }
+
+    /// Whether a script of the assistant's runs: what it makes comes at its end, so the edits behind it wait.
+    fn script_goes_on(&self) -> bool {
+        self.extra.script.as_ref().is_some_and(|j| j.turn.is_some())
     }
 
     /// Would `p` be described to the person now as it was?
     fn still_asked(&self, p: &McpPending) -> bool {
-        self.mcp_waits_for_person_unchecked(&p.msg).is_none_or(|now| now == p.what)
+        self.mcp_question(&p.msg, false).is_none_or(|now| now == p.compared)
+    }
+
+    /// The question about `msg` as it is now: what is shown, and what is compared.
+    pub(crate) fn asked_now(&self, msg: &Value) -> Option<(String, String)> {
+        self.mcp_question(msg, true).zip(self.mcp_question(msg, false))
     }
 
     /// Make a change the person allowed (`run`). What it changes in the texts of the requests that wait
-    /// behind it, and in what they follow, is no reason to refuse them (ISSUES #1019).
-    pub(crate) fn allowed_change(&mut self, run: impl FnOnce(&mut Self)) {
+    /// behind it is no reason to refuse them (ISSUES #1019).
+    pub(crate) fn allowed_change<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let asked: Vec<bool> = self.mcp.pending.iter().map(|p| self.still_asked(p)).collect();
-        let (mut waiting, mut held) = (std::mem::take(&mut self.mcp.pending), std::mem::take(&mut self.mcp.held));
-        self.ahead_of(waiting.iter_mut().map(|p| &mut p.acts_on).chain(held.iter_mut().map(|h| &mut h.acts_on)).collect(), run);
-        for (p, asked) in waiting.iter_mut().zip(asked) {
-            if asked && !self.still_asked(p) {
+        let out = run(self);
+        let mut waiting = std::mem::take(&mut self.mcp.pending);
+        for (p, _) in waiting.iter_mut().zip(asked).filter(|(_, asked)| *asked) {
+            if !self.still_asked(p) {
                 // (a window already open asks anew: its Allow sleeps again)
-                p.what = self.mcp_waits_for_person_unchecked(&p.msg).unwrap_or_default();
-                p.shown = None;
+                (p.what, p.compared) = self.asked_now(&p.msg).unwrap_or_default();
+                (p.shown, p.allowed) = (None, false);
             }
         }
-        (self.mcp.pending, self.mcp.held) = (waiting, held);
-    }
-
-    /// Run something that the edits `behind` wait for: the calls in it bring what those mean up to date.
-    fn ahead_of<T>(&mut self, mut behind: Vec<&mut ActsOn>, run: impl FnOnce(&mut Self) -> T) -> T {
-        let n = self.mcp.behind.len();
-        self.mcp.behind.extend(behind.iter_mut().map(|a| std::mem::take(*a)));
-        let out = run(self);
-        for (a, now) in behind.into_iter().zip(self.mcp.behind.drain(n..)) {
-            *a = now;
-        }
-        out
-    }
-
-    /// Run one call of the assistant's, and bring what the edits behind it mean up to date: the one place
-    /// for the rule at `Meant`. Only what the call can have changed is looked at (ISSUES #1032).
-    pub(crate) fn own_call<T, E>(&mut self, name: &str, args: &Value, run: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
-        let open = |app: &Self| Place::OPEN.map(|p| (app.id_at(&p), p));
-        let at = |open: &[(Meant, Place)], p: &Place| open.iter().find(|o| o.1 == *p).map(|o| o.0);
-        let was = open(self);
-        let mut behind = std::mem::take(&mut self.mcp.behind);
-        for (p, m) in behind.iter_mut().flatten() {
-            // (changed already, by someone else)
-            if at(&was, p).map_or_else(|| *m == Meant::Nothing && self.id_at(p) != *m, |now| now != *m) {
-                *m = Meant::Gone;
-            }
-        }
-        self.mcp.behind = behind;
-        let out = run(self);
-        let now = open(self);
-        let mut behind = std::mem::take(&mut self.mcp.behind);
-        for (p, m) in behind.iter_mut().flatten().filter(|(_, m)| *m != Meant::Gone) {
-            let home = p.counts_in();
-            let redrawn = |p: &Place| matches!(p, Place::Keyframe(of) if name == "set_automation" && envelope_named(of) == envelope_named(args));
-            if let Some(now) = at(&now, p) {
-                *m = now;
-            } else if at(&was, &home) != at(&now, &home) || out.is_ok() && (*m == Meant::Nothing || redrawn(p)) {
-                *m = self.id_at(p);
-            }
-        }
-        self.mcp.behind = behind;
-        if out.is_err() && call_level(name, args).is_some_and(|l| l >= 2) {
-            never_comes(&mut self.mcp.behind);
-        }
+        self.mcp.pending = waiting;
         out
     }
 
     /// Answer a request: at once, or (run_script) when its script has run, a slice a frame,
     /// so the window never waits for it.
-    fn mcp_answer(&mut self, req: McpRequest, ctx: &egui::Context) {
+    fn mcp_answer(&mut self, no: u64, req: McpRequest, ctx: &egui::Context) {
+        self.in_turn((no, 0), &calls_in(&req.msg), |app| app.mcp_answer_now(req, ctx));
+    }
+
+    fn mcp_answer_now(&mut self, req: McpRequest, ctx: &egui::Context) {
         let McpRequest { msg, reply, arrived } = req;
         if let Some(why) = batch_refused(&msg) {
             let _ = reply.send(refuse(&msg, why));
@@ -1552,7 +1496,6 @@ impl App {
         let args = match call_args(tool_call(&msg).map(|c| c.1).unwrap_or_default()) {
             Ok(a) => a,
             Err(e) => {
-                never_comes(&mut self.mcp.behind);
                 let _ = reply.send(Some(rpc_error(&msg["id"], -32602, e)));
                 return;
             }
@@ -1587,19 +1530,8 @@ impl App {
             if batch.iter().any(|m| m.get("method").and_then(|v| v.as_str()) == Some("initialize")) {
                 return Some(rpc_error(&Value::Null, -32600, "initialize must not be part of a batch"));
             }
-            // (each call means what it did before the first one ran, as the person was shown)
-            let mut rest: VecDeque<ActsOn> = batch.iter().map(|m| self.acts_on(m)).collect();
-            let mut out = vec![];
-            for m in batch {
-                let acts_on = rest.pop_front().unwrap_or_default();
-                out.extend(self.ahead_of(rest.iter_mut().collect(), |app| {
-                    if app.still_there(&acts_on) {
-                        return app.mcp_one(m, ctx);
-                    }
-                    never_comes(&mut app.mcp.behind);
-                    refuse(m, MEANS_ANOTHER)
-                }));
-            }
+            let out = self.each_in_turn(batch, |app, m, there| if there { app.mcp_one(m, ctx) } else { refuse(m, MEANS_ANOTHER) });
+            let out: Vec<Value> = out.into_iter().flatten().collect();
             return (!out.is_empty()).then_some(Value::Array(out));
         }
         self.mcp_one(msg, ctx)
@@ -1652,12 +1584,7 @@ impl App {
                 }
                 let args = match call_args(given) {
                     Ok(a) => a,
-                    Err(e) => {
-                        if is_edit(m) {
-                            never_comes(&mut self.mcp.behind);
-                        }
-                        return Some(rpc_error(&id, -32602, e));
-                    }
+                    Err(e) => return Some(rpc_error(&id, -32602, e)),
                 };
                 let r = self.own_call(&name, &args, |app| app.mcp_call(&name, &args, ctx));
                 let what = describe_briefly(&name, &args);
@@ -1711,8 +1638,8 @@ impl App {
         })
     }
 
-    /// `describe_call` with the tracks the call names (index and name, as they are now).
-    fn mcp_describe(&self, name: &str, args: &Value) -> String {
+    /// `describe_call` with the tracks the call names (index and name, as they are now). `all`: see `mcp_question`.
+    fn mcp_describe(&self, name: &str, args: &Value, all: bool) -> String {
         let mut d = describe_call(name, args);
         if let (Some(i), Some(s)) = (args.get("track").and_then(|v| v.as_u64()), self.session.as_ref())
             && let Some(t) = s.tracks.get(i as usize)
@@ -1756,6 +1683,9 @@ impl App {
             {
                 d.push_str(&format!(" (repeats {})", c.title));
             }
+            let id = self.command_run(name, args);
+            d += &self.used_words(id, self.call_works_on(name, args));
+            let used = crate::commands::uses(id).is_none_or(|u| u.iter().any(|u| matches!(u, Uses::Time | Uses::Playhead)));
             let of_session = || (self.session.as_ref().and_then(|s| s.selection), self.session.as_ref().map(|s| s.cursor));
             let of_file = || (self.cur().and_then(|f| f.selection), self.cur().map(|f| f.cursor));
             let on = match self.call_works_on(name, args) {
@@ -1772,7 +1702,7 @@ impl App {
                 }
                 WorksOn::Nothing => None,
             };
-            if let Some((sel, at)) = on {
+            if let Some((sel, at)) = on.filter(|_| all || used) {
                 match sel {
                     Some((a, b)) => d.push_str(&format!(" (on the selection {a:.3}-{b:.3}")),
                     None => d.push_str(" (no selection"),
@@ -1993,12 +1923,8 @@ impl App {
                 if track == tracks && tracks >= 256 {
                     return Err("the session has 256 tracks already: put the clip on one of them".into());
                 }
-                let stem = |n: &str| std::path::Path::new(n).file_stem().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
                 let id = self
-                    .files
-                    .iter()
-                    .find(|f| f.name == want)
-                    .or_else(|| self.files.iter().find(|f| stem(&f.name) == stem(want)))
+                    .file_named(want)
                     .map(|f| f.id)
                     .ok_or_else(|| format!("no open file is called {want} (see get_state's files)"))?;
                 // still decoding: its rate and length are not known yet, and a clip of it would
@@ -2249,56 +2175,9 @@ impl App {
         }
     }
 
-    /// The time of the keyframe that set_curve's arguments name.
-    fn keyframe_named(&self, args: &Value) -> Option<f64> {
-        use crate::keys::EnvTarget;
-        let s = self.session.as_ref()?;
-        let (track, _, param) = envelope_named(args);
-        let target = if track == "master" {
-            EnvTarget::MasterVol
-        } else {
-            let t = s.tracks.get(args["track"].as_u64()? as usize)?;
-            let clip = args["clip"].as_u64().map(|c| t.clips.get(c as usize).map(|c| c.id));
-            match (clip, param.as_str()) {
-                (Some(c), "volume") => EnvTarget::ClipVol(c?),
-                (Some(c), "pan") => EnvTarget::ClipPan(c?),
-                (Some(c), "fade_in") => EnvTarget::FadeIn(c?),
-                (Some(c), _) => EnvTarget::FadeOut(c?),
-                (None, "volume") => EnvTarget::TrackVol(t.id),
-                (None, "pan") => EnvTarget::TrackPan(t.id),
-                (None, _) => EnvTarget::TrackParam(t.id, lane_there(t, &param)? as u32),
-            }
-        };
-        Some(crate::keys::env_of(s, target)?.0.get(args["keyframe"].as_u64()? as usize)?.0)
-    }
-
-    /// What is at `p` now.
-    fn id_at(&self, p: &Place) -> Meant {
-        #[cfg(test)]
-        LOOKS.with(|n| n.set(n.get() + 1));
-        let track = |i: usize| self.session.as_ref()?.tracks.get(i);
-        let id = match p {
-            Place::Session => self.session.as_ref().map(|s| s.uid),
-            Place::File => self.cur().map(|f| f.id),
-            Place::Editor => Some(u64::from(self.mode == crate::app::Mode::Multitrack)),
-            Place::Preview => self.preview_next(),
-            Place::LastCommand => crate::commands::all().position(|c| Some(c.id) == self.last_cmd.as_deref()).map(|i| i as u64),
-            Place::Track(i) => track(*i).map(|t| t.id),
-            Place::Clip(i, c) => track(*i).and_then(|t| t.clips.get(*c)).map(|c| c.id),
-            Place::Slot(args, k) => self.mcp_rack(args).ok().and_then(|t| self.rack_slots(t)?.get(*k)).map(|e| e.uid),
-            Place::Lane(i, param) => track(*i).and_then(|t| {
-                // (a key names its slot, whatever is there: ISSUES #1034)
-                let key = if param.starts_with("fx.") { param.clone() } else { lane_key(t, param)? };
-                crate::session::fx_place(&key).map_or(Some(0), |(slot, _)| t.rack.get(slot).map(|e| e.uid))
-            }),
-            Place::Keyframe(args) => self.keyframe_named(args).map(f64::to_bits),
-        };
-        id.map_or(Meant::Nothing, Meant::This)
-    }
-
     /// The command a run_command call runs: for Repeat Last Command the one it repeats (ISSUES #1008).
     /// Empty for another tool.
-    fn command_run<'a>(&'a self, name: &str, args: &'a Value) -> &'a str {
+    pub(crate) fn command_run<'a>(&'a self, name: &str, args: &'a Value) -> &'a str {
         match args["id"].as_str().filter(|_| name == "run_command") {
             Some(REPEAT_LAST) => self.last_cmd.as_deref().unwrap_or(REPEAT_LAST),
             id => id.unwrap_or(""),
@@ -2306,7 +2185,7 @@ impl App {
     }
 
     /// What a tool call works on. A command not in the table may work on both (ISSUES #996, #997).
-    fn call_works_on(&self, name: &str, args: &Value) -> WorksOn {
+    pub(crate) fn call_works_on(&self, name: &str, args: &Value) -> WorksOn {
         match name {
             // (only looking, or never run)
             _ if call_level(name, args).is_none_or(|l| l == 0) => WorksOn::Nothing,
@@ -2319,67 +2198,10 @@ impl App {
         }
     }
 
-    /// Everything the edits in `msg` act on, as it is now. A script may count any track and clip there is.
-    fn acts_on(&self, msg: &Value) -> ActsOn {
-        let mut v = vec![];
-        for (name, args) in each_request(msg).iter().filter(|_| is_edit(msg)).filter_map(tool_call) {
-            v.extend_from_slice(match self.call_works_on(&name, &args) {
-                WorksOn::Session => &[Place::Session],
-                WorksOn::File => &[Place::File],
-                WorksOn::Editor if self.mode == crate::app::Mode::Multitrack => &[Place::Editor, Place::Session],
-                WorksOn::Editor => &[Place::Editor, Place::File],
-                WorksOn::Both => &[Place::Session, Place::File],
-                WorksOn::Preview => &[Place::Preview],
-                WorksOn::Nothing => &[],
-            });
-            v.extend((args["id"] == REPEAT_LAST).then_some(Place::LastCommand));
-            if runs_script(&name, &args) {
-                for (i, t) in self.session.iter().flat_map(|s| &s.tracks).enumerate() {
-                    v.push(Place::Track(i));
-                    v.extend((0..t.clips.len()).map(|c| Place::Clip(i, c)));
-                }
-            }
-            let number = |key: &str| args[key].as_u64().map(|n| n as usize);
-            v.extend(["track", "to_track", "output", "send_to"].into_iter().filter_map(number).map(Place::Track));
-            v.extend(number("track").zip(number("clip")).map(|(t, c)| Place::Clip(t, c)));
-            v.extend(number("slot").map(|k| Place::Slot(json!({"track": args["track"], "clip": args["clip"]}), k)));
-            v.extend(lane_named(&name, &args).map(|(i, param)| Place::Lane(i, param.to_ascii_lowercase())));
-            if name == "set_curve" {
-                v.push(Place::Keyframe(args));
-            }
-        }
-        v.into_iter().map(|p| (p.clone(), self.id_at(&p))).collect()
-    }
-
-    /// Is everything an edit acts on still what it means?
-    fn still_there(&self, acts_on: &ActsOn) -> bool {
-        acts_on.iter().all(|(p, m)| self.id_at(p) == *m)
-    }
-
-    /// A request that just came, with what it means from now on. A lane named by its label is the one of that
-    /// name now: the key says which, whatever else gets the name meanwhile (ISSUES #1035).
-    fn arrived(&self, mut req: McpRequest, at: Instant) -> HeldEdit {
-        let calls = match &mut req.msg {
-            Value::Array(batch) => batch.as_mut_slice(),
-            one => std::slice::from_mut(one),
-        };
-        for m in calls {
-            let key = tool_call(m).and_then(|(name, args)| {
-                let (i, param) = lane_named(&name, &args)?;
-                lane_key(self.session.as_ref()?.tracks.get(i)?, param)
-            });
-            if let (Some(key), Some(param)) = (key, m.pointer_mut("/params/arguments/param")) {
-                *param = key.into();
-            }
-        }
-        let acts_on = self.acts_on(&req.msg);
-        HeldEdit { req, at, acts_on }
-    }
-
     /// Keep an edit for when the person lets the mouse go (`at`: since when it waits).
-    pub(crate) fn hold_edit(&mut self, req: McpRequest, at: Instant) {
-        let edit = self.arrived(req, at);
-        self.mcp.held.push_back(edit);
+    pub(crate) fn hold_edit(&mut self, mut req: McpRequest, at: Instant) {
+        let no = self.arrive(&mut req.msg);
+        self.mcp.held.push_back(HeldEdit { req, at, no });
     }
 
     /// The rack a tool's arguments name (see `mcp_rack`), its `slot` and its effects, the slot
@@ -2396,7 +2218,7 @@ impl App {
 
     /// The rack a tool's `track` (and `clip`) names: a track's, the Master's ("master"), the open
     /// file's ("file") or a clip's.
-    fn mcp_rack(&self, args: &Value) -> Result<crate::rack::RackTarget, String> {
+    pub(crate) fn mcp_rack(&self, args: &Value) -> Result<crate::rack::RackTarget, String> {
         use crate::rack::RackTarget;
         let clip = args.get("clip").and_then(|v| v.as_u64()).map(|v| v as usize);
         // a clip given with the Master or the file: never another rack edited (REVIEW item 88)
@@ -2702,7 +2524,7 @@ pub(crate) fn while_dragging(dragging: bool, held: usize, edit: bool) -> Held {
 
 /// A `tools/call` message's tool name and arguments (`Null` when it gives none); None when it
 /// names no tool.
-fn tool_call(m: &Value) -> Option<(String, Value)> {
+pub(crate) fn tool_call(m: &Value) -> Option<(String, Value)> {
     let p = m.get("params")?;
     let name = p.get("name")?.as_str()?.to_string();
     Some((name, p.get("arguments").cloned().unwrap_or(Value::Null)))
@@ -2743,7 +2565,7 @@ fn request_head(m: &Value) -> Result<(Value, &str), Option<Value>> {
 }
 
 /// Whether a message (one request or a batch) holds an edit (a tool at the Edit level or above).
-fn is_edit(msg: &Value) -> bool {
+pub(crate) fn is_edit(msg: &Value) -> bool {
     // a notification (no id) never runs a tool: it is no edit (REVIEW item 91)
     let one = |m: &Value| {
         m.get("id").is_some_and(|id| !id.is_null()) && m.get("method").and_then(|v| v.as_str()) == Some("tools/call") && {
@@ -2755,20 +2577,20 @@ fn is_edit(msg: &Value) -> bool {
 }
 
 /// Is the call about the open file (its rack)?
-fn on_file(args: &Value) -> bool {
+pub(crate) fn on_file(args: &Value) -> bool {
     args["track"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("file"))
 }
 
 /// Does the call run a script (its own, or the one in the Script window)?
-fn runs_script(name: &str, args: &Value) -> bool {
+pub(crate) fn runs_script(name: &str, args: &Value) -> bool {
     name == "run_script" || name == "run_command" && args.get("id").and_then(Value::as_str) == Some("script.run")
 }
 
 /// The command that repeats another one.
-const REPEAT_LAST: &str = "edit.repeat_last";
+pub(crate) const REPEAT_LAST: &str = "edit.repeat_last";
 
 /// The requests of a message: the batch's, or the one it is.
-fn each_request(msg: &Value) -> &[Value] {
+pub(crate) fn each_request(msg: &Value) -> &[Value] {
     msg.as_array().map_or(std::slice::from_ref(msg), Vec::as_slice)
 }
 
@@ -2984,7 +2806,7 @@ struct Coming<'a> {
 }
 
 /// The track and the lane an edit of a track's automation names, but for its volume's and its pan's.
-fn lane_named<'a>(name: &str, args: &'a Value) -> Option<(usize, &'a str)> {
+pub(crate) fn lane_named<'a>(name: &str, args: &'a Value) -> Option<(usize, &'a str)> {
     let param = args["param"].as_str()?.trim();
     let other = matches!(name, "set_automation" | "set_curve") && args["clip"].is_null() && !["volume", "pan"].iter().any(|p| param.eq_ignore_ascii_case(p));
     other.then_some(())?;
@@ -2992,7 +2814,7 @@ fn lane_named<'a>(name: &str, args: &'a Value) -> Option<(usize, &'a str)> {
 }
 
 /// The lane of track `t` that `param` names, by its key or its name.
-fn lane_there(t: &crate::session::Track, param: &str) -> Option<usize> {
+pub(crate) fn lane_there(t: &crate::session::Track, param: &str) -> Option<usize> {
     let same = |s: &str| s.eq_ignore_ascii_case(param.trim());
     // (a lane without keyframes has no name of its own: only its key counts)
     t.auto.params.iter().position(|a| same(&a.key) || !a.env.is_empty() && same(&a.label))
@@ -3000,7 +2822,7 @@ fn lane_there(t: &crate::session::Track, param: &str) -> Option<usize> {
 
 /// The key of the setting of track `t` that `param` names, by its key or its name: one with a lane, or else
 /// any that can get one.
-fn lane_key(t: &crate::session::Track, param: &str) -> Option<String> {
+pub(crate) fn lane_key(t: &crate::session::Track, param: &str) -> Option<String> {
     let same = |s: &str| s.eq_ignore_ascii_case(param.trim());
     let lane = lane_there(t, param).map(|i| t.auto.params[i].key.clone());
     lane.or_else(|| automatable(t).into_iter().find(|(k, l, ..)| same(k) || same(l)).map(|(k, ..)| k))
@@ -3723,7 +3545,7 @@ fn tool_args(name: &str) -> Option<Vec<String>> {
 
 /// Text from an assistant or a file (a name) as one line of the Allow window or the log: what is
 /// invisible or turns the reading direction is made visible (ISSUES #897, #937).
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     crate::script_panel::sanitize(text).replace('\n', "\\n")
 }
 
@@ -3762,7 +3584,8 @@ fn describe_call(name: &str, args: &Value) -> String {
                 (Some(a), Some(b)) => format!(" lines {a}-{b}"),
                 _ => String::new(),
             };
-            format!("write into the Script window{lines} ({} lines):\n{text}", text.lines().count())
+            let name = args["name"].as_str().and_then(crate::script::script_name).map(|n| format!(" as \"{n}\"")).unwrap_or_default();
+            format!("write into the Script window{name}{lines} ({} lines):\n{text}", text.lines().count())
         }
         "run_script" => {
             let run = if args.get("trial").and_then(|v| v.as_bool()) == Some(true) { "trial-run (nothing applied)" } else { "run" };

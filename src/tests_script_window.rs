@@ -659,6 +659,16 @@ fn issue910_every_invisible_character_shows() {
         let t = crate::script_panel::sanitize(&format!("session.track('Dr{c}ums')"));
         assert_eq!(t, format!("session.track('Dr\\u{{{:X}}}ums')", c as u32));
     }
+    // all that Unicode's DerivedCoreProperties.txt calls Default_Ignorable_Code_Point (ISSUES #1045)
+    for r in [
+        0xAD..=0xAD, 0x34F..=0x34F, 0x61C..=0x61C, 0x115F..=0x1160, 0x17B4..=0x17B5, 0x180B..=0x180F, 0x200B..=0x200F,
+        0x202A..=0x202E, 0x2060..=0x206F, 0x3164..=0x3164, 0xFE00..=0xFE0F, 0xFEFF..=0xFEFF, 0xFFA0..=0xFFA0,
+        0xFFF0..=0xFFF8, 0x1BCA0..=0x1BCA3, 0x1D173..=0x1D17A, 0xE0000..=0xE0FFF,
+    ] {
+        for c in r.filter_map(char::from_u32) {
+            assert!(crate::script_panel::hidden(c), "U+{:X}", c as u32);
+        }
+    }
     let plain = "-- \u{e9}\u{4e2d}\u{1f3b5} \u{ac00}\tok\n";
     assert_eq!(crate::script_panel::sanitize(plain), plain, "letters, signs and emoji stay");
 }
